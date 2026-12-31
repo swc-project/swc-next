@@ -3,6 +3,6 @@ source: crates/swc_ecma_transformer/tests/compile.rs
 ---
 const [head, ..._tail] = values, [second, third] = _tail;
 const count = (..._param) => {
-  var { length } = _param;
+  let { length } = _param;
   return length;
 };

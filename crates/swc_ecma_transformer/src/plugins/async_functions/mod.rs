@@ -5,19 +5,18 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, Expr, Function, GetSpan, MemberExpression, NodeId, Stmt,
+    ArrowFunctionExpression, AstUtf8, Expr, FormalParameters, Function, GetSpan, MemberExpression,
+    NodeId, NodeKindData, Stmt,
 };
 
-use crate::{
-    Feature, TransformerOptions,
-    context::{HelperKind, TransformCtx},
-};
+use crate::{Feature, TransformerOptions, context::TransformCtx};
+use generator::Mode;
 use wrapper::Wrapper;
 
 mod for_await;
 mod generator;
 mod lexical;
-use generator::Mode;
+mod parameters;
 mod wrapper;
 
 /// Ordinary functions stop both lexical capture and await conversion.
@@ -60,9 +59,9 @@ impl AsyncFunctions {
                 node.body(ctx.ast),
                 false,
                 if generator {
-                    HelperKind::AsyncGenerator
+                    Mode::Iterator
                 } else {
-                    HelperKind::Async
+                    Mode::Promise
                 },
                 options.assumptions,
                 ctx,
@@ -93,7 +92,7 @@ impl AsyncFunctions {
                 node.params(ctx.ast),
                 body,
                 true,
-                HelperKind::Async,
+                Mode::Promise,
                 options.assumptions,
                 ctx,
             ))
@@ -135,11 +134,56 @@ impl AsyncFunctions {
     }
 
     fn mode(&self) -> Mode {
-        match self.stack.last().and_then(|frame| frame.wrapper.as_deref()) {
-            Some(wrapper) if wrapper.helper == HelperKind::AsyncGenerator => Mode::Iterator,
-            Some(_) => Mode::Promise,
-            None => Mode::Native,
+        self.stack
+            .last()
+            .and_then(|frame| frame.wrapper.as_deref())
+            .map_or(Mode::Native, |wrapper| wrapper.mode)
+    }
+
+    /// Generators evaluate parameters before the first iterator step.
+    /// Async functions with a separate parameter scope must hand back the
+    /// body's promise directly to avoid an extra promise adoption turn.
+    pub(crate) fn initialize_parameters(
+        &mut self,
+        params: FormalParameters,
+        init: Stmt,
+        copies: Vec<AstUtf8>,
+        ctx: &mut TransformCtx<'_, '_>,
+    ) {
+        let owner = ctx.parent().expect("parameter owner");
+        let (body, arrow, generator, asynchronous) = match ctx.ast.kind_data(owner) {
+            NodeKindData::Function(f) => (
+                f.body(ctx.ast),
+                false,
+                f.generator(ctx.ast),
+                f.r#async(ctx.ast),
+            ),
+            NodeKindData::ArrowFunctionExpression(f) => (ctx.arrow_body(f), true, false, true),
+            _ => unreachable!(),
+        };
+        if self.stack.is_empty() {
+            self.stack.push(Frame {
+                wrapper: None,
+                lexical: None,
+                arrow: None,
+            });
         }
+        let index = self.stack.len() - 1;
+        let frame = &mut self.stack[index];
+        let wrapper = frame.wrapper.get_or_insert_with(|| {
+            Box::new(Wrapper::new(
+                owner,
+                params,
+                body,
+                arrow,
+                Mode::Native,
+                Default::default(),
+                ctx,
+            ))
+        });
+        wrapper.initialize_parameters(body, init, copies, generator, asynchronous, ctx);
+        frame.lexical.get_or_insert(index);
+        frame.arrow.get_or_insert(index);
     }
 
     pub(crate) fn lowering(&self) -> bool {
@@ -189,7 +233,7 @@ impl AsyncFunctions {
     pub(crate) fn exit_expr(&mut self, node: Expr, ctx: &mut TransformCtx<'_, '_>) -> Option<Expr> {
         let frame = self.stack.last()?;
         if let Some(await_) = node.as_await_expression(ctx.ast)
-            && frame.wrapper.is_some()
+            && self.mode() != Mode::Native
         {
             return Some(
                 self.mode()

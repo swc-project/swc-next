@@ -581,6 +581,95 @@ fn nested_rest_binding() {
 }
 
 #[test]
+fn rest_parameter_scope() {
+    let input = "const x = 1; function f({ ...rest }, y = x) { var x = 2; return [x, y] } console.log(f({}))";
+    equivalent(input, "es2015");
+
+    let input =
+        "const x = 42; function f(...[v = x]) { class x {} return [v, x.name] } console.log(f())";
+    equivalent(input, "es2015");
+
+    let input =
+        "function f(fn = () => x, ...[x]) { return fn() } console.log(f.length, f(undefined, 42))";
+    equivalent(input, "es2015");
+
+    let input = "function f({ ...r }, fn = () => r) { var r = 3; return [fn(), {r}] } console.log(f({x:1}))";
+    equivalent(input, "es2015");
+
+    let input = "function f({ ...r }, x = y, y = 1) { return x } try { f({}) } catch (e) { console.log(e.name) }";
+    equivalent(input, "es2015");
+
+    let input = "function f({ ...r }, cb = () => {}) { return cb.name } console.log(f({}))";
+    equivalent(input, "es2015");
+
+    let input = "function f({ a, ...r }) { function a() {} return typeof a } console.log(f({a:1}))";
+    equivalent(input, "es2015");
+
+    let options = json!({"filename":"input.cjs", "transformer":{"target":"es2015"}});
+    let input = "function f(a, {...r}) { a = 3; return arguments[0] } console.log(f(1, {}))";
+    let output = compile(input, options);
+    assert_eq!(run_commonjs(&output, "", ""), run_commonjs(input, "", ""));
+}
+
+#[test]
+fn async_parameters() {
+    let input = "const x = 1; async function f({...r}, y = x) { var x = 2; return y } f({}).then(console.log); Promise.resolve(2).then(console.log)";
+    equivalent(input, "es2015");
+
+    let input = "const x = 1; const f = async ({...r}, y = x) => { var x = 2; return y }; f({}).then(console.log); Promise.resolve(2).then(console.log)";
+    equivalent(input, "es2015");
+
+    let input = "async function f({...r}, get = () => r) { var r = 3; return [get(), r, arguments.length] } f({x:1}).then(console.log)";
+    equivalent(input, "es2015");
+
+    let input = "async function f({...r}, get = () => r) { var r = 1; return get() } f(null).catch(e => console.log(e.name))";
+    equivalent(input, "es2015");
+}
+
+#[test]
+fn generator_parameters() {
+    let input = "function* f({x, ...r}) { console.log('body'); yield r } const it = f({ get x(){ console.log('get') }, y:1 }); console.log('start'); console.log(it.next())";
+    equivalent(input, "es2015");
+
+    let input = "function* f(...[x = console.log('default')]) { yield x } const it = f(); console.log('start'); it.next()";
+    equivalent(input, "es2015");
+
+    let input = "function* f({...r}) { yield r } try { f(null) } catch (e) { console.log(e.name) }";
+    equivalent(input, "es2015");
+
+    let input = "function* f({...r}, args = arguments) { yield args === arguments; yield this.x } console.log([...f.call({x:2}, {})])";
+    equivalent(input, "es2015");
+
+    let input = "function* f({...r}, get = () => r) { var r = 2; yield [get(), r] } console.log([...f({x:1})])";
+    equivalent(input, "es2015");
+
+    let input =
+        "const o = { __proto__:{x:42}, *f({...r}) { yield super.x } }; console.log([...o.f({})])";
+    equivalent(input, "es2015");
+
+    let input = "function* f({x, ...r}) {} try { new f({ get x(){ console.log('get') } }) } catch (e) { console.log(e.name) }";
+    equivalent(input, "es2015");
+
+    let input = "console.log(f({}) instanceof f); function* f({...r}) { yield r }";
+    equivalent(input, "es2015");
+
+    let input = "function* f({...r}) {} const g = f; f = null; console.log(Object.getPrototypeOf(g({})) === g.prototype)";
+    equivalent(input, "es2015");
+
+    let input = "async function* f({x, ...r}) { yield await x } const it = f({ get x(){ console.log('get'); return 42 } }); console.log('start'); it.next().then(console.log)";
+    equivalent(input, "es2015");
+
+    let input =
+        "async function* f({...r}) { yield r } try { f(null) } catch (e) { console.log(e.name) }";
+    equivalent(input, "es2015");
+
+    let options = json!({"filename":"input.cjs", "transformer":{"target":"es2015"}});
+    let input = "function* f(...[x]) { yield x } console.log(f(1) instanceof f)";
+    let output = compile(input, options);
+    assert_eq!(run_commonjs(&output, "", ""), run_commonjs(input, "", ""));
+}
+
+#[test]
 fn nested_object_rest() {
     let input = r#"
         function* items() {

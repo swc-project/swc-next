@@ -5,14 +5,11 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Argument, BindingPattern, BlockStatement, CatchClause, DUMMY_SP, Expr, ForOfStatement, NodeId,
-    NodeKindData, ObjectPropertyKind, PropertyKey, PropertyKind, Stmt, SubRange,
-    VariableDeclaration, VariableKind,
+    Argument, BlockStatement, CatchClause, DUMMY_SP, Expr, ForOfStatement, NodeId, NodeKindData,
+    ObjectPropertyKind, PropertyKey, PropertyKind, Stmt, SubRange, VariableDeclaration,
+    VariableKind,
 };
-use swc_next_ecma_semantic::{
-    SymbolFlags,
-    scope::{ScopeFlags, ScopeKind},
-};
+use swc_next_ecma_semantic::SymbolFlags;
 
 use super::async_functions::AsyncFunctions;
 use crate::{
@@ -225,30 +222,11 @@ impl Frame {
     }
 
     fn handler(&self, ctx: &mut TransformCtx<'_, '_>) -> CatchClause {
-        let body = ctx.ast.block_statement(DUMMY_SP, SubRange::empty());
-        let handler = ctx.ast.catch_clause(DUMMY_SP, None, None, body);
-        let parent = ctx.current_scope();
-        let flags = ctx.semantic().scope(parent).flags & ScopeFlags::STRICT;
-        let scope = ctx.create_child_scope(parent, handler.node_id(), ScopeKind::Block, flags);
-        ctx.in_scope(scope, |ctx| {
-            let reason = BoundIdentifier::named(
-                ctx,
-                scope,
-                "_error",
-                SymbolFlags::CATCH_VAR | SymbolFlags::FUNCTION_SCOPED_VAR,
-            );
-            handler.set_param(
-                ctx.ast,
-                Some(BindingPattern::BindingIdentifier(reason.identifier)),
-            );
+        ctx.catch_clause(ctx.current_scope(), |ctx, error| {
             let callee = self.member("fail", ctx);
-            let error = reason.read(ctx);
             let fail = ctx.call(callee, [Argument::Expr(error)]);
-            let stmt = ctx.add_node(|ast| ast.stmt_expression_statement(DUMMY_SP, fail));
-            let statements = ctx.ast.add_sub_range([stmt]);
-            body.set_body(ctx.ast, statements);
-        });
-        handler
+            ctx.add_node(|ast| ast.stmt_expression_statement(DUMMY_SP, fail))
+        })
     }
 
     fn guarded_block(

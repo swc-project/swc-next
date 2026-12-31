@@ -13,4 +13,5 @@ export const _intrinsics = {
   get RegExp() { return RegExp; },
   get String() { return String; },
   get Symbol() { return Symbol; },
+  get TypeError() { return TypeError; },
 };

@@ -123,7 +123,8 @@ impl Wrapper {
         let kind = match ctx.ast.expr_data(expr) {
             ExprData::ThisExpression(_) if self.arrow => Capture::This,
             ExprData::IdentifierReference(id)
-                if self.arrow && ctx.ast.get_utf8(id.name(ctx.ast)) == "arguments" =>
+                if (self.arrow || self.parameters.is_some())
+                    && ctx.ast.get_utf8(id.name(ctx.ast)) == "arguments" =>
             {
                 if let Some(symbol) = ctx.reference_symbol(id.node_id()) {
                     let defining = ctx.semantic().scope_of_symbol(symbol);

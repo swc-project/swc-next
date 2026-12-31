@@ -132,7 +132,7 @@ impl<'o, 'a> Driver<'o, 'a> {
             diagnostics,
             ..
         } = ctx.state;
-        if output_model && (converted || self.resources.changed()) {
+        if output_model && (converted || self.resources.changed() || self.rest.isolated) {
             let (_, rebuilt) = swc_next_ecma_semantic::analyze(&*ast, Default::default())
                 .semantic
                 .into_parts();
@@ -280,9 +280,12 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     ) -> TraverseAction<FormalParameters> {
         let split_tail = self.options.should_lower(Feature::NestedRestBinding)
             && nested_rest_binding::in_parameters(node, ctx.ast);
-        if split_tail || self.rest.has_patterns() {
-            self.rest
-                .exit_formal_parameters(node, split_tail, &mut TransformCtx::new(ctx));
+        if split_tail || self.rest.has_parameters(node) {
+            let mut ctx = TransformCtx::new(ctx);
+            if let Some((init, copies)) = self.rest.exit_formal_parameters(node, &mut ctx) {
+                self.async_functions
+                    .initialize_parameters(node, init, copies, &mut ctx);
+            }
         }
         TraverseAction::Continue
     }

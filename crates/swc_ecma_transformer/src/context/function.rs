@@ -1,7 +1,7 @@
 use swc_next_ecma_ast::{
-    ArrowFunctionBody, ArrowFunctionExpression, BindingIdentifier, DUMMY_SP, Expr,
-    FormalParameterItem, FormalParameterKind, FormalParameterPattern, FormalParameters,
-    FunctionBody, ScopeId, SubRange,
+    ArrowFunctionBody, ArrowFunctionExpression, BindingIdentifier, BindingPattern, CatchClause,
+    DUMMY_SP, Expr, FormalParameterItem, FormalParameterKind, FormalParameterPattern,
+    FormalParameters, FunctionBody, ScopeId, Stmt, SubRange,
 };
 use swc_next_ecma_semantic::{
     SymbolFlags,
@@ -18,6 +18,35 @@ impl TransformCtx<'_, '_> {
         let result = build(self);
         self.state.scope_stack.pop();
         result
+    }
+
+    /// A generated catch parameter has a fresh binding scoped to the handler.
+    pub(crate) fn catch_clause(
+        &mut self,
+        parent: ScopeId,
+        build: impl FnOnce(&mut Self, Expr) -> Stmt,
+    ) -> CatchClause {
+        let body = self.ast.block_statement(DUMMY_SP, SubRange::empty());
+        let handler = self.ast.catch_clause(DUMMY_SP, None, None, body);
+        let flags = self.semantic().scope(parent).flags & ScopeFlags::STRICT;
+        let scope = self.create_child_scope(parent, handler.node_id(), ScopeKind::Block, flags);
+        self.in_scope(scope, |ctx| {
+            let error = BoundIdentifier::named(
+                ctx,
+                scope,
+                "_error",
+                SymbolFlags::CATCH_VAR | SymbolFlags::FUNCTION_SCOPED_VAR,
+            );
+            handler.set_param(
+                ctx.ast,
+                Some(BindingPattern::BindingIdentifier(error.identifier)),
+            );
+            let reason = error.read(ctx);
+            let statement = build(ctx, reason);
+            let statements = ctx.ast.add_sub_range([statement]);
+            body.set_body(ctx.ast, statements);
+        });
+        handler
     }
 
     pub(crate) fn new_target(&mut self) -> Expr {

@@ -14,6 +14,7 @@ export { _define_property } from "./_define_property.js";
 export { _dynamic_import } from "./_dynamic_import.js";
 export { _export_star } from "./_export_star.js";
 export { _for_await } from "./_for_await.js";
+export { _generator } from "./_generator.js";
 export { _intrinsics } from "./_intrinsics.js";
 export { _iterable_with_gaps } from "./_iterable_with_gaps.js";
 export { _legacy_decorators } from "./_legacy_decorators.js";

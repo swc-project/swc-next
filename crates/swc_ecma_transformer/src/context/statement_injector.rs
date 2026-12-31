@@ -13,6 +13,8 @@ struct Insertion {
 
 pub(crate) enum Anchor {
     First,
+    /// After parameter and helper initialization, before any source statement.
+    Hoisted,
     Before(Stmt),
     After(Stmt),
 }
@@ -63,6 +65,29 @@ impl TransformCtx<'_, '_> {
         self.flush_injected_statements(container_id);
     }
 
+    pub(crate) fn take_variables(&mut self, container_id: NodeId) -> Option<Stmt> {
+        let vars = self.state.statement_injector.vars.remove(&container_id)?;
+        let declarators: Vec<_> = vars
+            .into_iter()
+            .map(|binding| {
+                self.add_node(|ast| {
+                    ast.variable_declarator(
+                        DUMMY_SP,
+                        BindingPattern::BindingIdentifier(binding),
+                        None,
+                        None,
+                        false,
+                    )
+                })
+            })
+            .collect();
+        let declarators = self.ast.add_sub_range(declarators);
+        let declaration = self.add_node(|ast| {
+            ast.variable_declaration(DUMMY_SP, VariableKind::Var, declarators, false)
+        });
+        Some(Stmt::Declaration(Decl::VariableDeclaration(declaration)))
+    }
+
     #[inline(never)]
     fn flush_injected_statements(&mut self, container_id: NodeId) {
         let insertions = self
@@ -71,13 +96,8 @@ impl TransformCtx<'_, '_> {
             .stmts
             .remove(&container_id)
             .unwrap_or_default();
-        let vars = self
-            .state
-            .statement_injector
-            .vars
-            .remove(&container_id)
-            .unwrap_or_default();
-        if insertions.is_empty() && vars.is_empty() {
+        let variables = self.take_variables(container_id);
+        if insertions.is_empty() && variables.is_none() {
             return;
         }
 
@@ -89,11 +109,13 @@ impl TransformCtx<'_, '_> {
 
         let body = self.statements(container);
         let mut first = Vec::new();
+        let mut hoisted = Vec::new();
         let mut before: FxHashMap<NodeId, Vec<Stmt>> = FxHashMap::default();
         let mut after: FxHashMap<NodeId, Vec<Stmt>> = FxHashMap::default();
         for insertion in insertions {
             match insertion.anchor {
                 Anchor::First => first.push(insertion.statement),
+                Anchor::Hoisted => hoisted.push(insertion.statement),
                 Anchor::Before(anchor) => before
                     .entry(anchor.node_id())
                     .or_default()
@@ -105,27 +127,8 @@ impl TransformCtx<'_, '_> {
             }
         }
 
-        if !vars.is_empty() {
-            let declarators: Vec<_> = vars
-                .into_iter()
-                .map(|binding| {
-                    self.add_node(|ast| {
-                        ast.variable_declarator(
-                            DUMMY_SP,
-                            BindingPattern::BindingIdentifier(binding),
-                            None,
-                            None,
-                            false,
-                        )
-                    })
-                })
-                .collect();
-            let declarators = self.ast.add_sub_range(declarators);
-            let declaration = self.add_node(|ast| {
-                ast.variable_declaration(DUMMY_SP, VariableKind::Var, declarators, false)
-            });
-            first.push(Stmt::Declaration(Decl::VariableDeclaration(declaration)));
-        }
+        first.extend(variables);
+        first.extend(hoisted);
 
         // Program/FunctionBody directives have a separate range and stay ahead
         // of injected statements. Preserve queue order for each anchor.

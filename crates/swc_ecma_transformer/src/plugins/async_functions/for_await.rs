@@ -1,11 +1,8 @@
 use swc_next_ecma_ast::{
-    Argument, AssignmentOperator, BindingPattern, BlockStatement, CatchClause, DUMMY_SP, Decl,
-    Expr, ForOfStatement, ForStatementLeftData, GetSpan, NodeKindData, ScopeId, Stmt, SubRange,
+    Argument, AssignmentOperator, BlockStatement, CatchClause, DUMMY_SP, Decl, Expr,
+    ForOfStatement, ForStatementLeftData, GetSpan, NodeKindData, ScopeId, Stmt, SubRange,
 };
-use swc_next_ecma_semantic::{
-    SymbolFlags,
-    scope::{ScopeFlags, ScopeKind},
-};
+use swc_next_ecma_semantic::scope::{ScopeFlags, ScopeKind};
 
 use super::{AsyncFunctions, Mode};
 use crate::{
@@ -160,28 +157,10 @@ impl LoopIterator {
     }
 
     fn handler(&self, parent: ScopeId, ctx: &mut TransformCtx<'_, '_>) -> CatchClause {
-        let body = ctx.ast.block_statement(DUMMY_SP, SubRange::empty());
-        let handler = ctx.ast.catch_clause(DUMMY_SP, None, None, body);
-        let flags = ctx.semantic().scope(parent).flags & ScopeFlags::STRICT;
-        let scope = ctx.create_child_scope(parent, handler.node_id(), ScopeKind::Block, flags);
-        ctx.in_scope(scope, |ctx| {
-            let error = BoundIdentifier::named(
-                ctx,
-                scope,
-                "_error",
-                SymbolFlags::CATCH_VAR | SymbolFlags::FUNCTION_SCOPED_VAR,
-            );
-            handler.set_param(
-                ctx.ast,
-                Some(BindingPattern::BindingIdentifier(error.identifier)),
-            );
-            let reason = error.read(ctx);
+        ctx.catch_clause(parent, |ctx, reason| {
             let fail = self.call("fail", [Argument::Expr(reason)], ctx);
-            let stmt = ctx.add_node(|ast| ast.stmt_expression_statement(DUMMY_SP, fail));
-            let list = ctx.ast.add_sub_range([stmt]);
-            body.set_body(ctx.ast, list);
-        });
-        handler
+            ctx.add_node(|ast| ast.stmt_expression_statement(DUMMY_SP, fail))
+        })
     }
 
     fn finalizer(&self, parent: ScopeId, ctx: &mut TransformCtx<'_, '_>) -> BlockStatement {
