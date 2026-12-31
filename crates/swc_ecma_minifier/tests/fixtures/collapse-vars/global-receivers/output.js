@@ -1,0 +1,1 @@
+function init(){return this.mode="prod",!0}function readMode(){var e=init.call(globalThis);return[mode,e]}function load(){return window.settings={},!0}function readSettings(){var e=load();return[settings,e]}function shadowed(e){return e.theme="dark",!0}function readTheme(e){return[theme,shadowed(e)]}

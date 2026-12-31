@@ -1737,7 +1737,8 @@ impl Candidates {
                 candidates.math_reads.insert(node);
             }
         }
-        if let Some(collapse) = collapse {
+        if let Some(mut collapse) = collapse {
+            collapse.record_global_writes(ast, &declarations.global_writes);
             collapse.finish_globals(
                 &dynamic,
                 &order,

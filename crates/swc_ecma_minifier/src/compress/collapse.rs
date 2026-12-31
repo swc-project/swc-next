@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
-    AstUtf8, BinaryOperator, BlockStatement, Class, Expr, ExprData, ForStatementInit,
+    AstUtf8, AstWtf8, BinaryOperator, BlockStatement, Class, Expr, ExprData, ForStatementInit,
     ForStatementInitData, ForStatementLeftData, Function, IdentifierReference, LogicalOperator,
     MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKey,
     PropertyKeyData, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
@@ -323,6 +323,12 @@ impl<'a> Builder<'a> {
     #[inline]
     pub(super) fn record_dynamic(&self, node: NodeId, collapse: &mut Collapse) {
         collapse.dynamic.insert(node);
+    }
+
+    /// A property write on the global object also changes bare reads of its name.
+    pub(super) fn record_global_writes(&mut self, ast: &Ast<'a>, writes: &[AstWtf8]) {
+        self.written_names
+            .extend(writes.iter().filter_map(|&key| ast.get_wtf8(key).as_str()));
     }
 
     /// Records an unresolved reference for [`Collapse::unassigned_globals`].
