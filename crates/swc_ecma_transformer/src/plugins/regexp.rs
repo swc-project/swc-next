@@ -1,5 +1,5 @@
-//! Lower scoped flags, dotAll and named captures in regular expression literals.
-//! Modifier rewrites change `.source` and `.flags`. Named captures use a RegExp
+//! Lower scoped flags, dotAll, named captures and Unicode property escapes.
+//! Rewrites can change `.source` and `.flags`. Named captures use a RegExp
 //! subclass, so a plain `new RegExp(re)` copy loses the group names. Other
 //! unsupported syntax uses the constructor and still needs runtime support.
 //!
@@ -30,6 +30,7 @@
 mod captures;
 mod case_fold;
 mod modifiers;
+mod properties;
 
 use captures::Captures;
 use modifiers::Modifiers;
@@ -160,8 +161,9 @@ fn inspect<'p>(pattern: &'p str, flags: &str, options: &TransformerOptions) -> P
     }
     let sets = flags.contains('v');
     let unicode = sets || flags.contains('u');
-    let properties =
-        unicode && options.should_lower(Feature::UnicodePropertyRegex) && pattern.contains('\\');
+    let properties = unicode
+        && options.should_lower(Feature::UnicodePropertyRegex)
+        && (pattern.contains(r"\p{") || pattern.contains(r"\P{"));
     // Allocate capture tracking only for a possible named group. The
     // detailed scan skips escaped delimiters and character classes.
     let mut named = false;
@@ -202,7 +204,16 @@ fn inspect<'p>(pattern: &'p str, flags: &str, options: &TransformerOptions) -> P
         match head {
             b'\\' => {
                 if properties && matches!(bytes, [b'p' | b'P', b'{', ..]) {
-                    plan.constructor = true;
+                    if sets {
+                        return Plan::fallback();
+                    }
+                    let class = (depth != 0).then_some(class_start);
+                    let Some((end, text)) = properties::expand(pattern, offset, class) else {
+                        return Plan::fallback();
+                    };
+                    plan.modifiers.replace(offset, end, text);
+                    bytes = &pattern.as_bytes()[end..];
+                    continue;
                 }
                 if depth == 0 {
                     plan.modifiers.atom(offset, head);

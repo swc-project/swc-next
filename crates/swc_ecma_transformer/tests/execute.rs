@@ -924,6 +924,42 @@ fn regexp_captures() {
 }
 
 #[test]
+fn regexp_unicode_properties() {
+    let input = r#"console.log(/\p{Letter}/u.test("λ"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains(r"\p{"));
+
+    let input = r#"const re = /^\p{sc=Hira}\p{Script_Extensions=Hiragana}$/u; console.log(re.test("あー"), re.test("ーー"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains(r"\p{"));
+
+    let input = r#"const re = /^\P{Lowercase_Letter}$/iu; console.log(re.test("a"), re.test("A"), re.test("1"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains(r"\P{"));
+
+    let input = r#"const re = /^[^\p{gc=Ll}\p{space}]$/iu; console.log(re.test("A"), re.test("1"), re.test(" "))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains(r"\p{"));
+
+    let input = r#"const re = /^\p{Cs}$/u; console.log(re.test("\ud800"), re.test("\udc00"), re.test("💡"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains(r"\p{"));
+
+    let input = r#"console.log(/(?<n>\p{AHex}+)\k<n>/u.exec("1A1A").groups.n)"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("._named_regexp("));
+    assert!(!output.contains(r"\p{"));
+
+    let input = r#"const re = /\p{sc=Jpan}/u"#;
+    let output = transform(input, json!({"target":"es2015"}));
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"const re = /\p{upper_case}/u"#;
+    let output = transform(input, json!({"target":"es2015"}));
+    assert!(output.contains("new RegExp("));
+}
+
+#[test]
 fn regexp() {
     let input = r#"const RegExp = null, globalThis = {}; console.log(/(?<=a).b/s.test("a\nb"))"#;
     let output = equivalent(input, "es2015");
@@ -935,10 +971,6 @@ fn regexp() {
 
     let output = transform(input, json!({"target":{"safari":"16.4"}}));
     assert!(!output.contains("new RegExp("));
-
-    let input = r#"console.log(/\p{Letter}/u.test("λ"))"#;
-    let output = equivalent(input, "es2015");
-    assert!(output.contains("new RegExp("));
 
     let input = r#"console.log(/(?<letter>x)/d.exec("x").indices.groups.letter)"#;
     let output = equivalent(input, "es2021");

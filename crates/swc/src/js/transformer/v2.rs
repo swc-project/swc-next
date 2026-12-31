@@ -120,6 +120,7 @@ pub(super) fn to_options(
             JsFeature::DuplicateNamedCapturingGroupsRegex => {
                 Feature::DuplicateNamedCapturingGroupsRegex
             }
+            JsFeature::UnicodePropertyRegex => Feature::UnicodePropertyRegex,
             JsFeature::RegexpModifiers => Feature::RegexpModifiers,
             JsFeature::StickyRegex => Feature::StickyRegex,
             JsFeature::UnicodeRegex => Feature::UnicodeRegex,

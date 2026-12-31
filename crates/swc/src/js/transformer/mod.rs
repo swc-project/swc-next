@@ -520,6 +520,9 @@ pub enum JsFeature {
     /// Lower duplicate group names in disjoint alternatives.
     #[cfg(feature = "js_transformer_v2")]
     DuplicateNamedCapturingGroupsRegex,
+    /// Expand Unicode property escapes into character classes.
+    #[cfg(feature = "js_transformer_v2")]
+    UnicodePropertyRegex,
     /// Lower scoped RegExp flags.
     #[cfg(feature = "js_transformer_v2")]
     RegexpModifiers,

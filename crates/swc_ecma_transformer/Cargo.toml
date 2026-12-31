@@ -15,6 +15,7 @@ checks = []
 bitflags     = { workspace = true }
 browserslist = { workspace = true }
 convert_case = { workspace = true }
+icu_properties = { workspace = true }
 memchr       = { workspace = true }
 phf          = { workspace = true, features = ["macros"] }
 rustc-hash   = { workspace = true }

@@ -69,6 +69,7 @@ enum Change {
     Anchor(bool),
     FoldLetter,
     FoldClass(String),
+    Replace(usize, String),
 }
 
 #[derive(Default)]
@@ -103,6 +104,14 @@ impl Modifiers {
 
     pub(super) fn needed(&self) -> bool {
         self.remove_s || self.found
+    }
+
+    pub(super) fn replace(&mut self, offset: usize, end: usize, text: String) {
+        if self.strip_groups {
+            self.opaque();
+        }
+        self.found = true;
+        self.changes.push((offset, Change::Replace(end, text)));
     }
 
     pub(super) fn open(&mut self) {
@@ -248,6 +257,7 @@ impl Modifiers {
                 Change::FoldClass(ref extra) if !global.insensitive => {
                     (offset, offset, extra.as_str())
                 }
+                Change::Replace(end, ref text) => (offset, end, text.as_str()),
                 _ => continue,
             };
             output.edit(start..end).push_str(replacement);

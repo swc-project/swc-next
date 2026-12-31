@@ -89,8 +89,9 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         NamedCapturingGroupsRegex => "named-capturing-groups-regex",
         UnicodeGroupNamesRegex => "unicode-group-names-regex",
         DuplicateNamedCapturingGroupsRegex => "duplicate-named-capturing-groups-regex",
+        UnicodePropertyRegex => "unicode-property-regex",
         RegexpModifiers => "regexp-modifiers",
-        HasIndicesRegex | LookbehindAssertion | UnicodePropertyRegex => return None,
+        HasIndicesRegex | LookbehindAssertion => return None,
     })
 }
 

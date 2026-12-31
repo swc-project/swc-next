@@ -98,6 +98,7 @@ fn resolve_env(
                 | JsFeature::NamedCapturingGroupsRegex
                 | JsFeature::UnicodeGroupNamesRegex
                 | JsFeature::DuplicateNamedCapturingGroupsRegex
+                | JsFeature::UnicodePropertyRegex
                 | JsFeature::RegexpModifiers => {
                     if enabled {
                         return Err(Diagnostic::error(
