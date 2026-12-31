@@ -7,13 +7,12 @@
 use std::collections::BTreeSet;
 
 use swc_next_ecma_ast::{
-    Ast, BinaryOperator, Expr, ExprData, IdentifierReference, MemberExpression, NodeId,
-    NodeKindData, PropertyKey, PropertyKeyData,
+    Ast, BinaryOperator, Expr, ExprData, IdentifierReference, MemberExpression, NodeKindData,
+    ObjectPattern, PropertyKey, PropertyKeyData,
 };
 use swc_next_ecma_semantic::SymbolFlags;
 
 use super::{
-    lookup,
     options::{Id, module_id},
     tables,
 };
@@ -27,7 +26,7 @@ pub(crate) struct Usage {
 }
 
 impl Usage {
-    fn iterators(&mut self) {
+    pub(crate) fn iterators(&mut self) {
         if !self.iterators {
             self.iterators = true;
             self.modules.extend(
@@ -50,7 +49,7 @@ impl Usage {
     }
 
     fn builtin(&mut self, name: &str) {
-        if let Some(ids) = lookup(tables::GLOBALS, name) {
+        if let Some(ids) = tables::builtin(name) {
             self.modules.extend(ids);
         }
     }
@@ -61,53 +60,49 @@ impl Usage {
                 self.builtin(name);
                 return;
             }
-            if let Ok(index) = tables::STATIC.binary_search_by_key(&(obj, name), |key| key.0) {
-                let list = tables::STATIC[index].1;
-                self.modules.extend(tables::LISTS[usize::from(list)]);
+            if let Some(ids) = tables::static_property((obj, name)) {
+                self.modules.extend(ids);
                 return;
             }
         }
-        if let Some(ids) = lookup(tables::INSTANCE, name) {
+        if let Some(ids) = tables::instance_property(name) {
             self.modules.extend(ids);
         }
     }
 
-    /// Observe syntax before lowering can replace a function or loop.
-    pub(crate) fn enter_node(&mut self, node: NodeId, ctx: &TransformCtx<'_, '_>) {
-        let ast = &*ctx.ast;
-        match ast.kind_data(node) {
-            NodeKindData::Function(f) if f.r#async(ast) => self.promises(),
-            NodeKindData::ArrowFunctionExpression(f) if f.r#async(ast) => self.promises(),
-            NodeKindData::ForOfStatement(stmt) => {
-                self.iterators();
-                if stmt.r#await(ast) {
-                    self.promises();
-                }
-            }
-            NodeKindData::ArrayPattern(_) => self.iterators(),
-            NodeKindData::SpreadElement(_)
-                if matches!(
-                    ctx.parent().map(|id| ast.kind_data(id)),
-                    Some(
-                        NodeKindData::ArrayExpression(_)
-                            | NodeKindData::CallExpression(_)
-                            | NodeKindData::NewExpression(_)
-                    )
-                ) =>
-            {
-                self.iterators()
-            }
-            NodeKindData::ObjectPattern(pattern)
-                if !matches!(
-                    ctx.parent().map(|id| ast.kind_data(id)),
-                    Some(
-                        NodeKindData::VariableDeclarator(_) | NodeKindData::AssignmentExpression(_)
-                    )
-                ) =>
-            {
-                self.pattern(pattern, None, ctx);
-            }
-            _ => {}
+    // Observe functions and loops before lowering changes their async flags.
+    pub(crate) fn function(&mut self, is_async: bool) {
+        if is_async {
+            self.promises();
+        }
+    }
+
+    pub(crate) fn for_of(&mut self, is_await: bool) {
+        self.iterators();
+        if is_await {
+            self.promises();
+        }
+    }
+
+    pub(crate) fn spread(&mut self, ctx: &TransformCtx<'_, '_>) {
+        if matches!(
+            ctx.parent().map(|id| ctx.ast.kind_data(id)),
+            Some(
+                NodeKindData::ArrayExpression(_)
+                    | NodeKindData::CallExpression(_)
+                    | NodeKindData::NewExpression(_)
+            )
+        ) {
+            self.iterators();
+        }
+    }
+
+    pub(crate) fn object_pattern(&mut self, pattern: ObjectPattern, ctx: &TransformCtx<'_, '_>) {
+        if !matches!(
+            ctx.parent().map(|id| ctx.ast.kind_data(id)),
+            Some(NodeKindData::VariableDeclarator(_) | NodeKindData::AssignmentExpression(_))
+        ) {
+            self.pattern(pattern, None, ctx);
         }
     }
 
@@ -125,7 +120,7 @@ impl Usage {
 
     fn pattern(
         &mut self,
-        pattern: swc_next_ecma_ast::ObjectPattern,
+        pattern: ObjectPattern,
         source: Option<Expr>,
         ctx: &TransformCtx<'_, '_>,
     ) {

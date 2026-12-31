@@ -46,14 +46,16 @@ pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
             };
             let source = source.strip_suffix(".js").unwrap_or(source);
             let source = source.strip_suffix("/index").unwrap_or(source);
-            !source.starts_with("core-js/modules/") && lookup(tables::ENTRIES, source).is_some()
+            !source.starts_with("core-js/modules/") && entry_modules(source).is_some()
         },
     );
 }
 
-fn lookup(table: &[(&str, u16)], name: &str) -> Option<&'static [Id]> {
-    let index = table.binary_search_by_key(&name, |key| key.0).ok()?;
-    Some(tables::LISTS[usize::from(table[index].1)])
+fn entry_modules(name: &str) -> Option<&'static [Id]> {
+    let index = tables::ENTRIES
+        .binary_search_by_key(&name, |key| key.0)
+        .ok()?;
+    Some(tables::LISTS[usize::from(tables::ENTRIES[index].1)])
 }
 
 impl PolyfillOptions {
@@ -114,7 +116,7 @@ pub(crate) fn finish(
             continue;
         }
         let source = source.strip_suffix("/index").unwrap_or(source);
-        if let Some(ids) = lookup(tables::ENTRIES, source) {
+        if let Some(ids) = entry_modules(source) {
             let mut modules = options.select(ids.iter().copied());
             modules.retain(|id| !required.contains(id) && emitted.insert(*id));
             expanded.push((stmt, modules));

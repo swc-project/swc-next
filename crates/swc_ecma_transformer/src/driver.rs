@@ -5,9 +5,9 @@ use swc_next_ecma_ast::{
     BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassBody, Decl,
     Directive, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement, ForOfStatement,
     FormalParameters, Function, FunctionBody, LogicalOperator, MemberExpression, NodeId,
-    NodeKindData, NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyKey, StaticBlock,
-    Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
-    VariableDeclaration,
+    NodeKindData, NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyKey,
+    SpreadElement, StaticBlock, Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx,
+    TraverseMutWith, TsModuleBlock, VariableDeclaration,
 };
 
 use crate::{
@@ -170,9 +170,6 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).enter_node(node);
         }
-        if let Some(usage) = &mut self.polyfills {
-            usage.enter_node(node, &TransformCtx::new(ctx));
-        }
     }
 
     fn exit_node(&mut self, node: NodeId, ctx: &mut Context<'_, 'a>) {
@@ -233,13 +230,38 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         TraverseAction::Continue
     }
 
+    fn enter_spread_element(
+        &mut self,
+        _: SpreadElement,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<SpreadElement> {
+        if let Some(usage) = &mut self.polyfills {
+            usage.spread(&TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
     fn exit_array_pattern(
         &mut self,
         node: ArrayPattern,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ArrayPattern> {
+        if let Some(usage) = &mut self.polyfills {
+            usage.iterators();
+        }
         if self.options.should_lower(Feature::NestedRestBinding) {
             self.rest.exit_array_pattern(node, &TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_object_pattern(
+        &mut self,
+        node: ObjectPattern,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<ObjectPattern> {
+        if let Some(usage) = &mut self.polyfills {
+            usage.object_pattern(node, &TransformCtx::new(ctx));
         }
         TraverseAction::Continue
     }
@@ -327,7 +349,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: ForOfStatement,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ForOfStatement> {
-        if node.r#await(ctx.ast) {
+        let is_await = node.r#await(ctx.ast);
+        if let Some(usage) = &mut self.polyfills {
+            usage.for_of(is_await);
+        }
+        if is_await {
             TransformCtx::new(ctx).observe_await(node);
         }
         self.resources
@@ -368,6 +394,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: Function,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<Function> {
+        if let Some(usage) = &mut self.polyfills {
+            usage.function(node.r#async(ctx.ast));
+        }
         self.async_functions
             .enter_function(node, self.options, &mut TransformCtx::new(ctx));
         TraverseAction::Continue
@@ -378,6 +407,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: ArrowFunctionExpression,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ArrowFunctionExpression> {
+        if let Some(usage) = &mut self.polyfills {
+            usage.function(node.r#async(ctx.ast));
+        }
         self.async_functions
             .enter_arrow(node, self.options, &mut TransformCtx::new(ctx));
         TraverseAction::Continue
