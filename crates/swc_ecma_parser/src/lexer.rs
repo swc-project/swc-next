@@ -337,6 +337,97 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         Some(token)
     }
 
+    /// Whether the lexer only keeps annotation comments (which need body inspection).
+    #[inline(always)]
+    pub(crate) fn is_annotation_comment_mode(&self) -> bool {
+        self.comment_mode == CommentMode::Annotations
+    }
+
+    /// Fast path for single-line `/* ... */` block comments whose body starts at
+    /// `pos` (immediately after `/*`). Returns the offset immediately after `*/`
+    /// when no line terminator (`\n`, `\r`, or UTF-8 `0xE2` prefix) precedes `*/`.
+    #[inline]
+    pub(crate) fn skip_single_line_block_comment(&self, mut pos: usize) -> Option<usize> {
+        let src = self.source;
+        let len = src.len();
+        while pos + 16 <= len {
+            // SAFETY: `pos + 16 <= len`.
+            let chunk = unsafe { &*src.as_ptr().add(pos).cast::<[u8; 16]>() };
+            let bytes = u8x16::from_array(*chunk);
+            let special = bytes.simd_eq(u8x16::splat(b'*'))
+                | bytes.simd_eq(u8x16::splat(b'\n'))
+                | bytes.simd_eq(u8x16::splat(b'\r'))
+                | bytes.simd_eq(u8x16::splat(0xE2));
+            if let Some(lane) = special.first_set() {
+                pos += lane;
+                // SAFETY: `pos < len`.
+                let b = unsafe { *src.get_unchecked(pos) };
+                if b == b'*' {
+                    if src.get(pos + 1) == Some(&b'/') {
+                        return Some(pos + 2);
+                    }
+                    pos += 1;
+                    continue;
+                }
+                return None;
+            }
+            pos += 16;
+        }
+        while pos < len {
+            match src[pos] {
+                b'*' if src.get(pos + 1) == Some(&b'/') => return Some(pos + 2),
+                b'\n' | b'\r' | 0xE2 => return None,
+                _ => pos += 1,
+            }
+        }
+        None
+    }
+
+    /// Records a single-line block comment already scanned by the parser fast path,
+    /// attaching it directly to `attached_to`. Caller must check
+    /// `!self.is_annotation_comment_mode()`.
+    #[inline(always)]
+    pub(crate) fn record_inline_block_comment(
+        &mut self,
+        comment_start: u32,
+        comment_end: u32,
+        attached_to: u32,
+    ) {
+        debug_assert!(!self.is_annotation_comment_mode());
+        if self.comment_mode == CommentMode::Flat {
+            let mut comment =
+                Comment::new(Span::new(comment_start, comment_end), CommentKind::Block);
+            comment.attached_to = attached_to;
+            self.comments.push(comment);
+            self.processed_comments = self.comments.len();
+        }
+    }
+
+    /// Reads a single-byte punctuation token directly at `pos` when `byte`
+    /// (already loaded from `source[pos]`) is an unconditional single-byte
+    /// punctuator. Caller must ensure `!self.config.tokens()`.
+    #[inline(always)]
+    pub(crate) fn try_fast_punct_byte(&mut self, pos: u32, byte: u8) -> Option<Token> {
+        let entry = FAST_TABLE[byte as usize];
+        if entry >= FAST_PUNCT_MIN {
+            self.cursor = pos + 1;
+            // SAFETY: Every `FAST_TABLE` entry `>= FAST_PUNCT_MIN` is a valid `TokenTag` discriminant.
+            let tag = unsafe { std::mem::transmute::<u32, TokenTag>(entry) };
+            return Some(Token::new(pos, pos + 1, tag, 0));
+        }
+        None
+    }
+
+    /// Reads a single-byte punctuation token directly at `pos` when `source[pos]`
+    /// is an unconditional single-byte punctuator (`;`, `)`, `,`, `]`, `}`, `:`,
+    /// `(`, `[`, `{`, `~`, `@`), avoiding a call into `try_next_token`.
+    /// Caller must ensure `!self.config.tokens()`.
+    #[inline(always)]
+    pub(crate) fn try_fast_punct_at(&mut self, pos: u32) -> Option<Token> {
+        let byte = *self.source.get(pos as usize)?;
+        self.try_fast_punct_byte(pos, byte)
+    }
+
     /// Reads common tokens without entering the full trivia and token scanner.
     /// On failure, returns `None` and the cursor is unchanged so trivia keeps
     /// its original context.
@@ -755,6 +846,29 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         }
         let byte = *self.source.get(start)?;
         Some((start as u32, byte))
+    }
+
+    /// Scans the end of an ASCII identifier starting at `start` (without keyword
+    /// lookup). Returns `None` if an escape or non-ASCII byte follows.
+    #[inline(always)]
+    pub(crate) fn scan_ascii_ident_end(&mut self, start: u32) -> Option<u32> {
+        self.identifiers.scan_end(self.source, start)
+    }
+
+    /// Scans an ASCII identifier or keyword starting at `start`.
+    #[inline(always)]
+    pub(crate) fn scan_ascii_ident_or_keyword(&mut self, start: u32) -> Option<(u32, TokenTag)> {
+        self.identifiers
+            .scan(self.source, start, self.keyword_table)
+    }
+
+    /// Skips a single inline `/* ... */` block comment starting at `start`
+    /// (pointing at `/`) when comments are not collected, returning the offset
+    /// immediately after `*/`.
+    #[inline]
+    pub(crate) fn skip_inline_block_comment(&self, start: usize) -> Option<usize> {
+        let mut line_break = false;
+        block_comment_end(self.source, start + 2, &mut line_break)
     }
 
     /// Scans an ASCII identifier or keyword and builds its token with `flags`.

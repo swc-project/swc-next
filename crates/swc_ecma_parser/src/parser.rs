@@ -2769,6 +2769,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )))
     }
 
+    #[inline(always)]
+    fn match_optional_space_byte(&self, from: u32, expected: u8) -> Option<u32> {
+        let bytes = self.source.as_bytes();
+        let mut pos = from as usize;
+        if bytes.get(pos) == Some(&b' ') {
+            pos += 1;
+        }
+        if bytes.get(pos) == Some(&expected) {
+            Some((pos + 1) as u32)
+        } else {
+            None
+        }
+    }
+
     #[inline(never)]
     fn parse_var_statement(&mut self) -> Option<Stmt> {
         let start = self.current_token.start();
@@ -3133,22 +3147,90 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline(never)]
     fn parse_if_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::If);
-        let start = self.current_token.start();
-        self.advance()?;
-        if !self.expect(TokenTag::LeftParen, "Expected '(' after 'if'", None) {
-            return None;
+        let token = self.current_token;
+        let start = token.start();
+        if !self.lexer.config.tokens()
+            && !token.is_escaped()
+            && let Some(after_lparen) = self.match_optional_space_byte(token.end(), b'(')
+        {
+            self.lexer.cursor = after_lparen;
+            self.lexer.state.prev_token_end = after_lparen;
+            if let Some(tok) = self.lexer.try_next_token() {
+                self.current_token = tok;
+            } else {
+                self.next_token()?;
+            }
+        } else {
+            self.advance()?;
+            if !self.expect(TokenTag::LeftParen, "Expected '(' after 'if'", None) {
+                return None;
+            }
         }
         // The program or function/static block entry already establishes +In.
         let test = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?;
-        if !self.expect(
-            TokenTag::RightParen,
-            "Expected ')' after if condition",
-            None,
-        ) {
+        let consequent = if self.current_token.tag() == TokenTag::RightParen {
+            if !self.lexer.config.tokens()
+                && let Some(after_lbrace) =
+                    self.match_optional_space_byte(self.current_token.end(), b'{')
+            {
+                let brace_start = after_lbrace - 1;
+                self.lexer.cursor = after_lbrace;
+                self.lexer.state.prev_token_end = after_lbrace;
+                if let Some(tok) = self.lexer.try_next_token() {
+                    self.current_token = tok;
+                } else {
+                    self.next_token()?;
+                }
+                Stmt::BlockStatement(self.parse_block_statement_body(brace_start)?)
+            } else {
+                self.advance_without_escape_check()?;
+                if self.current_token.tag() == TokenTag::LeftBrace {
+                    let brace_start = self.current_token.start();
+                    self.advance_without_escape_check()?;
+                    Stmt::BlockStatement(self.parse_block_statement_body(brace_start)?)
+                } else {
+                    self.parse_statement(StatementContext::Statement)?
+                }
+            }
+        } else {
+            self.report_expected(
+                self.current_token.span(),
+                "Expected ')' after if condition",
+                ReportOptions::default(),
+            );
             return None;
-        }
-        let consequent = self.parse_statement(StatementContext::Statement)?;
-        let alternate = if self.eat(TokenTag::Else)? {
+        };
+        let alternate = if self.current_token.tag() == TokenTag::Else
+            && !self.current_token.is_escaped()
+        {
+            let else_end = self.current_token.end();
+            if !self.lexer.config.tokens()
+                && let Some(after_lbrace) = self.match_optional_space_byte(else_end, b'{')
+            {
+                let brace_start = after_lbrace - 1;
+                self.lexer.cursor = after_lbrace;
+                self.lexer.state.prev_token_end = after_lbrace;
+                if let Some(tok) = self.lexer.try_next_token() {
+                    self.current_token = tok;
+                } else {
+                    self.next_token()?;
+                }
+                Some(Stmt::BlockStatement(
+                    self.parse_block_statement_body(brace_start)?,
+                ))
+            } else {
+                self.advance_without_escape_check()?;
+                Some(if self.current_token.tag() == TokenTag::LeftBrace {
+                    let brace_start = self.current_token.start();
+                    self.advance_without_escape_check()?;
+                    Stmt::BlockStatement(self.parse_block_statement_body(brace_start)?)
+                } else if self.current_token.tag() == TokenTag::If {
+                    self.parse_if_statement()?
+                } else {
+                    self.parse_statement(StatementContext::Statement)?
+                })
+            }
+        } else if self.eat(TokenTag::Else)? {
             Some(self.parse_statement(StatementContext::Statement)?)
         } else {
             None
@@ -3168,10 +3250,24 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline(never)]
     fn parse_while_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::While);
-        let start = self.current_token.start();
-        self.advance()?;
-        if !self.expect(TokenTag::LeftParen, "Expected '(' after 'while'", None) {
-            return None;
+        let token = self.current_token;
+        let start = token.start();
+        if !self.lexer.config.tokens()
+            && !token.is_escaped()
+            && let Some(after_lparen) = self.match_optional_space_byte(token.end(), b'(')
+        {
+            self.lexer.cursor = after_lparen;
+            self.lexer.state.prev_token_end = after_lparen;
+            if let Some(tok) = self.lexer.try_next_token() {
+                self.current_token = tok;
+            } else {
+                self.next_token()?;
+            }
+        } else {
+            self.advance()?;
+            if !self.expect(TokenTag::LeftParen, "Expected '(' after 'while'", None) {
+                return None;
+            }
         }
         // The program or function/static block entry already establishes +In.
         let test = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?;
@@ -4739,13 +4835,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         allow_parameter_properties: bool,
     ) -> Option<(Option<TsThisParameter>, FormalParameters)> {
         let start = self.current_token.start();
-        if !self.expect(
-            TokenTag::LeftParen,
-            "Expected '(' to start parameter list",
-            None,
-        ) {
+        if self.current_token.tag() != TokenTag::LeftParen {
+            self.report_expected(
+                self.current_token.span(),
+                "Expected '(' to start parameter list",
+                ReportOptions::default(),
+            );
             return None;
         }
+        let open_paren_end = self.current_token.end();
+        if !self.lexer.config.tokens()
+            && kind != FormalParameterKind::Signature
+            && !allow_parameter_properties
+            && (!self.lang.is_typescript()
+                || self.source.as_bytes().get(open_paren_end as usize) == Some(&b')'))
+            && let Some(parameters) =
+                self.try_parse_simple_formal_parameters(start, open_paren_end, kind)?
+        {
+            return Some((None, parameters));
+        }
+        self.advance_without_escape_check()?;
         if self.current_token.tag() == TokenTag::RightParen {
             let end = self.current_token.end();
             self.advance()?;
@@ -4800,6 +4909,115 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })();
         self.scratch_a.reset(checkpoint);
         result
+    }
+
+    /// Fast path for `()` and `(a, b, c)` parameter lists whose items are plain
+    /// ASCII identifiers with no type annotations, defaults, or modifiers.
+    /// Returns `Some(None)` to fall back cleanly before consuming `(`.
+    #[inline(never)]
+    fn try_parse_simple_formal_parameters(
+        &mut self,
+        start: u32,
+        open_paren_end: u32,
+        kind: FormalParameterKind,
+    ) -> Option<Option<FormalParameters>> {
+        let bytes = self.source.as_bytes();
+        let mut pos = open_paren_end as usize;
+        let Some(&first) = bytes.get(pos) else {
+            return Some(None);
+        };
+        if first == b')' {
+            let end = (pos + 1) as u32;
+            self.lexer.cursor = end;
+            self.lexer.state.prev_token_end = end;
+            if let Some(tok) = self.lexer.try_next_token() {
+                self.current_token = tok;
+            } else {
+                self.next_token()?;
+            }
+            let parameters =
+                self.ast
+                    .formal_parameters(Span::new(start, end), SubRange::empty(), None, kind);
+            return Some(Some(parameters));
+        }
+        if !is_ident_start_ascii(first) {
+            return Some(None);
+        }
+
+        // First scan all parameter spans without mutating AST, so any non-simple
+        // parameter (e.g. `: Type`, `= default`, `...rest`, `this`) falls back
+        // cleanly with zero wasted nodes.
+        let mut spans = [Span::new(0, 0); 8];
+        let mut count = 0usize;
+        let close_end;
+        loop {
+            let Some((param_end, tag)) = self.lexer.scan_ascii_ident_or_keyword(pos as u32) else {
+                return Some(None);
+            };
+            if tag != TokenTag::Identifier {
+                return Some(None);
+            }
+            spans[count] = Span::new(pos as u32, param_end);
+            count += 1;
+            let next_pos = param_end as usize;
+            let Some(&delim) = bytes.get(next_pos) else {
+                return Some(None);
+            };
+            if delim == b')' {
+                close_end = (next_pos + 1) as u32;
+                break;
+            }
+            if delim != b',' || count == spans.len() {
+                return Some(None);
+            }
+            let mut after_comma = next_pos + 1;
+            if bytes.get(after_comma) == Some(&b' ') {
+                after_comma += 1;
+            }
+            let Some(&next_byte) = bytes.get(after_comma) else {
+                return Some(None);
+            };
+            if next_byte == b')' {
+                close_end = (after_comma + 1) as u32;
+                break;
+            }
+            if !is_ident_start_ascii(next_byte) {
+                return Some(None);
+            }
+            pos = after_comma;
+        }
+
+        let mut ids = [NodeId::from_raw_unchecked(0); 8];
+        for i in 0..count {
+            let span = spans[i];
+            // SAFETY: `scan_ascii_ident_or_keyword` returned an in-bounds ASCII range.
+            let name = unsafe { AstUtf8::from_source_range(self.source, span.start, span.end) };
+            let binding = self.ast.binding_identifier(span, name);
+            let parameter = self.ast.formal_parameter(
+                span,
+                SubRange::empty(),
+                FormalParameterPattern::BindingIdentifier(binding),
+                None,
+                None,
+                false,
+            );
+            ids[i] = FormalParameterItem::FormalParameter(parameter).node_id();
+        }
+        // SAFETY: Every ID in `ids[..count]` is a valid `FormalParameterItem` in `self.ast`.
+        let items = unsafe { self.ast.add_sub_range_from_raw_ids(&ids[..count]) };
+        self.lexer.cursor = close_end;
+        self.lexer.state.prev_token_end = close_end;
+        if let Some(tok) = self.lexer.try_next_token() {
+            self.current_token = tok;
+        } else {
+            self.next_token()?;
+        }
+        Some(Some(self.ast.formal_parameters(
+            Span::new(start, close_end),
+            items,
+            None,
+            kind,
+        )))
     }
 
     // Ordinary parameters go into scratch_a. The AST stores the rest parameter separately.
@@ -9417,7 +9635,21 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline(never)]
     fn parse_for_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::For);
-        let start = self.current_token.start();
+        let token = self.current_token;
+        let start = token.start();
+        if !self.lexer.config.tokens()
+            && !token.is_escaped()
+            && let Some(after_lparen) = self.match_optional_space_byte(token.end(), b'(')
+        {
+            self.lexer.cursor = after_lparen;
+            self.lexer.state.prev_token_end = after_lparen;
+            if let Some(tok) = self.lexer.try_next_token() {
+                self.current_token = tok;
+            } else {
+                self.next_token()?;
+            }
+            return self.parse_for_head(start, false);
+        }
         self.advance()?;
         if self.current_token.tag() == TokenTag::Await {
             if !self.context.contains(Context::AWAIT) {
@@ -9792,10 +10024,24 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline(never)]
     fn parse_switch_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Switch);
-        let start = self.current_token.start();
-        self.advance()?;
-        if !self.expect(TokenTag::LeftParen, "Expected '(' after 'switch'", None) {
-            return None;
+        let token = self.current_token;
+        let start = token.start();
+        if !self.lexer.config.tokens()
+            && !token.is_escaped()
+            && let Some(after_lparen) = self.match_optional_space_byte(token.end(), b'(')
+        {
+            self.lexer.cursor = after_lparen;
+            self.lexer.state.prev_token_end = after_lparen;
+            if let Some(tok) = self.lexer.try_next_token() {
+                self.current_token = tok;
+            } else {
+                self.next_token()?;
+            }
+        } else {
+            self.advance()?;
+            if !self.expect(TokenTag::LeftParen, "Expected '(' after 'switch'", None) {
+                return None;
+            }
         }
         // The program or function/static block entry already establishes +In.
         let discriminant = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?;
@@ -9848,7 +10094,74 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             self.current_token.tag(),
             TokenTag::Case | TokenTag::Default
         ));
-        let case_start = self.current_token.start();
+        let token = self.current_token;
+        let case_start = token.start();
+        if !self.lexer.config.tokens()
+            && token.tag() == TokenTag::Case
+            && !token.is_escaped()
+        {
+            let bytes = self.source.as_bytes();
+            let pos = token.end() as usize;
+            if bytes.get(pos) == Some(&b' ')
+                && let Some(&d0) = bytes.get(pos + 1)
+                && d0.is_ascii_digit()
+            {
+                let num_start = (pos + 1) as u32;
+                let mut cur = pos + 2;
+                let mut value = u64::from(d0 - b'0');
+                if d0 != b'0' {
+                    while let Some(&d) = bytes.get(cur) {
+                        if !d.is_ascii_digit() || cur - (pos + 1) >= 9 {
+                            break;
+                        }
+                        value = value * 10 + u64::from(d - b'0');
+                        cur += 1;
+                    }
+                }
+                let num_end = cur as u32;
+                let mut colon_pos = cur;
+                if bytes.get(colon_pos) == Some(&b' ')
+                    && self.comment_mode == CommentMode::None
+                    && bytes.get(colon_pos + 1) == Some(&b'/')
+                    && bytes.get(colon_pos + 2) == Some(&b'*')
+                    && let Some(after_comment) =
+                        self.lexer.skip_inline_block_comment(colon_pos + 1)
+                {
+                    colon_pos = after_comment;
+                }
+                if bytes.get(colon_pos) == Some(&b':') {
+                    // SAFETY: Validated in-bounds ASCII digits.
+                    let raw = unsafe { AstUtf8::from_source_range(self.source, num_start, num_end) };
+                    let test = Some(self.ast.expr_numeric_literal(
+                        Span::new(num_start, num_end),
+                        value as f64,
+                        Some(raw),
+                    ));
+                    let colon_end = (colon_pos + 1) as u32;
+                    self.lexer.cursor = colon_end;
+                    self.lexer.state.prev_token_end = colon_end;
+                    if let Some(tok) = self.lexer.try_next_token() {
+                        self.current_token = tok;
+                    } else {
+                        self.next_token()?;
+                    }
+                    let consequent = self.parse_case_consequent()?;
+                    let case_end = if consequent.is_empty() {
+                        colon_end
+                    } else {
+                        consequent
+                            .get_node(&self.ast, consequent.len() - 1)
+                            .expect("non-empty case consequent contains its last statement")
+                            .span(&self.ast)
+                            .end
+                    };
+                    return Some(
+                        self.ast
+                            .switch_case(Span::new(case_start, case_end), test, consequent),
+                    );
+                }
+            }
+        }
         let test = if self.eat(TokenTag::Case)? {
             // The program or function/static block entry already establishes +In.
             Some(self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?)
@@ -10013,7 +10326,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // search tree that puts `Identifier` at depth 4.
         let tag = self.current_token.tag();
         if tag == TokenTag::Identifier {
-            return Some((self.parse_plain_identifier()?, Precedence::Primary));
+            return Some((
+                self.parse_plain_identifier_or_member_chain()?,
+                Precedence::Primary,
+            ));
         }
         if tag.is_numeric_literal() {
             return Some((self.parse_numeric_literal()?, Precedence::Primary));
@@ -10027,13 +10343,167 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 (self.parse_boolean_literal()?, Precedence::Primary)
             }
             tag_id::NullLiteral => (self.parse_null_literal()?, Precedence::Primary),
-            tag_id::This => (self.parse_this_expression()?, Precedence::Primary),
+            tag_id::This => (self.parse_this_or_member_chain()?, Precedence::Primary),
             _ => {
                 let (left, prec) = self.parse_prefix(allow_type_binding_identifiers, minimum)?;
                 debug_assert_eq!(prec, max_left_precedence(left, &self.ast));
                 (left, prec)
             }
         })
+    }
+
+    #[inline(always)]
+    fn parse_plain_identifier_or_member_chain(&mut self) -> Option<Expr> {
+        let token = self.current_token;
+        debug_assert_eq!(token.tag(), TokenTag::Identifier);
+        if !self.lexer.config.tokens()
+            && let Some(&next) = self.source.as_bytes().get(token.end() as usize)
+        {
+            if next == b'.' {
+                return self.parse_ident_member_chain(token);
+            }
+            if next == b'(' {
+                return self.parse_ident_call(token);
+            }
+            if let Some(tok) = self.lexer.try_fast_punct_byte(token.end(), next) {
+                self.lexer.state.prev_token_end = token.end();
+                self.current_token = tok;
+            } else {
+                self.advance_without_escape_check()?;
+            }
+        } else {
+            self.advance_without_escape_check()?;
+        }
+        let name = self.identifier_name(token);
+        Some(self.ast.expr_identifier_reference(token.span(), name))
+    }
+
+    #[inline(never)]
+    fn parse_ident_call(&mut self, token: Token) -> Option<Expr> {
+        let name = self.identifier_name(token);
+        let callee = self.ast.expr_identifier_reference(token.span(), name);
+        let open_paren_span = Span::new(token.end(), token.end() + 1);
+        self.parse_call_expression_fast(callee, token.start(), open_paren_span, false, None)
+    }
+
+    #[inline(never)]
+    fn parse_ident_member_chain(&mut self, token: Token) -> Option<Expr> {
+        let dot_pos = token.end();
+        if !self
+            .source
+            .as_bytes()
+            .get(dot_pos as usize + 1)
+            .is_some_and(|&b| is_ident_start_ascii(b))
+        {
+            return self.parse_identifier_from_token(token);
+        }
+        let name = self.identifier_name(token);
+        let ident = self.ast.expr_identifier_reference(token.span(), name);
+        self.parse_fused_member_chain_inline::<true>(ident, token.start(), dot_pos)
+    }
+
+    #[inline(always)]
+    fn parse_this_or_member_chain(&mut self) -> Option<Expr> {
+        let token = self.current_token;
+        debug_assert_eq!(token.tag(), TokenTag::This);
+        if !self.lexer.config.tokens()
+            && self.source.as_bytes().get(token.end() as usize) == Some(&b'.')
+        {
+            return self.parse_this_member_chain(token);
+        }
+        self.parse_this_expression()
+    }
+
+    #[inline(never)]
+    fn parse_this_member_chain(&mut self, token: Token) -> Option<Expr> {
+        let dot_pos = token.end();
+        if token.is_escaped()
+            || !self
+                .source
+                .as_bytes()
+                .get(dot_pos as usize + 1)
+                .is_some_and(|&b| is_ident_start_ascii(b))
+        {
+            return self.parse_this_expression();
+        }
+        let this = self.ast.expr_this_expression(token.span());
+        self.parse_fused_member_chain_inline::<true>(this, token.start(), dot_pos)
+    }
+
+    /// Scans one or more contiguous `.prop` static member accesses starting at
+    /// `dot_pos` without entering `try_next_token`, `KEYWORD_TABLE`, or
+    /// `parse_postfix_expression`.
+    #[inline(never)]
+    fn parse_fused_member_chain(
+        &mut self,
+        object: Expr,
+        start: u32,
+        dot_pos: u32,
+    ) -> Option<Expr> {
+        self.parse_fused_member_chain_inline::<false>(object, start, dot_pos)
+    }
+
+    #[inline(always)]
+    fn parse_fused_member_chain_inline<const ALLOW_CALL: bool>(
+        &mut self,
+        mut object: Expr,
+        start: u32,
+        mut dot_pos: u32,
+    ) -> Option<Expr> {
+        let bytes = self.source.as_bytes();
+        loop {
+            let prop_start = dot_pos + 1;
+            let Some(prop_end) = self.lexer.scan_ascii_ident_end(prop_start) else {
+                // Escaped or non-ASCII property name: fall back cleanly at the `.` token.
+                self.lexer.cursor = dot_pos + 1;
+                self.lexer.state.prev_token_end = dot_pos;
+                self.current_token = Token::new(dot_pos, dot_pos + 1, TokenTag::Dot, 0);
+                return self.parse_static_member_expression(object, start, false);
+            };
+            // SAFETY: `scan_ascii_ident_end` returns an in-bounds ASCII range.
+            let prop_name =
+                unsafe { AstUtf8::from_source_range(self.source, prop_start, prop_end) };
+            let property = PropertyKey::IdentifierName(
+                self.ast
+                    .identifier_name(Span::new(prop_start, prop_end), prop_name),
+            );
+            object = self.ast.expr_member_expression(
+                Span::new(start, prop_end),
+                object,
+                property,
+                false,
+                false,
+            );
+            if bytes.get(prop_end as usize) == Some(&b'.')
+                && bytes
+                    .get(prop_end as usize + 1)
+                    .is_some_and(|&b| is_ident_start_ascii(b))
+            {
+                dot_pos = prop_end;
+                continue;
+            }
+            if ALLOW_CALL && bytes.get(prop_end as usize) == Some(&b'(') {
+                return self.parse_call_expression_fast(
+                    object,
+                    start,
+                    Span::new(prop_end, prop_end + 1),
+                    false,
+                    None,
+                );
+            }
+            self.lexer.state.prev_token_end = prop_end;
+            if let Some(tok) = self.lexer.try_fast_punct_at(prop_end) {
+                self.current_token = tok;
+            } else {
+                self.lexer.cursor = prop_end;
+                if let Some(tok) = self.lexer.try_next_token() {
+                    self.current_token = tok;
+                } else {
+                    self.next_token()?;
+                }
+            }
+            return Some(object);
+        }
     }
 
     /// Pair candidate lifetime with role resolution, including failed recovery.
@@ -10558,6 +11028,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_identifier_from_token(token)
     }
 
+    #[inline(always)]
+    fn advance_tight_punct(&mut self) -> Option<()> {
+        let end = self.current_token.end();
+        self.lexer.state.prev_token_end = end;
+        if !self.lexer.config.tokens()
+            && let Some(tok) = self.lexer.try_fast_punct_at(end)
+        {
+            self.current_token = tok;
+            return Some(());
+        }
+        if let Some(tok) = self.lexer.try_next_token() {
+            self.current_token = tok;
+            return Some(());
+        }
+        self.next_token()
+    }
+
     // INLINE: This is a small and hot function.
     // Combine token advancement and identifier construction in the caller,
     // removing this helper's call/return and register save/restore overhead.
@@ -10621,7 +11108,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::True | TokenTag::False
         ));
         let token = self.current_token;
-        self.advance()?;
+        self.check_escaped_keyword(token);
+        self.advance_tight_punct()?;
         Some(
             self.ast
                 .expr_boolean_literal(token.span(), token.tag() == TokenTag::True),
@@ -10631,14 +11119,46 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_null_literal(&mut self) -> Option<Expr> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::NullLiteral);
         let token = self.current_token;
-        self.advance()?;
+        self.check_escaped_keyword(token);
+        self.advance_tight_punct()?;
         Some(self.ast.expr_null_literal(token.span()))
     }
 
     fn parse_numeric_literal(&mut self) -> Option<Expr> {
         debug_assert!(self.current_token.tag().is_numeric_literal());
         let token = self.current_token;
-        self.advance_without_escape_check()?;
+        let end = token.end();
+        self.lexer.state.prev_token_end = end;
+        if !self.lexer.config.tokens() {
+            if let Some(tok) = self.lexer.try_fast_punct_at(end) {
+                self.current_token = tok;
+            } else {
+                let bytes = self.source.as_bytes();
+                let end_usize = end as usize;
+                if !self.lexer.is_annotation_comment_mode()
+                    && bytes.get(end_usize) == Some(&b' ')
+                    && bytes.get(end_usize + 1) == Some(&b'/')
+                    && bytes.get(end_usize + 2) == Some(&b'*')
+                    && let Some(after) = self.lexer.skip_single_line_block_comment(end_usize + 3)
+                    && let Some(tok) = self.lexer.try_fast_punct_at(after as u32)
+                {
+                    self.lexer.record_inline_block_comment(
+                        end + 1,
+                        after as u32,
+                        after as u32,
+                    );
+                    self.current_token = tok;
+                } else if let Some(tok) = self.lexer.try_next_token() {
+                    self.current_token = tok;
+                } else {
+                    self.next_token()?;
+                }
+            }
+        } else if let Some(tok) = self.lexer.try_next_token() {
+            self.current_token = tok;
+        } else {
+            self.next_token()?;
+        }
         if token.tag() == TokenTag::BigIntLiteral {
             // SAFETY: Removing the ASCII `n` suffix preserves the valid token boundaries.
             let raw =
@@ -10674,7 +11194,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_string_literal_unchecked(&mut self) -> Option<StringLiteral> {
         let token = self.current_token;
         debug_assert_eq!(token.tag(), TokenTag::StringLiteral);
-        self.advance_without_escape_check()?;
+        self.advance_tight_punct()?;
         let value = self.string_value(token);
         // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
         let raw = unsafe { AstUtf8::from_source_range(self.source, token.start(), token.end()) };
@@ -12601,12 +13121,63 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut key = None;
         let key_token = self.current_token;
 
+        let mut already_ate_colon = false;
+
         // Ordinary `name: value` keys fall through to the single colon-value site
         // below. `parse_expr` force-inlines the Pratt loop, so a second call site
         // would duplicate it and hurt instruction-cache locality.
         if key_token.tag() == TokenTag::Identifier {
-            let name = self.parse_identifier_name()?;
-            key = Some(PropertyKey::IdentifierName(name));
+            if !self.lexer.config.tokens() {
+                match self.source.as_bytes().get(key_token.end() as usize) {
+                    Some(&b':') => {
+                        let name = self.identifier_name(key_token);
+                        key = Some(PropertyKey::IdentifierName(
+                            self.ast.identifier_name(key_token.span(), name),
+                        ));
+                        let after_colon = key_token.end() + 1;
+                        self.lexer.cursor = after_colon;
+                        self.lexer.state.prev_token_end = after_colon;
+                        if let Some(tok) = self.lexer.try_next_token() {
+                            self.current_token = tok;
+                        } else {
+                            self.next_token()?;
+                        }
+                        already_ate_colon = true;
+                    }
+                    Some(&next_byte @ (b',' | b'}')) => {
+                        let span = key_token.span();
+                        let name = self.identifier_name(key_token);
+                        let key = PropertyKey::IdentifierName(self.ast.identifier_name(span, name));
+                        let value = self.ast.expr_identifier_reference(span, name);
+                        let property = self.ast.object_property(
+                            span,
+                            key,
+                            value,
+                            PropertyKind::Init,
+                            false,
+                            true,
+                            false,
+                        );
+                        let delim_pos = key_token.end();
+                        let delim_tag = if next_byte == b',' {
+                            TokenTag::Comma
+                        } else {
+                            TokenTag::RightBrace
+                        };
+                        self.lexer.cursor = delim_pos + 1;
+                        self.lexer.state.prev_token_end = delim_pos;
+                        self.current_token = Token::new(delim_pos, delim_pos + 1, delim_tag, 0);
+                        return Some(ObjectPropertyKind::ObjectProperty(property));
+                    }
+                    _ => {
+                        let name = self.parse_identifier_name()?;
+                        key = Some(PropertyKey::IdentifierName(name));
+                    }
+                }
+            } else {
+                let name = self.parse_identifier_name()?;
+                key = Some(PropertyKey::IdentifierName(name));
+            }
         } else if key_token.tag() == TokenTag::Async {
             let token = self.current_token;
             self.advance_without_escape_check()?;
@@ -12651,35 +13222,39 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             None => self.parse_property_key(true)?,
         };
 
-        if self.current_token.tag() == TokenTag::LeftParen
-            || (self.lang.is_typescript() && is_angle_open(self.current_token.tag()))
-        {
-            return self.parse_object_method_property(
-                start,
-                key,
-                computed,
-                kind,
-                async_function,
-                generator,
-            );
+        if !already_ate_colon {
+            if self.current_token.tag() == TokenTag::LeftParen
+                || (self.lang.is_typescript() && is_angle_open(self.current_token.tag()))
+            {
+                return self.parse_object_method_property(
+                    start,
+                    key,
+                    computed,
+                    kind,
+                    async_function,
+                    generator,
+                );
+            }
+
+            if async_function || generator || kind != PropertyKind::Init {
+                self.report_expected(
+                    self.current_token.span(),
+                    "Expected '(' for method definition",
+                    ReportOptions {
+                        help: Some(Cow::Borrowed(
+                            "Method definitions require a parameter list. Use 'method() {}' syntax.",
+                        )),
+                        ..ReportOptions::default()
+                    },
+                );
+                return None;
+            }
         }
 
-        if async_function || generator || kind != PropertyKind::Init {
-            self.report_expected(
-                self.current_token.span(),
-                "Expected '(' for method definition",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "Method definitions require a parameter list. Use 'method() {}' syntax.",
-                    )),
-                    ..ReportOptions::default()
-                },
-            );
-            return None;
-        }
-
-        if self.current_token.tag() == TokenTag::Colon {
-            self.advance_without_escape_check()?;
+        if already_ate_colon || self.current_token.tag() == TokenTag::Colon {
+            if !already_ate_colon {
+                self.advance_without_escape_check()?;
+            }
             let value = self.parse_expr(
                 Precedence::Assignment,
                 ParseExpressionOpts {
@@ -13081,7 +13656,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
             return None;
         }
-        self.advance_without_escape_check()?;
+        self.advance_tight_punct()?;
         Some(self.ast.expr_member_expression(
             Span::new(start, end),
             object,
@@ -13101,6 +13676,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         optional: bool,
     ) -> Option<Expr> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Dot);
+        if !optional && !self.lexer.config.tokens() {
+            let dot_pos = self.current_token.start();
+            if self
+                .source
+                .as_bytes()
+                .get(dot_pos as usize + 1)
+                .is_some_and(|&b| is_ident_start_ascii(b))
+            {
+                return self.parse_fused_member_chain(object, start, dot_pos);
+            }
+        }
         self.advance_without_escape_check()?;
         self.parse_member_property(object, start, optional)
     }
@@ -13151,6 +13737,441 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     ) -> Option<Expr> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftParen);
         let open_paren_span = self.current_token.span();
+        if !self.lexer.config.tokens() {
+            return self.parse_call_expression_fast(
+                callee,
+                start,
+                open_paren_span,
+                optional,
+                type_arguments,
+            );
+        }
+        self.parse_call_expression_slow(callee, start, open_paren_span, optional, type_arguments)
+    }
+
+    /// Zero-waste fast path for call expressions:
+    /// - `()` finishes immediately with 1 lexer call after `)`.
+    /// - `foo(a)`, `foo(a, b, 0)` parses simple identifier / single-digit args
+    ///   directly without touching `scratch_a` or the Pratt loop.
+    /// - If a non-simple argument appears (at position 0 or later), all already
+    ///   built arguments and any already scanned identifier token are preserved
+    ///   and handed directly to `parse_argument_list` with zero re-lexing.
+    #[inline(never)]
+    fn parse_call_expression_fast(
+        &mut self,
+        callee: Expr,
+        start: u32,
+        open_paren_span: Span,
+        optional: bool,
+        type_arguments: Option<TsTypeParameterInstantiation>,
+    ) -> Option<Expr> {
+        let bytes = self.source.as_bytes();
+        let mut pos = open_paren_span.end as usize;
+        let mut prev_end = open_paren_span.end;
+        let Some(&first) = bytes.get(pos) else {
+            return self.parse_call_expression_slow(
+                callee,
+                start,
+                open_paren_span,
+                optional,
+                type_arguments,
+            );
+        };
+        let mut ids = [std::mem::MaybeUninit::<NodeId>::uninit(); 8];
+        let mut count = 0usize;
+        let mut byte = first;
+        let mut pre_scanned: Option<Token> = None;
+        let mut close_end = 0u32;
+
+        if first == b')' {
+            close_end = (pos + 1) as u32;
+        } else {
+            loop {
+                let next_pos;
+                if is_ident_start_ascii(byte) {
+                    let Some((arg_end, tag)) = self.lexer.scan_ascii_ident_or_keyword(pos as u32)
+                    else {
+                        break;
+                    };
+                    if tag == TokenTag::Identifier
+                        || (tag.is_identifier_candidate()
+                            && !tag.is_strict_mode_reserved()
+                            && !matches!(tag, TokenTag::Await | TokenTag::Yield | TokenTag::Let))
+                    {
+                        let np = arg_end as usize;
+                        let delim = bytes.get(np).copied();
+                        if delim == Some(b')') || delim == Some(b',') {
+                            let span = Span::new(pos as u32, arg_end);
+                            // SAFETY: Validated in-bounds ASCII identifier.
+                            let raw = unsafe {
+                                AstUtf8::from_source_range(self.source, pos as u32, arg_end)
+                            };
+                            let expr = self.ast.expr_identifier_reference(span, raw);
+                            ids[count].write(Argument::Expr(expr).node_id());
+                            count += 1;
+                            if delim == Some(b')') {
+                                close_end = (np + 1) as u32;
+                                break;
+                            }
+                            next_pos = np;
+                        } else if delim == Some(b'.')
+                            && let Some((node_id, end_np, end_delim)) =
+                                self.try_scan_member_arg(pos as u32, arg_end, false)
+                        {
+                            ids[count].write(node_id);
+                            count += 1;
+                            if end_delim == b')' {
+                                close_end = (end_np + 1) as u32;
+                                break;
+                            }
+                            next_pos = end_np;
+                        } else {
+                            pre_scanned = Some(Token::new(pos as u32, arg_end, tag, 0));
+                            break;
+                        }
+                    } else if matches!(
+                        tag,
+                        TokenTag::True | TokenTag::False | TokenTag::NullLiteral
+                    ) && matches!(bytes.get(arg_end as usize), Some(b')' | b','))
+                    {
+                        let np = arg_end as usize;
+                        let delim = bytes[np];
+                        let span = Span::new(pos as u32, arg_end);
+                        let expr = match tag {
+                            TokenTag::True => self.ast.expr_boolean_literal(span, true),
+                            TokenTag::False => self.ast.expr_boolean_literal(span, false),
+                            _ => self.ast.expr_null_literal(span),
+                        };
+                        ids[count].write(Argument::Expr(expr).node_id());
+                        count += 1;
+                        if delim == b')' {
+                            close_end = (np + 1) as u32;
+                            break;
+                        }
+                        next_pos = np;
+                    } else if tag == TokenTag::This
+                        && bytes.get(arg_end as usize) == Some(&b'.')
+                        && let Some((node_id, end_np, end_delim)) =
+                            self.try_scan_member_arg(pos as u32, arg_end, true)
+                    {
+                        ids[count].write(node_id);
+                        count += 1;
+                        if end_delim == b')' {
+                            close_end = (end_np + 1) as u32;
+                            break;
+                        }
+                        next_pos = end_np;
+                    } else {
+                        pre_scanned = Some(Token::new(pos as u32, arg_end, tag, 0));
+                        break;
+                    }
+                } else if byte == b'"' || byte == b'\'' {
+                    let Some((node_id, np, delim)) =
+                        self.try_scan_simple_string_arg(pos as u32, byte)
+                    else {
+                        break;
+                    };
+                    ids[count].write(node_id);
+                    count += 1;
+                    if delim == b')' {
+                        close_end = (np + 1) as u32;
+                        break;
+                    }
+                    next_pos = np;
+                } else if byte.is_ascii_digit() {
+                    let Some((node_id, np, delim)) =
+                        self.try_scan_decimal_int_arg(pos as u32, byte)
+                    else {
+                        break;
+                    };
+                    ids[count].write(node_id);
+                    count += 1;
+                    if delim == b')' {
+                        close_end = (np + 1) as u32;
+                        break;
+                    }
+                    next_pos = np;
+                } else {
+                    break;
+                }
+
+                // `delim == Some(b',')`
+                let mut after_comma = next_pos + 1;
+                prev_end = after_comma as u32;
+                if bytes.get(after_comma) == Some(&b' ') {
+                    after_comma += 1;
+                }
+                if bytes.get(after_comma) == Some(&b')') {
+                    close_end = (after_comma + 1) as u32;
+                    break;
+                }
+                pos = after_comma;
+                if count == ids.len() {
+                    break;
+                }
+                let Some(&next_byte) = bytes.get(pos) else {
+                    break;
+                };
+                byte = next_byte;
+            }
+        }
+
+        // SAFETY: `ids[..count]` was initialized element-by-element above.
+        let init_ids = unsafe { std::slice::from_raw_parts(ids.as_ptr().cast::<NodeId>(), count) };
+        if close_end != 0 {
+            let arguments = if count == 0 {
+                SubRange::empty()
+            } else {
+                // SAFETY: Every ID in `init_ids` is a valid `Argument`.
+                unsafe { self.ast.add_sub_range_from_raw_ids(init_ids) }
+            };
+            self.lexer.state.prev_token_end = close_end;
+            if let Some(tok) = self.lexer.try_fast_punct_at(close_end) {
+                self.current_token = tok;
+            } else {
+                self.lexer.cursor = close_end;
+                if let Some(tok) = self.lexer.try_next_token() {
+                    self.current_token = tok;
+                } else {
+                    self.next_token()?;
+                }
+            }
+            return Some(self.ast.expr_call_expression(
+                Span::new(start, close_end),
+                callee,
+                type_arguments,
+                arguments,
+                optional,
+            ));
+        }
+
+        // Hand off seamlessly to the general argument parser out-of-line so the
+        // fast path keeps a compact stack frame with no FP/error-path spills.
+        self.parse_call_expression_fallback(
+            callee,
+            start,
+            open_paren_span,
+            optional,
+            type_arguments,
+            prev_end,
+            pre_scanned,
+            init_ids,
+        )
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn parse_call_expression_fallback(
+        &mut self,
+        callee: Expr,
+        start: u32,
+        open_paren_span: Span,
+        optional: bool,
+        type_arguments: Option<TsTypeParameterInstantiation>,
+        prev_end: u32,
+        pre_scanned: Option<Token>,
+        init_ids: &[NodeId],
+    ) -> Option<Expr> {
+        self.lexer.state.prev_token_end = prev_end;
+        if let Some(tok) = pre_scanned {
+            self.lexer.cursor = tok.end();
+            self.current_token = tok;
+        } else {
+            self.lexer.cursor = prev_end;
+            if let Some(tok) = self.lexer.try_next_token() {
+                self.current_token = tok;
+            } else {
+                self.next_token()?;
+            }
+        }
+        let arguments = if init_ids.is_empty() {
+            self.parse_arguments()?
+        } else {
+            self.parse_arguments_with_prefix(init_ids)?
+        };
+        let end = self.current_token.end();
+        if self.current_token.tag() != TokenTag::RightParen {
+            self.report_expected(
+                self.current_token.span(),
+                "Expected ')' after function arguments",
+                ReportOptions {
+                    help: Some(Cow::Borrowed(
+                        "Function calls must end with ')'. Check for missing commas or unclosed parentheses.",
+                    )),
+                    labels: vec![self.label(open_paren_span, "Opened here")],
+                    ..ReportOptions::default()
+                },
+            );
+            return None;
+        }
+        self.advance_without_escape_check()?;
+        Some(self.ast.expr_call_expression(
+            Span::new(start, end),
+            callee,
+            type_arguments,
+            arguments,
+            optional,
+        ))
+    }
+
+    #[inline(never)]
+    fn parse_arguments_with_prefix(&mut self, prefix: &[NodeId]) -> Option<SubRange<Argument>> {
+        let checkpoint = self.scratch_a.begin();
+        self.scratch_a.items.extend_from_slice(prefix);
+        let grammar_context = enter_grammar_context![&mut self.context, +In];
+        let ts_context = self.ts_context;
+        self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
+        let result = self.parse_argument_list(checkpoint);
+        self.ts_context = ts_context;
+        self.context = grammar_context;
+        self.scratch_a.reset(checkpoint);
+        result
+    }
+
+    /// Scans a static member chain argument (`a.b`, `a.b.c`, `this.a`) followed
+    /// immediately by `)` or `,` without creating AST nodes on fallback.
+    #[inline(never)]
+    fn try_scan_member_arg(
+        &mut self,
+        start: u32,
+        ident_end: u32,
+        is_this: bool,
+    ) -> Option<(NodeId, usize, u8)> {
+        let bytes = self.source.as_bytes();
+        let mut prop_spans = [(0u32, 0u32); 4];
+        let mut prop_count = 0usize;
+        let mut dot_pos = ident_end as usize;
+        let final_delim;
+        loop {
+            let prop_start = dot_pos + 1;
+            if !bytes
+                .get(prop_start)
+                .is_some_and(|&b| is_ident_start_ascii(b))
+            {
+                return None;
+            }
+            let prop_end = self.lexer.scan_ascii_ident_end(prop_start as u32)?;
+            prop_spans[prop_count] = (prop_start as u32, prop_end);
+            prop_count += 1;
+            let next = *bytes.get(prop_end as usize)?;
+            if next == b')' || next == b',' {
+                final_delim = next;
+                dot_pos = prop_end as usize;
+                break;
+            }
+            if next == b'.' && prop_count < prop_spans.len() {
+                dot_pos = prop_end as usize;
+                continue;
+            }
+            return None;
+        }
+
+        let mut object = if is_this {
+            self.ast.expr_this_expression(Span::new(start, ident_end))
+        } else {
+            // SAFETY: Validated in-bounds ASCII identifier at `start..ident_end`.
+            let raw = unsafe { AstUtf8::from_source_range(self.source, start, ident_end) };
+            self.ast
+                .expr_identifier_reference(Span::new(start, ident_end), raw)
+        };
+        for &(p_start, p_end) in &prop_spans[..prop_count] {
+            // SAFETY: Validated in-bounds ASCII identifier at `p_start..p_end`.
+            let prop_raw = unsafe { AstUtf8::from_source_range(self.source, p_start, p_end) };
+            let property = PropertyKey::IdentifierName(
+                self.ast
+                    .identifier_name(Span::new(p_start, p_end), prop_raw),
+            );
+            object = self.ast.expr_member_expression(
+                Span::new(start, p_end),
+                object,
+                property,
+                false,
+                false,
+            );
+        }
+        Some((Argument::Expr(object).node_id(), dot_pos, final_delim))
+    }
+
+    /// Scans an escape-free, single-line string literal argument followed
+    /// immediately by `)` or `,`. Outlined to keep SIMD registers out of
+    /// `parse_call_expression_fast`'s prologue.
+    #[inline(never)]
+    fn try_scan_simple_string_arg(&mut self, start: u32, quote: u8) -> Option<(NodeId, usize, u8)> {
+        let close_quote = self
+            .lexer
+            .try_find_simple_string_end(start as usize + 1, quote)?;
+        let end = close_quote + 1;
+        let delim = *self.source.as_bytes().get(end)?;
+        if delim != b')' && delim != b',' {
+            return None;
+        }
+        let end_u32 = end as u32;
+        // SAFETY: `try_find_simple_string_end` validated an in-bounds, escape-free
+        // string closed by the matching ASCII quote.
+        let value = unsafe { AstWtf8::from_source_range(self.source, start + 1, end_u32 - 1) };
+        let raw = unsafe { AstUtf8::from_source_range(self.source, start, end_u32) };
+        let lit = self.ast.string_literal(Span::new(start, end_u32), value, raw);
+        Some((Argument::Expr(Expr::StringLiteral(lit)).node_id(), end, delim))
+    }
+
+    /// Scans a 1..=9 digit decimal integer argument followed immediately by `)`
+    /// or `,` (optionally with an inline `/* EnumName */` block comment in between).
+    /// Outlined to keep FP registers out of `parse_call_expression_fast`.
+    #[inline(never)]
+    fn try_scan_decimal_int_arg(&mut self, start: u32, first: u8) -> Option<(NodeId, usize, u8)> {
+        let bytes = self.source.as_bytes();
+        let mut np = start as usize + 1;
+        let mut val = u32::from(first - b'0');
+        if first != b'0' {
+            let max_end = (start as usize + 9).min(bytes.len());
+            while np < max_end {
+                let b = bytes[np];
+                if !b.is_ascii_digit() {
+                    break;
+                }
+                val = val * 10 + u32::from(b - b'0');
+                np += 1;
+            }
+        }
+        let num_end = np;
+        let mut delim = *bytes.get(np)?;
+        let mut comment_span: Option<(u32, u32)> = None;
+        if delim == b' '
+            && !self.lexer.is_annotation_comment_mode()
+            && bytes.get(np + 1) == Some(&b'/')
+            && bytes.get(np + 2) == Some(&b'*')
+            && let Some(after) = self.lexer.skip_single_line_block_comment(np + 3)
+        {
+            comment_span = Some(((np + 1) as u32, after as u32));
+            np = after;
+            delim = *bytes.get(np)?;
+        }
+        if delim != b')' && delim != b',' {
+            return None;
+        }
+        if let Some((c_start, c_end)) = comment_span {
+            self.lexer
+                .record_inline_block_comment(c_start, c_end, np as u32);
+        }
+        let end_u32 = num_end as u32;
+        let span = Span::new(start, end_u32);
+        // SAFETY: Validated in-bounds ASCII digits at `start..end_u32`.
+        let raw = unsafe { AstUtf8::from_source_range(self.source, start, end_u32) };
+        let expr = self
+            .ast
+            .expr_numeric_literal(span, f64::from(val), Some(raw));
+        Some((Argument::Expr(expr).node_id(), np, delim))
+    }
+
+    #[inline(never)]
+    fn parse_call_expression_slow(
+        &mut self,
+        callee: Expr,
+        start: u32,
+        open_paren_span: Span,
+        optional: bool,
+        type_arguments: Option<TsTypeParameterInstantiation>,
+    ) -> Option<Expr> {
         self.advance_without_escape_check()?;
         let arguments = self.parse_arguments()?;
         let end = self.current_token.end();
