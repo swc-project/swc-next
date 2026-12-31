@@ -101,6 +101,27 @@ fn nullish_coalescing() {
     let output = equivalent(input, "es2019");
     assert!(!output.contains("??"));
 
+    let input = "function f(x) { return x ?? undefined } console.log(f(null), f(), f(false), f(0))";
+    let output = equivalent(input, "es2019");
+    assert!(output.contains("!== null"));
+    assert!(!output.contains("void 0"));
+
+    let input = "let i = 0; console.log(i++ ?? undefined, i)";
+    let output = equivalent(input, "es2019");
+    assert!(!output.contains("void 0"));
+
+    let input = "function f(undefined, x) { return x ?? undefined } console.log(f(5))";
+    equivalent(input, "es2019");
+
+    let options = json!({"target":"es2019","define":{"undefined":"42"}});
+    let output = transform("const x = void 0; console.log(x ?? undefined)", options);
+    assert_eq!(execute(&output).trim(), "42");
+
+    let options = json!({"filename":"input.cjs","transformer":{"target":"es2019"}});
+    let input = "const x = void 0; with ({undefined: 3}) { console.log(x ?? undefined) }";
+    let output = compile(input, options);
+    assert_eq!(run_commonjs(&output, "", ""), run_commonjs(input, "", ""));
+
     let options = json!({"target": "es2019", "assumptions": {"noDocumentAll": true}});
     let output = transform("const n = read() ?? 0", options);
     assert!(output.contains(" != null"));
@@ -162,6 +183,26 @@ fn exponentiation() {
 
     let input = "function pow(x, y) { return x ** y } console.log(pow(Object(2n), 8n), pow(-0, 3))";
     equivalent(input, "es2015");
+
+    let input = "const pow = x => x ** Infinity; console.log(pow(2), pow(1))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("@swc-next/helpers"));
+
+    let input = "const pow = x => NaN ** x; console.log(pow(0), pow(1))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("@swc-next/helpers"));
+
+    let input = "function pow(NaN, x) { return NaN ** x } console.log(pow(2n, 3n))";
+    equivalent(input, "es2015");
+
+    let input = "let x = 2; x **= undefined; console.log(x)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("@swc-next/helpers"));
+
+    let options = json!({"filename":"input.cjs","transformer":{"target":"es2015"}});
+    let input = r#"eval("var Infinity = 3n"); function pow(x) { "use strict"; return x ** Infinity } console.log(pow(2n))"#;
+    let output = compile(input, options);
+    assert_eq!(run_commonjs(&output, "", ""), run_commonjs(input, "", ""));
 
     let input = "try { console.log(2n ** -1n) } catch (e) { console.log(e.name) }";
     equivalent(input, "es2015");

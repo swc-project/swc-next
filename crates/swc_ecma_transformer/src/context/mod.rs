@@ -7,6 +7,7 @@ mod comments;
 mod container;
 mod expression;
 mod function;
+mod global_constant;
 mod helpers;
 mod intern;
 mod lexical_env;
@@ -18,6 +19,7 @@ mod uid;
 pub(crate) use comments::CommentState;
 pub(crate) use container::{Container, ContainerOwner, ContainerOwnerChild};
 pub(crate) use expression::AssignmentOrder;
+pub(crate) use global_constant::GlobalConstant;
 pub(crate) use semantic::BoundIdentifier;
 pub(crate) use statement_injector::{Anchor, StatementInjector};
 

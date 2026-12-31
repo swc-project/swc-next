@@ -41,9 +41,18 @@ pub(crate) fn lower(node: Expr, ctx: &mut TransformCtx<'_, '_>) -> Option<Expr> 
 }
 
 fn pow(span: Span, left: Expr, right: Expr, ctx: &mut TransformCtx<'_, '_>) -> Expr {
-    // Math.pow also throws for a mixed pair. Only two potentially BigInt
-    // operands require runtime dispatch.
-    let pow = if left.is_numeric_literal(ctx.ast) || right.is_numeric_literal(ctx.ast) {
+    let global = |operand: Expr| {
+        operand
+            .as_identifier_reference(ctx.ast)
+            .is_some_and(|id| ctx.global_constant(id).is_some())
+    };
+    // All three global constants convert to Number. Math.pow also throws
+    // for a mixed pair, so only two potential BigInts need runtime dispatch.
+    let pow = if left.is_numeric_literal(ctx.ast)
+        || right.is_numeric_literal(ctx.ast)
+        || global(left)
+        || global(right)
+    {
         let math = ctx.intrinsic("Math");
         ctx.member(math, "pow")
     } else {

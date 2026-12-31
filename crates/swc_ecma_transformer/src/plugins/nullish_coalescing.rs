@@ -4,9 +4,9 @@
 #![doc = include_str!("../../examples/nullish_coalescing/input.js")]
 //! ```
 
-use swc_next_ecma_ast::{Expr, GetSpan, LogicalExpression, LogicalOperator};
+use swc_next_ecma_ast::{BinaryOperator, Expr, GetSpan, LogicalExpression, LogicalOperator};
 
-use crate::context::TransformCtx;
+use crate::context::{GlobalConstant, TransformCtx};
 
 #[cfg(feature = "checks")]
 crate::checks::feature_checks! {
@@ -23,9 +23,19 @@ pub(crate) fn lower(
     if node.operator(ctx.ast) != LogicalOperator::NullishCoalescing {
         return None;
     }
-    let (test, value) = ctx.nullish_test(node.left(ctx.ast), no_document_all, true);
+    let left = node.left(ctx.ast);
+    let right = node.right(ctx.ast);
+    // With an undefined fallback only null changes the result. Keep the
+    // strict comparison so document.all still passes through unchanged.
+    let (test, value) = if !no_document_all
+        && let Some(id) = right.as_identifier_reference(ctx.ast)
+        && ctx.global_constant(id) == Some(GlobalConstant::Undefined)
+    {
+        ctx.null_test(left, BinaryOperator::StrictNotEqual)
+    } else {
+        ctx.nullish_test(left, no_document_all, true)
+    };
     let consequent = value.read(ctx);
-    Some(ctx.add_node(|ast| {
-        ast.expr_conditional_expression(node.span(ast), test, consequent, node.right(ast))
-    }))
+    let span = node.span(ctx.ast);
+    Some(ctx.add_node(|ast| ast.expr_conditional_expression(span, test, consequent, right)))
 }

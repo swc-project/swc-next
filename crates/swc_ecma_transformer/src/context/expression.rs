@@ -270,6 +270,15 @@ impl TransformCtx<'_, '_> {
         Some(read)
     }
 
+    pub(crate) fn null_test(&mut self, value: Expr, op: BinaryOperator) -> (Expr, Value) {
+        let (first, value) = self.capture(value, "_ref", true);
+        let test = self.add_node(|ast| {
+            let null = ast.expr_null_literal(DUMMY_SP);
+            ast.expr_binary_expression(DUMMY_SP, first, null, op)
+        });
+        (test, value)
+    }
+
     /// Build the short-circuit branch of `??` or `?.` plus the value
     /// available on the other branch.
     pub(crate) fn nullish_test(
@@ -278,17 +287,13 @@ impl TransformCtx<'_, '_> {
         no_document_all: bool,
         negate: bool,
     ) -> (Expr, Value) {
-        let (first, value) = self.capture(value, "_ref", true);
         let op = match (negate, no_document_all) {
             (false, false) => BinaryOperator::StrictEqual,
             (true, false) => BinaryOperator::StrictNotEqual,
             (false, true) => BinaryOperator::Equal,
             (true, true) => BinaryOperator::NotEqual,
         };
-        let left = self.add_node(|ast| {
-            let null = ast.expr_null_literal(DUMMY_SP);
-            ast.expr_binary_expression(DUMMY_SP, first, null, op)
-        });
+        let (left, value) = self.null_test(value, op);
         if no_document_all {
             return (left, value);
         }
