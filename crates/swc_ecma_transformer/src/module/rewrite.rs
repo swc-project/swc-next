@@ -1,7 +1,8 @@
 use swc_next_ecma_ast::{
-    BindingIdentifier, DUMMY_SP, Expr, ExprData, ForStatement, ForStatementLeft, GetSpan,
+    BindingIdentifier, DUMMY_SP, Expr, ExprData, ForStatement, ForStatementLeft, Function, GetSpan,
     IdentifierReference, ImportExpression, JsxElementName, JsxMemberExpressionObject, NodeId,
-    NodeKindData, SimpleAssignmentTarget, Stmt, TraverseAction, TraverseMut,
+    NodeKind, NodeKindData, Program, SimpleAssignmentTarget, StaticBlock, Stmt, TraverseAction,
+    TraverseMut,
 };
 
 use super::{
@@ -20,6 +21,39 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Module<'a> {
     fn exit_node(&mut self, node: NodeId, ctx: &mut Context<'_, 'a>) {
         let current = ctx.state.path.pop();
         debug_assert_eq!(current, Some(node));
+    }
+
+    fn enter_program(&mut self, _: Program, ctx: &mut Context<'_, 'a>) -> TraverseAction<Program> {
+        if self.system.is_some() || !self.imports.is_empty() || !self.renamed.is_empty() {
+            return TraverseAction::Continue;
+        }
+        // The kind column includes generated expressions and detached nodes,
+        // including erased types. Accumulate both flags in one vectorizable scan.
+        let mut has_this = false;
+        let mut has_import_or_meta = false;
+        for &kind in ctx.ast.node_kinds() {
+            has_this |= kind == NodeKind::ThisExpression;
+            has_import_or_meta |= kind == NodeKind::ImportExpression;
+            has_import_or_meta |= kind == NodeKind::MetaProperty;
+        }
+        self.only_module_this = !has_import_or_meta;
+        if has_this || has_import_or_meta {
+            TraverseAction::Continue
+        } else {
+            TraverseAction::Skip
+        }
+    }
+
+    fn enter_function(&mut self, _: Function, _: &mut Context<'_, 'a>) -> TraverseAction<Function> {
+        self.enter_receiver()
+    }
+
+    fn enter_static_block(
+        &mut self,
+        _: StaticBlock,
+        _: &mut Context<'_, 'a>,
+    ) -> TraverseAction<StaticBlock> {
+        self.enter_receiver()
     }
 
     fn exit_binding_identifier(
@@ -192,6 +226,16 @@ pub(super) fn expand_shorthand(ctx: &mut TransformCtx<'_, '_>) {
 }
 
 impl<'a> Module<'a> {
+    // Only arrows inherit `this` from the enclosing function or module.
+    // A new receiver cuts off the search for module-level `this`.
+    fn enter_receiver<T>(&self) -> TraverseAction<T> {
+        if self.only_module_this {
+            TraverseAction::Skip
+        } else {
+            TraverseAction::Continue
+        }
+    }
+
     fn dynamic(&mut self, import: ImportExpression, ctx: &mut TransformCtx<'_, 'a>) -> Expr {
         let source = import.source(ctx.ast);
         if import.sync(ctx.ast) {
