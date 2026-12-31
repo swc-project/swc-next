@@ -831,8 +831,13 @@ fn regexp_dot_all() {
 
     let input = r#"console.log(/^[[x].].$/sv.test(".\n"))"#;
     let output = equivalent(input, "es2015");
-    assert!(output.contains("new RegExp("));
-    assert!(output.contains(r#""v""#));
+    assert!(output.contains("$/u"));
+
+    let input = r#"console.log(/(?s:.)(?-s:.)/sv.test("\na"))"#;
+    let options = json!({"features":{"unicode-sets-regex":true}});
+    let output = transform(input, options);
+    assert_eq!(execute(&output), execute(input));
+    assert!(output.contains("(?s:.)(?-s:.)"));
 
     let input = r#"const re = /(?-s:.)a$/su; console.log(re.test("💡a"), re.test("\na"))"#;
     let output = equivalent(input, "es2024");
@@ -956,6 +961,69 @@ fn regexp_unicode_properties() {
 
     let input = r#"const re = /\p{upper_case}/u"#;
     let output = transform(input, json!({"target":"es2015"}));
+    assert!(output.contains("new RegExp("));
+}
+
+#[test]
+fn regexp_unicode_sets() {
+    let input = r#"const re = /^[[a-z]--[aeiou]]+$/v; console.log(re.test("sky"), re.test("key"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("$/u"));
+    assert!(!output.contains("--"));
+
+    let input = r#"const re = /^[\p{Letter}&&\p{ASCII}]$/v; console.log(re.test("a"), re.test("λ"), re.test("5"))"#;
+    let output = equivalent(input, "es2023");
+    assert!(output.contains("[A-Za-z]"));
+
+    let input =
+        r#"const re = /^[[a-z]--[A-K]]$/iv; console.log(re.test("K"), re.test("ſ"), re.test("X"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("--"));
+
+    let input = r#"const re = /^\P{Lowercase_Letter}$/iv; console.log(re.test("A"), re.test("a"), re.test("1"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains(r"\P{"));
+
+    let input =
+        r#"const re = /(?i:[\p{sc=Grek}&&[Σ]])X/v; console.log(re.test("ςX"), re.test("σx"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("(?i"));
+    assert!(!output.contains("&&"));
+
+    let input =
+        r#"const re = /[\p{ASCII}&&\p{Letter}]/iv; console.log(re.test("K"), re.test("K"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"console.log(/\P{ASCII}/iv.test("ſ"))"#;
+    let output = equivalent(input, "es2023");
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"const re = /^[\q{a|b|\!|💡}--b]$/v; console.log(re.test("!"), re.test("💡"), re.test("b"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("$/u"));
+    assert!(!output.contains(r"\q"));
+
+    let input = r#"const re = /^[[\uD835\uDC9C]--[\u{D835}\u{DC9C}]]$/v; console.log(re.test("𝒜"), re.test("\ud835"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("$/u"));
+
+    let input = r#"console.log(/^[\p{ASCII}]+$/v.test("123"))"#;
+    let output = equivalent(input, "es2023");
+    assert!(output.contains(r"[\p{ASCII}]+$/u"));
+
+    let options = json!({"features":{"unicode-sets-regex":true,"unicode-regex":true}});
+    let output = transform(input, options);
+    assert!(output.contains("new RegExp("));
+    assert!(output.contains(r#""v""#));
+
+    let input = r#"console.log(/[[a-z]--b][\q{ab|bc}]/v.test("aab"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("new RegExp("));
+    assert!(output.contains("[[a-z]--b]"));
+
+    let input = r#"console.log(/\p{RGI_Emoji}/v.test("💡"))"#;
+    let output = equivalent(input, "es2015");
     assert!(output.contains("new RegExp("));
 }
 

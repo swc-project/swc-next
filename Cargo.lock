@@ -3684,6 +3684,8 @@ dependencies = [
  "browserslist-rs",
  "clap",
  "convert_case",
+ "icu_casemap",
+ "icu_collections",
  "icu_properties",
  "insta",
  "js_exec",

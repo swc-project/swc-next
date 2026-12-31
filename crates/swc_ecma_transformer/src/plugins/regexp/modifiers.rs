@@ -83,6 +83,7 @@ pub(super) struct Modifiers {
     starts: Uses,
     ends: Uses,
     remove_s: bool,
+    lower_sets: bool,
     strip_groups: bool,
     found: bool,
     unicode: bool,
@@ -90,12 +91,13 @@ pub(super) struct Modifiers {
 }
 
 impl Modifiers {
-    pub(super) fn new(flags: &str, remove_s: bool, strip_groups: bool) -> Self {
+    pub(super) fn new(flags: &str, remove_s: bool, strip_groups: bool, lower_sets: bool) -> Self {
         let global = Flags::default().parse(flags.as_bytes());
         Self {
             global,
             scope: global,
             remove_s,
+            lower_sets,
             strip_groups,
             unicode: flags.contains(['u', 'v']),
             ..Self::default()
@@ -103,7 +105,11 @@ impl Modifiers {
     }
 
     pub(super) fn needed(&self) -> bool {
-        self.remove_s || self.found
+        self.remove_s || self.lower_sets || self.found
+    }
+
+    pub(super) fn insensitive(&self) -> bool {
+        self.scope.insensitive
     }
 
     pub(super) fn replace(&mut self, offset: usize, end: usize, text: String) {
@@ -112,6 +118,17 @@ impl Modifiers {
         }
         self.found = true;
         self.changes.push((offset, Change::Replace(end, text)));
+    }
+
+    pub(super) fn replace_set(&mut self, offset: usize, end: usize, text: String) {
+        // A folded set already contains every case variant. It can move out
+        // of a local i scope even when the rest of the pattern is sensitive.
+        if self.scope.insensitive {
+            self.found = true;
+            self.changes.push((offset, Change::Replace(end, text)));
+        } else {
+            self.replace(offset, end, text);
+        }
     }
 
     pub(super) fn open(&mut self) {
@@ -133,8 +150,9 @@ impl Modifiers {
             self.found = true;
             self.changes.push((offset, Change::Modifiers(flags.len())));
         } else if flags.contains(&b's') {
-            // A native modifier overrides the removed global flag.
-            self.scope.dot_all = false;
+            // This native scope already controls its dots. Suppress edits
+            // whether the global s flag is retained or removed.
+            self.scope.dot_all = self.global.dot_all && !self.remove_s;
         }
     }
 
@@ -267,20 +285,28 @@ impl Modifiers {
             regex.set_pattern(ast, pattern);
         }
         if self.remove_s
+            || self.lower_sets
             || global.insensitive != self.global.insensitive
             || global.multiline != self.global.multiline
         {
-            let mut flags = flags.replace(['i', 'm', 's'], "");
+            let mut next = String::with_capacity(flags.len());
+            for flag in flags.chars() {
+                match flag {
+                    'i' | 'm' | 's' => {}
+                    'v' if self.lower_sets => next.push('u'),
+                    _ => next.push(flag),
+                }
+            }
             if global.insensitive {
-                flags.push('i');
+                next.push('i');
             }
             if global.multiline {
-                flags.push('m');
+                next.push('m');
             }
             if global.dot_all {
-                flags.push('s');
+                next.push('s');
             }
-            let flags = ast.add_utf8(&flags);
+            let flags = ast.add_utf8(&next);
             regex.set_flags(ast, flags);
         }
         true

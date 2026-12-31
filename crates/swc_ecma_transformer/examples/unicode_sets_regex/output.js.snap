@@ -1,4 +1,4 @@
 ---
 source: crates/swc_ecma_transformer/tests/compile.rs
 ---
-const letters = new RegExp("[\\p{Letter}&&\\p{ASCII}]", "v");
+const letters = /[A-Za-z]/u;

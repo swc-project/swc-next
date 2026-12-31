@@ -38,6 +38,8 @@ encoding_rs      = { version = "0.8.44", default-features = false }
 getrandom        = "0.4.4"
 hashbrown        = "0.17.2"
 html-escape      = { version = "0.3.1", default-features = false }
+icu_casemap      = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+icu_collections  = { version = "2.4.0", default-features = false, features = ["alloc"] }
 icu_properties   = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 indexmap         = "2.15.0"
 memchr           = "2.8.4"

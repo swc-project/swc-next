@@ -12,14 +12,16 @@ version               = "0.13.0"
 checks = []
 
 [dependencies]
-bitflags     = { workspace = true }
-browserslist = { workspace = true }
-convert_case = { workspace = true }
-icu_properties = { workspace = true }
-memchr       = { workspace = true }
-phf          = { workspace = true, features = ["macros"] }
-rustc-hash   = { workspace = true }
-zmij_ecma    = { workspace = true }
+bitflags        = { workspace = true }
+browserslist    = { workspace = true }
+convert_case    = { workspace = true }
+icu_casemap     = { workspace = true }
+icu_collections = { workspace = true }
+icu_properties  = { workspace = true }
+memchr          = { workspace = true }
+phf             = { workspace = true, features = ["macros"] }
+rustc-hash      = { workspace = true }
+zmij_ecma       = { workspace = true }
 
 swc_next_allocator     = { workspace = true }
 swc_next_ecma_ast      = { workspace = true }

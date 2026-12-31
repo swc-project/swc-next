@@ -1,4 +1,4 @@
-//! Lower scoped flags, dotAll, named captures and Unicode property escapes.
+//! Lower scoped flags, dotAll, named captures, Unicode properties and sets.
 //! Rewrites can change `.source` and `.flags`. Named captures use a RegExp
 //! subclass, so a plain `new RegExp(re)` copy loses the group names. Other
 //! unsupported syntax uses the constructor and still needs runtime support.
@@ -31,6 +31,8 @@ mod captures;
 mod case_fold;
 mod modifiers;
 mod properties;
+mod sets;
+mod unicode_fold;
 
 use captures::Captures;
 use modifiers::Modifiers;
@@ -151,12 +153,15 @@ impl Plan<'_> {
 
 fn inspect<'p>(pattern: &'p str, flags: &str, options: &TransformerOptions) -> Plan<'p> {
     let mut remove_s = false;
+    let mut lower_sets = false;
     let mut constructor = false;
     for feature in flag_features(flags).filter(|&feature| options.should_lower(feature)) {
-        if feature == Feature::DotAllRegex {
-            remove_s = true;
-        } else {
-            constructor = true;
+        match feature {
+            Feature::DotAllRegex => remove_s = true,
+            Feature::UnicodeSetsRegex if !options.should_lower(Feature::UnicodeRegex) => {
+                lower_sets = true;
+            }
+            _ => constructor = true,
         }
     }
     let sets = flags.contains('v');
@@ -186,10 +191,15 @@ fn inspect<'p>(pattern: &'p str, flags: &str, options: &TransformerOptions) -> P
         } else {
             None
         },
-        modifiers: Modifiers::new(flags, remove_s, strip_groups),
+        modifiers: Modifiers::new(flags, remove_s, strip_groups, lower_sets),
         constructor,
     };
-    if !remove_s && !strip_groups && !lookbehind && !properties && plan.captures.is_none() {
+    if !plan.modifiers.needed()
+        && !strip_groups
+        && !lookbehind
+        && !properties
+        && plan.captures.is_none()
+    {
         return plan;
     }
 
@@ -203,9 +213,23 @@ fn inspect<'p>(pattern: &'p str, flags: &str, options: &TransformerOptions) -> P
         let offset = pattern.len() - tail.len() - 1;
         match head {
             b'\\' => {
-                if properties && matches!(bytes, [b'p' | b'P', b'{', ..]) {
+                if (lower_sets || properties) && matches!(bytes, [b'p' | b'P', b'{', ..]) {
                     if sets {
-                        return Plan::fallback();
+                        let Some((end, text)) = sets::property_atom(
+                            pattern,
+                            offset,
+                            properties,
+                            plan.modifiers.insensitive(),
+                        ) else {
+                            return Plan::fallback();
+                        };
+                        if let Some(text) = text {
+                            plan.modifiers.replace_set(offset, end, text);
+                        } else {
+                            plan.modifiers.atom(offset, head);
+                        }
+                        bytes = &pattern.as_bytes()[end..];
+                        continue;
                     }
                     let class = (depth != 0).then_some(class_start);
                     let Some((end, text)) = properties::expand(pattern, offset, class) else {
@@ -235,6 +259,20 @@ fn inspect<'p>(pattern: &'p str, flags: &str, options: &TransformerOptions) -> P
                     return Plan::fallback();
                 }
                 bytes = bytes.get(1..).unwrap_or_default();
+            }
+            b'[' if lower_sets || sets && properties => {
+                let Some((end, text)) =
+                    sets::lower(pattern, offset, properties, plan.modifiers.insensitive())
+                else {
+                    return Plan::fallback();
+                };
+                if let Some(text) = text {
+                    plan.modifiers.replace_set(offset, end, text);
+                } else {
+                    plan.modifiers
+                        .class(end - 1, &pattern.as_bytes()[offset + 1..end - 1]);
+                }
+                bytes = &pattern.as_bytes()[end..];
             }
             b'[' if depth == 0 || sets => {
                 if depth == 0 {
