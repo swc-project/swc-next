@@ -359,3 +359,24 @@ fn object_rest_bindings() {
     let output = equivalent(input, "es2015");
     assert!(!output.contains("..."));
 }
+
+#[test]
+fn export_namespace_from() {
+    let input = "const _lib = 1; export * as lib from './lib.js'";
+    let output = transform(input, json!({"target": "es2019"}));
+    assert!(output.contains("import * as _lib2"));
+    assert!(output.contains("export { _lib2 as lib }"));
+
+    let output = transform(input, json!({"target": "es2020"}));
+    assert!(output.contains("export * as lib"));
+
+    let input = "export * as \"not-an-id\" from './data.json' with { type: 'json' }";
+    let output = transform(input, json!({"target": "es2019"}));
+    assert!(output.contains("import * as _namespace"));
+    assert!(output.contains("with { type: \"json\" }"));
+    assert!(output.contains("as \"not-an-id\""));
+
+    let input = "export * from './lib.js'";
+    let output = transform(input, json!({"target": "es2015"}));
+    assert!(!output.contains("import"));
+}

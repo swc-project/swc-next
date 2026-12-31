@@ -1,7 +1,8 @@
 use super::{Anchor, TransformCtx};
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BindingPattern, DUMMY_SP, Decl, ExportNamedDeclaration, Expr,
-    ImportOrExportKind, ModuleExportName, Stmt, VariableDeclaration, Visit, VisitWith,
+    Ast, BindingIdentifier, BindingPattern, DUMMY_SP, Decl, ExportNamedDeclaration,
+    ExportSpecifier, Expr, ImportOrExportKind, ModuleExportName, Stmt, VariableDeclaration, Visit,
+    VisitWith,
 };
 
 /// Collect just the identifiers declared by a pattern. Computed keys and
@@ -32,6 +33,31 @@ impl TransformCtx<'_, '_> {
         collector.names
     }
 
+    pub(crate) fn export_specifier(
+        &mut self,
+        binding: BindingIdentifier,
+        exported: ModuleExportName,
+    ) -> ExportSpecifier {
+        let name = binding.name(self.ast);
+        let local = self.ast.identifier_name(DUMMY_SP, name);
+        let symbol = self.semantic().symbol_of(binding.node_id());
+        let reference = swc_next_ecma_semantic::Reference::new(
+            local.node_id(),
+            symbol,
+            self.program_scope(),
+            Default::default(),
+        );
+        self.state.semantic.register_reference(reference, name);
+        self.add_node(|ast| {
+            ast.export_specifier(
+                DUMMY_SP,
+                ModuleExportName::IdentifierName(local),
+                exported,
+                ImportOrExportKind::Value,
+            )
+        })
+    }
+
     /// Keep any new temporaries private when expanding an exported declaration.
     pub(crate) fn separate_variable_export(
         &mut self,
@@ -43,19 +69,11 @@ impl TransformCtx<'_, '_> {
             let declarator = self.ast.get_node_in_sub_range(slot);
             for binding in self.binding_names(declarator.id(self.ast)) {
                 let name = binding.name(self.ast);
-                let local =
-                    ModuleExportName::IdentifierName(self.ast.identifier_name(DUMMY_SP, name));
                 let exported =
                     ModuleExportName::IdentifierName(self.ast.identifier_name(DUMMY_SP, name));
-                specifiers.push(self.ast.export_specifier(
-                    DUMMY_SP,
-                    local,
-                    exported,
-                    ImportOrExportKind::Value,
-                ));
+                specifiers.push(self.export_specifier(binding, exported));
             }
         }
-        self.index_allocations();
         let specifiers = self.ast.add_sub_range(specifiers);
         export.set_specifiers(self.ast, specifiers);
         export.set_declaration(self.ast, None);

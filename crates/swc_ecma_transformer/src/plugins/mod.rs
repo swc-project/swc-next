@@ -1,5 +1,6 @@
 pub(crate) mod class;
 pub(crate) mod exponentiation;
+pub(crate) mod export_namespace_from;
 pub(crate) mod logical_assignment;
 pub(crate) mod nullish_coalescing;
 pub(crate) mod object_rest_spread;

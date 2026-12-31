@@ -4,16 +4,18 @@ use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentOperator, BindingProperty, BlockStatement, CallExpression,
     CatchClause, ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement,
     ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan, LogicalOperator, NodeId,
-    NodeKindData, ObjectPattern, ObjectProperty, Program, StaticBlock, SwitchCase, TraverseAction,
-    TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock, VariableDeclaration,
+    NodeKindData, ObjectPattern, ObjectProperty, Program, StaticBlock, Stmt, SwitchCase,
+    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
+    VariableDeclaration,
 };
 
 use crate::{
     Assumptions, Feature, TransformInput, TransformerOptions, TransformerReturn,
     context::{ContainerOwner, TransformCtx, TransformerState},
     plugins::{
-        class::StaticBlocks, exponentiation, logical_assignment, nullish_coalescing,
-        object_rest_spread, optional_catch_binding, optional_chaining, react, typescript,
+        class::StaticBlocks, exponentiation, export_namespace_from, logical_assignment,
+        nullish_coalescing, object_rest_spread, optional_catch_binding, optional_chaining, react,
+        typescript,
     },
 };
 
@@ -279,6 +281,16 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ClassBody> {
         TransformCtx::new(ctx).container_flush(ContainerOwner::ClassBody(node));
+        TraverseAction::Continue
+    }
+
+    fn exit_stmt(&mut self, node: Stmt, ctx: &mut Context<'_, 'a>) -> TraverseAction<Stmt> {
+        if let Some(export) = node.as_export_all_declaration(ctx.ast)
+            && self.options.should_lower(Feature::ExportNamespaceFrom)
+            && let Some(import) = export_namespace_from::lower(export, &mut TransformCtx::new(ctx))
+        {
+            return TraverseAction::ReplaceSkip(import);
+        }
         TraverseAction::Continue
     }
 
