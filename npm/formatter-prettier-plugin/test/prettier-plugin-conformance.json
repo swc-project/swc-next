@@ -232,7 +232,7 @@
           "indentStyle": "space",
           "arrowParentheses": "always"
         },
-        "swcPlugin": "const f = (a) => (\n  (b) => /** @type {string} */ (\n      3\n    ) /* inner */\n); /* outer */\n",
+        "swcPlugin": "const f = (a) => (\n  (b) =>\n    /** @type {string} */ (\n      3\n    ) /* inner */\n); /* outer */\n",
         "prettierNative": "const f = (a) => (b) =>\n  /** @type {string} */ (\n    3\n  ) /* inner */; /* outer */\n"
       },
       {
@@ -242,7 +242,7 @@
           "arrowParentheses": "as-needed",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const f = a => (\n  b => /** @type {string} */ (\n      3\n    ) /* inner */\n) /* outer */\n",
+        "swcPlugin": "const f = a => (\n  b =>\n    /** @type {string} */ (\n      3\n    ) /* inner */\n) /* outer */\n",
         "prettierNative": "const f = a => b =>\n  /** @type {string} */ (\n    3\n  ) /* inner */ /* outer */\n"
       },
       {
@@ -282,25 +282,6 @@
         },
         "swcPlugin": "const f = (value) =>\n  /* body */\n  value;\n",
         "prettierNative": "const f = (value) => /* body */ value;\n"
-      }
-    ],
-    "js/arrows/retained-cast/object.js": [
-      {
-        "options": {
-          "indentStyle": "space",
-          "lineWidth": 80
-        },
-        "swcPlugin": "export const createConfig = (env) => /** @type {import(\"./types\").Config} */ ({\n    mode: env.mode,\n    entry: \"./src/index.js\",\n    output: { path: \"dist\" },\n  });\n",
-        "prettierNative": "export const createConfig = (env) =>\n  /** @type {import(\"./types\").Config} */ ({\n    mode: env.mode,\n    entry: \"./src/index.js\",\n    output: { path: \"dist\" },\n  });\n"
-      },
-      {
-        "options": {
-          "indentStyle": "space",
-          "lineWidth": 80,
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "export const createConfig = (env) => /** @type {import(\"./types\").Config} */ ({\n    mode: env.mode,\n    entry: \"./src/index.js\",\n    output: { path: \"dist\" },\n  })\n",
-        "prettierNative": "export const createConfig = (env) =>\n  /** @type {import(\"./types\").Config} */ ({\n    mode: env.mode,\n    entry: \"./src/index.js\",\n    output: { path: \"dist\" },\n  })\n"
       }
     ],
     "js/arrows/sequence-body-comments/line-head-after-block.js": [
@@ -12308,33 +12289,6 @@
         "prettierNative": "({ [key(  )] : /* prettier-ignore */\nvalue }) => value;\n"
       }
     ],
-    "js/expressions/arrow-template-body/cast-pair.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const create = () => /** @type {\"specific\"} */ (\n    `\n  text\n`\n  );\n",
-        "prettierNative": "const create = () =>\n  /** @type {\"specific\"} */ (\n    `\n  text\n`\n  );\n"
-      },
-      {
-        "options": {
-          "lineWidth": 24,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const create =\n  () => /** @type {\"specific\"} */ (\n      `\n  text\n`\n    );\n",
-        "prettierNative": "const create = () =>\n  /** @type {\"specific\"} */ (\n    `\n  text\n`\n  );\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "arrowParentheses": "as-needed"
-        },
-        "swcPlugin": "const create = () => /** @type {\"specific\"} */ (\n    `\n  text\n`\n  );\n",
-        "prettierNative": "const create = () =>\n  /** @type {\"specific\"} */ (\n    `\n  text\n`\n  );\n"
-      }
-    ],
     "js/expressions/arrow-template-body/retained-pair.js": [
       {
         "options": {
@@ -14879,16 +14833,6 @@
         "prettierNative": "result = // first\n/* second */\n[entry].method();\n"
       }
     ],
-    "js/expressions/call/callback-shape-query/first-callback-cast-negative/input.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "schedule(\n  /** @type {Function} */ (function () {\n    return run();\n  }),\n  /** @type {number} */ (state[key]),\n);\n",
-        "prettierNative": "schedule(\n  /** @type {Function} */ (\n    function () {\n      return run();\n    }\n  ),\n  /** @type {number} */ (state[key]),\n);\n"
-      }
-    ],
     "js/expressions/call/callback-shape-query/ignored-root-neighbor/input.js": [
       {
         "options": {
@@ -15221,24 +15165,6 @@
         },
         "swcPlugin": "schedule(\n  function (firstValue, secondValue, thirdValue) {\n    return firstValue + secondValue + thirdValue;\n  }, /* callback tail */\n  delay,\n);\n",
         "prettierNative": "schedule(\n  function (firstValue, secondValue, thirdValue) {\n    return firstValue + secondValue + thirdValue;\n  } /* callback tail */,\n  delay,\n);\n"
-      }
-    ],
-    "js/expressions/call/function-composition/cast-boundary.mjs": [
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "pipe(\n  map(\n    /**@type{(x:number)=>number}*/ ((\n      x,\n    ) => x),\n  ),\n  second,\n);\n",
-        "prettierNative": "pipe(\n  map(\n    /**@type{(x:number)=>number}*/ (\n      (x) => x\n    ),\n  ),\n  second,\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "pipe(\n  map(\n    /**@type{(x:number)=>number}*/ ((\n      x,\n    ) => x),\n  ),\n  second,\n);\n",
-        "prettierNative": "pipe(\n  map(\n    /**@type{(x:number)=>number}*/ (\n      (x) => x\n    ),\n  ),\n  second,\n);\n"
       }
     ],
     "js/expressions/call/line-before-block/controls/line-block-line.js": [
@@ -18644,43 +18570,6 @@
         "prettierNative": "(a) =>\n\t(b) =>\n\t(\n\t\t/* prettier-ignore */\n\t) =>\n\t\ta + b;\n"
       }
     ],
-    "js/expressions/empty-parameter-suppression/cast-arrow-chain.js": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "(\n  a,\n) => /** @type {() => number} */ ((/* prettier-ignore */)=>1+2);\n",
-        "prettierNative": "(a) =>\n  /** @type {() => number} */ (\n    (/* prettier-ignore */)=>1+2\n  );\n"
-      },
-      {
-        "options": {
-          "lineWidth": 1,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "(\n  a,\n) => /** @type {() => number} */ ((/* prettier-ignore */)=>1+2);\n",
-        "prettierNative": "(\n  a,\n) =>\n  /** @type {() => number} */ (\n    (/* prettier-ignore */)=>1+2\n  );\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "as-needed",
-          "trailingCommas": "none"
-        },
-        "swcPlugin": ";(\n  a\n) => /** @type {() => number} */ ((/* prettier-ignore */)=>1+2)\n",
-        "prettierNative": ";(a) =>\n  /** @type {() => number} */ (\n    (/* prettier-ignore */)=>1+2\n  )\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "tab",
-          "indentWidth": 4
-        },
-        "swcPlugin": "(\n\ta,\n) => /** @type {() => number} */ ((/* prettier-ignore */)=>1+2);\n",
-        "prettierNative": "(a) =>\n\t/** @type {() => number} */ (\n\t\t(/* prettier-ignore */)=>1+2\n\t);\n"
-      }
-    ],
     "js/expressions/empty-parameter-suppression/pure-arrow-chain.js": [
       {
         "options": {
@@ -18948,36 +18837,6 @@
         "prettierNative": "const value = /** doc */ function named() {};\n"
       }
     ],
-    "js/expressions/function-layout/arrow-conditional-body/bound-body.js": [
-      {
-        "options": {
-          "lineWidth": 28,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "const pick = (\n  value,\n) => /** @type {number} */ (\n    value ? 11 : 23\n  );\n",
-        "prettierNative": "const pick = (value) =>\n  /** @type {number} */ (\n    value ? 11 : 23\n  );\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "arrowParentheses": "as-needed",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const pick =\n  value => /** @type {number} */ (\n      value\n        ? 11\n        : 23\n    )\n",
-        "prettierNative": "const pick =\n  value =>\n    /** @type {number} */ (\n      value\n        ? 11\n        : 23\n    )\n"
-      },
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "tab",
-          "indentWidth": 4,
-          "arrowParentheses": "as-needed"
-        },
-        "swcPlugin": "const pick =\n\tvalue => /** @type {number} */ (\n\t\t\tvalue ? 11 : 23\n\t\t);\n",
-        "prettierNative": "const pick = value =>\n\t/** @type {number} */ (\n\t\tvalue ? 11 : 23\n\t);\n"
-      }
-    ],
     "js/expressions/function-layout/arrow-conditional-body/ordinary-head.js": [
       {
         "options": {
@@ -19026,16 +18885,6 @@
         },
         "swcPlugin": "consume(\n  \"diagnostic\",\n  (\n    value =\n      // @ts-expect-error\n      missing(),\n  ) => {\n    return value;\n  },\n);\nsecond();\n",
         "prettierNative": "consume(\n  \"diagnostic\",\n  (\n    // @ts-expect-error\n    value = missing(),\n  ) => {\n    return value;\n  },\n);\nsecond();\n"
-      }
-    ],
-    "js/expressions/function-layout/nested-arrow-cast-tail/input.js": [
-      {
-        "options": {
-          "lineWidth": 36,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "consume(\n  \"cast\",\n  (outer) =>\n    (\n      inner,\n    ) => /** @type {number} */ (\n        first(outer + inner)\n      ),\n); /* caller tail */\nthird();\n",
-        "prettierNative": "consume(\n  \"cast\",\n  (outer) => (inner) =>\n    /** @type {number} */ (\n      first(outer + inner)\n    ),\n); /* caller tail */\nthird();\n"
       }
     ],
     "js/expressions/ignored-source-envelopes/binary-literal-tail.js": [
@@ -19463,18 +19312,10 @@
       {
         "options": {
           "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "/** @satisfies {X} */\n(function () {\n  a();\n  b();\n})();\n",
-        "prettierNative": "/** @satisfies {X} */\n(\n  function () {\n    a();\n    b();\n  }\n)();\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "/** @satisfies {X} */\n(function () {\n  a()\n  b()\n})()\n",
+        "swcPlugin": "/** @satisfies {X} */\n(\n  function () {\n    a()\n    b()\n  }\n)()\n",
         "prettierNative": ";/** @satisfies {X} */\n(\n  function () {\n    a()\n    b()\n  }\n)()\n"
       }
     ],
@@ -19520,18 +19361,10 @@
       {
         "options": {
           "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "/** @type {any} */\n(function () {\n  a();\n  b();\n})();\n",
-        "prettierNative": "/** @type {any} */\n(\n  function () {\n    a();\n    b();\n  }\n)();\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "/** @type {any} */\n(function () {\n  a()\n  b()\n})()\n",
+        "swcPlugin": "/** @type {any} */\n(\n  function () {\n    a()\n    b()\n  }\n)()\n",
         "prettierNative": ";/** @type {any} */\n(\n  function () {\n    a()\n    b()\n  }\n)()\n"
       }
     ],
@@ -24894,7 +24727,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "const f = (\n  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (function () {\n    effect();\n  })\n);\nf();\n",
+        "swcPlugin": "const f = (\n  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (\n    function () {\n      effect();\n    }\n  )\n);\nf();\n",
         "prettierNative": "const f /*#__NO_SIDE_EFFECTS__*/ =\n  /** @type {Function} */ (\n    function () {\n      effect();\n    }\n  );\nf();\n"
       },
       {
@@ -24902,7 +24735,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const f = (\n  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (function () {\n    effect();\n  })\n);\nf();\n",
+        "swcPlugin": "const f = (\n  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (\n    function () {\n      effect();\n    }\n  )\n);\nf();\n",
         "prettierNative": "const f /*#__NO_SIDE_EFFECTS__*/ = /** @type {Function} */ (\n  function () {\n    effect();\n  }\n);\nf();\n"
       }
     ],
@@ -32257,7 +32090,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const value = /** @type {any} */ ((function f() // note\n{\n  return \"text\";\n})());\nvalue.missing();\nconst outside = 1;\noutside.missing();\n",
+        "swcPlugin": "const value = /** @type {any} */ (\n  (function f() // note\n  {\n    return \"text\";\n  })()\n);\nvalue.missing();\nconst outside = 1;\noutside.missing();\n",
         "prettierNative": "const value = /** @type {any} */ (\n  (function f() {\n    // note\n    return \"text\";\n  })()\n);\nvalue.missing();\nconst outside = 1;\noutside.missing();\n"
       },
       {
@@ -32265,7 +32098,7 @@
           "lineWidth": 40,
           "indentStyle": "space"
         },
-        "swcPlugin": "const value =\n  /** @type {any} */ ((function f() // note\n  {\n    return \"text\";\n  })());\nvalue.missing();\nconst outside = 1;\noutside.missing();\n",
+        "swcPlugin": "const value = /** @type {any} */ (\n  (function f() // note\n  {\n    return \"text\";\n  })()\n);\nvalue.missing();\nconst outside = 1;\noutside.missing();\n",
         "prettierNative": "const value = /** @type {any} */ (\n  (function f() {\n    // note\n    return \"text\";\n  })()\n);\nvalue.missing();\nconst outside = 1;\noutside.missing();\n"
       },
       {
@@ -32274,7 +32107,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const value = /** @type {any} */ ((function f() // note\n{\n  return \"text\"\n})())\nvalue.missing()\nconst outside = 1\noutside.missing()\n",
+        "swcPlugin": "const value = /** @type {any} */ (\n  (function f() // note\n  {\n    return \"text\"\n  })()\n)\nvalue.missing()\nconst outside = 1\noutside.missing()\n",
         "prettierNative": "const value = /** @type {any} */ (\n  (function f() {\n    // note\n    return \"text\"\n  })()\n)\nvalue.missing()\nconst outside = 1\noutside.missing()\n"
       }
     ],

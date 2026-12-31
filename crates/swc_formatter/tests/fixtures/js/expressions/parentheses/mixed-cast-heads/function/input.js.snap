@@ -7,9 +7,11 @@ const f = (/*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (function () { effec
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const f = (
-  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (function () {
-    effect();
-  })
+  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (
+    function () {
+      effect();
+    }
+  )
 );
 f();
 
@@ -17,8 +19,10 @@ f();
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const f = (
-  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (function () {
-    effect();
-  })
+  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (
+    function () {
+      effect();
+    }
+  )
 );
 f();

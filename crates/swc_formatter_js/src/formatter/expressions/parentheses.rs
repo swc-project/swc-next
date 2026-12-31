@@ -3000,6 +3000,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 // A commented pair can use the same layout as generated grammar parentheses.
                 return matches!(kind, RetainedParentheses::Commented)
                     && self.parenthesis_edges_are_uncommented(boundary)
+                    && !self.is_jsdoc_cast_start(boundary.outer.start)
                     && self.annotation_body_has_own_indent(data);
             }
         };

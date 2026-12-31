@@ -3,19 +3,19 @@ formatter * prettier 3.10.2 * js
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Fixture files: 956
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1153/1262 (91.36%)
-Snapshot matched: 1153/1262
+Passed: 1155/1262 (91.52%)
+Snapshot matched: 1155/1262
 Range snapshots matched: 45/49
 AST parity: 1262/1262
 AST mismatched: 0/1262
 AST format errors: 0/1262
-Mismatched: 109/1262
+Mismatched: 107/1262
 Known mismatches: 78/1262
-Unclassified mismatches: 31/1262
+Unclassified mismatches: 29/1262
 Format errors: 0/1262
 Panicked: 0/1262
 Not idempotent: 0/1213
-Migration from Prettier: 21/1213 changed (1.73%)
+Migration from Prettier: 19/1213 changed (1.57%)
 Ignored files: 154
 Parse errors: 0/1262
 Expected parser errors: 136
@@ -337,10 +337,8 @@ Unsupported option sets: 1
 - js/class-comment/superclass-2.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/class-comment/superclass.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/iife-issue-5850-isolated.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/comments-closure-typecast/iife.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/issue-4124.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/member.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/comments-closure-typecast/nested.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/no-semi/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/nullish-coalescing.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments/binary-expressions-block-comments.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
