@@ -6,6 +6,7 @@ pub(crate) mod explicit_resource_management;
 pub(crate) mod exponentiation;
 pub(crate) mod export_namespace_from;
 pub(crate) mod logical_assignment;
+pub(crate) mod nested_rest_binding;
 pub(crate) mod nullish_coalescing;
 pub(crate) mod numeric_separator;
 pub(crate) mod object_rest_spread;

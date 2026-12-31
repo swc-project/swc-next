@@ -494,6 +494,9 @@ pub enum JsFeature {
     #[cfg(feature = "js_transformer_v2")]
     #[cfg_attr(feature = "serde", serde(rename = "bigint"))]
     BigInt,
+    /// Lower nested patterns in rest bindings.
+    #[cfg(feature = "js_transformer_v2")]
+    NestedRestBinding,
     /// Lower `using` and `await using` declarations.
     #[cfg(feature = "js_transformer_v2")]
     ExplicitResourceManagement,

@@ -464,6 +464,43 @@ fn object_rest() {
 }
 
 #[test]
+fn nested_rest_binding() {
+    let input = "const [x, ...[y, ...[z]]] = new Set([1, 2, 3]); console.log(x, y, z)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...["));
+
+    let input = "function f(a, ...[b = a]) { return b } console.log(f.length, f(42))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...["));
+
+    let input = "const count = (...{ length }) => length; console.log(count(1, 2))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...{"));
+
+    let input = "try { throw [42] } catch ([...[x]]) { console.log(x) }";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...["));
+
+    let input = "for (const [x, ...{length}] of [[1,2,3]]) console.log(x, length)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...{"));
+
+    let input = "const [...{0: x, ...rest}] = [1, 2]; console.log(x, rest)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...{"));
+    assert!(!output.contains("...rest"));
+
+    let input =
+        "function* g(){ yield 1; console.log('done') } const [...[x, y = console.log(x)]] = g()";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...["));
+
+    let input = "let x; ([...[x]] = [42]); console.log(x)";
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("...["));
+}
+
+#[test]
 fn nested_object_rest() {
     let input = r#"
         function* items() {

@@ -40,9 +40,6 @@ impl Rest {
         body: Stmt,
         ctx: &mut TransformCtx<'_, '_>,
     ) -> Option<(ForStatementLeft, Stmt)> {
-        if self.patterns.is_empty() {
-            return None;
-        }
         let (left, statement) = match ctx.ast.for_statement_left_data(left) {
             ForStatementLeftData::VariableDeclaration(decl) => {
                 let item = decl.declarators(ctx.ast).get_node(ctx.ast, 0)?;
@@ -62,7 +59,7 @@ impl Rest {
             }
             ForStatementLeftData::AssignmentTarget(target) => {
                 let pattern = target_pattern(target, ctx.ast)?;
-                if !self.contains(pattern) {
+                if !self.needs_assignment(pattern) {
                     return None;
                 }
                 let scope = ctx.current_scope();

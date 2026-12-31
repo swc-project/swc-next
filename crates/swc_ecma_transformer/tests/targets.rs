@@ -70,6 +70,7 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         PrivateInObject => "private-property-in-object",
         NumericSeparator => "numeric-separator",
         BigInt => "bigint",
+        NestedRestBinding => "nested-rest-binding",
         ExplicitResourceManagement => "explicit-resource-management",
         DotAllRegex => "dotall-regex",
         StickyRegex => "sticky-regex",
@@ -129,6 +130,7 @@ fn edition_presets() {
         check(UnicodeRegex, 2015, "/a/u", "/a/u");
 
         check(Exponentiation, 2016, "x ** y", "**");
+        check(NestedRestBinding, 2016, "const [...[x]] = xs", "...[");
 
         check(
             AsyncFunctions,
@@ -277,6 +279,10 @@ fn skip_lowering() {
     assert!(!needs_transform("const n = 1000", &es2015));
     assert!(needs_transform("const n = 1_000", &es2015));
     assert!(!needs_transform("const xs = [...values]", &es2015));
+    assert!(!needs_transform("const [x, ...xs] = values", &es2015));
+    assert!(!needs_transform("function f(...args) {}", &es2015));
+    assert!(needs_transform("const [...[x]] = values", &es2015));
+    assert!(needs_transform("function f(...{length}) {}", &es2015));
     assert!(needs_transform("const obj = { ...values }", &es2015));
     assert!(needs_transform("const { ...rest } = obj", &es2015));
 

@@ -1,13 +1,16 @@
-//! Discover object rest from the actual pattern nodes. Mark only the path
+//! Discover rest syntax from the actual pattern nodes. Mark only the path
 //! back to the binding or assignment root. Sibling rests share that path.
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    AssignmentExpression, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
-    BindingPattern, BindingPatternData, DUMMY_SP, Expr, GetSpan, NodeId, NodeKindData,
+    ArrayPattern, AssignmentExpression, AssignmentOperator, AssignmentTarget, AssignmentTargetData,
+    Ast, BindingPattern, BindingPatternData, DUMMY_SP, Expr, GetSpan, NodeId, NodeKindData,
     ObjectPattern, SimpleAssignmentTarget, VariableDeclaration,
 };
 
-use crate::{Assumptions, JsxRuntime, TransformerOptions, context::TransformCtx};
+use crate::{
+    Assumptions, Feature, FeatureSet, JsxRuntime, TransformerOptions, context::TransformCtx,
+    plugins::nested_rest_binding,
+};
 use lower::Lowerer;
 
 mod lower;
@@ -15,7 +18,7 @@ mod parameters;
 mod statements;
 
 pub(crate) struct Rest {
-    patterns: FxHashSet<NodeId>,
+    patterns: FxHashMap<NodeId, FeatureSet>,
     no_symbols: bool,
     prune_unused: bool,
 }
@@ -34,7 +37,7 @@ impl Rest {
                 .decorators
                 .is_some_and(|decorators| decorators.metadata);
         Self {
-            patterns: FxHashSet::default(),
+            patterns: FxHashMap::default(),
             no_symbols: options
                 .assumptions
                 .contains(Assumptions::OBJECT_REST_NO_SYMBOLS),
@@ -42,12 +45,26 @@ impl Rest {
         }
     }
 
+    pub(crate) fn has_patterns(&self) -> bool {
+        !self.patterns.is_empty()
+    }
+
+    pub(crate) fn exit_array_pattern(&mut self, node: ArrayPattern, ctx: &TransformCtx<'_, '_>) {
+        if nested_rest_binding::in_array(node, ctx.ast) {
+            self.mark_path(Feature::NestedRestBinding, ctx);
+        }
+    }
+
     pub(crate) fn exit_object_pattern(&mut self, node: ObjectPattern, ctx: &TransformCtx<'_, '_>) {
         if node.rest(ctx.ast).is_none() {
             return;
         }
+        self.mark_path(Feature::ObjectRestSpread, ctx);
+    }
+
+    fn mark_path(&mut self, feature: Feature, ctx: &TransformCtx<'_, '_>) {
         // A direct eval may name any visible binding. Check once, and only
-        // in files with object rest and the corresponding assumption.
+        // in files with rest patterns and the corresponding assumption.
         if self.prune_unused && self.patterns.is_empty() {
             self.prune_unused = !ctx
                 .semantic()
@@ -62,9 +79,11 @@ impl Rest {
                 | NodeKindData::ArrayPattern(_)
                 | NodeKindData::BindingRestElement(_)
                 | NodeKindData::AssignmentPattern(_) => {
-                    if !self.patterns.insert(id) {
+                    let features = self.patterns.entry(id).or_default();
+                    if features.contains(feature) {
                         break;
                     }
+                    features.insert(feature);
                 }
                 _ => break,
             }
@@ -72,7 +91,14 @@ impl Rest {
     }
 
     fn contains(&self, pattern: BindingPattern) -> bool {
-        self.patterns.contains(&pattern.node_id())
+        self.patterns.contains_key(&pattern.node_id())
+    }
+
+    // ES2015 already permits nested rest targets in assignments.
+    fn needs_assignment(&self, pattern: BindingPattern) -> bool {
+        self.patterns
+            .get(&pattern.node_id())
+            .is_some_and(|features| features.contains(Feature::ObjectRestSpread))
     }
 
     pub(crate) fn exit_variable_declaration(
@@ -80,9 +106,6 @@ impl Rest {
         node: VariableDeclaration,
         ctx: &mut TransformCtx<'_, '_>,
     ) {
-        if self.patterns.is_empty() {
-            return;
-        }
         let declarators = node.declarators(ctx.ast);
         let Some(first) = declarators.iter().position(|slot| {
             let decl = ctx.ast.get_node_in_sub_range(slot);
@@ -128,7 +151,7 @@ impl Rest {
             return None;
         }
         let pattern = target_pattern(expr.left(ctx.ast), ctx.ast)?;
-        if !self.contains(pattern) {
+        if !self.needs_assignment(pattern) {
             return None;
         }
         let init = expr.right(ctx.ast);

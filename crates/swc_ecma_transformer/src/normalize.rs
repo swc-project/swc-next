@@ -1,13 +1,16 @@
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BigIntLiteral, BinaryOperator,
-    CatchClause, Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement, Function,
-    GetSpan, LogicalOperator, MethodDefinition, NumericLiteral, ObjectPattern, ObjectPropertyKind,
-    Program, PropertyDefinition, SequenceExpression, Span, StaticBlock, SubRange,
-    TsInterfaceDeclaration, TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData,
-    TsUnionType, VariableDeclaration, VariableKind, VisitMut, VisitMutWith,
+    ArrayPattern, ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BigIntLiteral,
+    BinaryOperator, CatchClause, Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement,
+    FormalParameters, Function, GetSpan, LogicalOperator, MethodDefinition, NumericLiteral,
+    ObjectPattern, ObjectPropertyKind, Program, PropertyDefinition, SequenceExpression, Span,
+    StaticBlock, SubRange, TsInterfaceDeclaration, TsIntersectionType, TsType,
+    TsTypeAliasDeclaration, TsTypeData, TsUnionType, VariableDeclaration, VariableKind, VisitMut,
+    VisitMutWith,
 };
 
-use crate::{Feature, FeatureSet, TransformerOptions, context::CommentState};
+use crate::{
+    Feature, FeatureSet, TransformerOptions, context::CommentState, plugins::nested_rest_binding,
+};
 
 /// Normalizes parser AST shapes for downstream transforms.
 ///
@@ -398,6 +401,20 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
             self.facts.present.insert(Feature::NumericSeparator);
         }
         None
+    }
+
+    fn visit_mut_array_pattern(&mut self, node: ArrayPattern) -> Option<ArrayPattern> {
+        if nested_rest_binding::in_array(node, self.ast) {
+            self.facts.present.insert(Feature::NestedRestBinding);
+        }
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_formal_parameters(&mut self, node: FormalParameters) -> Option<FormalParameters> {
+        if nested_rest_binding::in_parameters(node, self.ast) {
+            self.facts.present.insert(Feature::NestedRestBinding);
+        }
+        node.visit_mut_children_with(self)
     }
 
     fn visit_mut_object_pattern(&mut self, node: ObjectPattern) -> Option<ObjectPattern> {

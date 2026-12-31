@@ -42,6 +42,7 @@ features! {
     PrivateInObject => 2022,
     NumericSeparator => 2021,
     BigInt => 2020,
+    NestedRestBinding => 2016,
     ExplicitResourceManagement => 2027,
     DotAllRegex => 2018,
     HasIndicesRegex => 2022,

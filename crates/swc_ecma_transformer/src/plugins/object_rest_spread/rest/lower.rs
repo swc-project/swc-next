@@ -7,6 +7,7 @@ use swc_next_ecma_semantic::SymbolFlags;
 
 use super::{Rest, assignment_target};
 use crate::context::{BoundIdentifier, HelperKind, TransformCtx};
+use crate::{Feature, plugins::nested_rest_binding};
 
 /// Declarations and assignment expressions must evaluate the same operations
 /// in the same order. Only their binding and output forms differ.
@@ -61,6 +62,10 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
     pub(super) fn declare(&mut self, pattern: BindingPattern, init: Expr) {
         if !self.rest.contains(pattern) {
             self.emit(pattern, init);
+            return;
+        }
+        if let Some(array) = pattern.as_array_pattern(self.ctx.ast) {
+            self.array(array, init);
             return;
         }
         if let Some(object) = pattern.as_object_pattern(self.ctx.ast)
@@ -142,7 +147,8 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
         } else if let Some(object) = pattern.as_object_pattern(self.ctx.ast) {
             self.object(object, source);
         } else if let Some(array) = pattern.as_array_pattern(self.ctx.ast) {
-            self.array(array, source);
+            let value = source.read(self.ctx);
+            self.array(array, value);
         }
     }
 
@@ -281,7 +287,7 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
     /// A nested pattern must finish before the next iterator step, including
     /// closing the iterator on abrupt completion. Emit its operations as
     /// defaults for synthetic undefined elements between real iterator results.
-    fn array(&mut self, array: ArrayPattern, source: BoundIdentifier) {
+    fn array(&mut self, array: ArrayPattern, mut value: Expr) {
         let elements = array.elements(self.ctx.ast);
         let mut output = Vec::with_capacity(elements.len());
         let mut gaps = Vec::new();
@@ -303,7 +309,6 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
             gaps.resize(index, 0);
             gaps.push(output.len() - start);
         }
-        let mut value = source.read(self.ctx);
         if !gaps.is_empty() {
             let elements = self.ctx.ast.add_sub_range(output);
             array.set_elements(self.ctx.ast, elements);
@@ -329,9 +334,12 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
                 .call(helper, [Argument::Expr(value), Argument::Expr(gaps)]);
         }
         // An array rest binding runs only after iteration has completed.
+        let split_tail = self.output.kind().is_some()
+            && self.rest.patterns[&array.node_id()].contains(Feature::NestedRestBinding)
+            && nested_rest_binding::in_array(array, self.ctx.ast);
         let nested = array.rest(self.ctx.ast).and_then(|rest| {
             let argument = rest.argument(self.ctx.ast);
-            if !self.rest.contains(argument) {
+            if !split_tail && !self.rest.contains(argument) {
                 return None;
             }
             let (temp, replacement) = self.temporary("_tail");

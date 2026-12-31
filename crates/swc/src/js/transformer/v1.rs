@@ -91,6 +91,7 @@ fn resolve_env(
                 #[cfg(feature = "js_transformer_v2")]
                 JsFeature::NumericSeparator
                 | JsFeature::BigInt
+                | JsFeature::NestedRestBinding
                 | JsFeature::ExplicitResourceManagement => {
                     if enabled {
                         return Err(Diagnostic::error(

@@ -1,8 +1,8 @@
 //! Hook order is part of the transformer. Only the hooks for the current
 //! node run, and skipping a rewrite leaves its children and scope intact.
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BigIntLiteral, BindingProperty,
-    BlockStatement, CallExpression, CatchClause, Class, ClassBody, Decl,
+    ArrayPattern, ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BigIntLiteral,
+    BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassBody, Decl,
     ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement, ForOfStatement, FormalParameters,
     Function, FunctionBody, LogicalOperator, MemberExpression, NodeId, NodeKindData,
     NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyKey, StaticBlock, Stmt,
@@ -19,9 +19,9 @@ use crate::{
         class::{Classes, Output as ClassOutput},
         define::Defines,
         explicit_resource_management::Resources,
-        exponentiation, export_namespace_from, logical_assignment, nullish_coalescing,
-        numeric_separator, object_rest_spread, optional_catch_binding, optional_chaining, polyfill,
-        react, regexp, typescript,
+        exponentiation, export_namespace_from, logical_assignment, nested_rest_binding,
+        nullish_coalescing, numeric_separator, object_rest_spread, optional_catch_binding,
+        optional_chaining, polyfill, react, regexp, typescript,
     },
 };
 
@@ -220,6 +220,17 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         TraverseAction::Continue
     }
 
+    fn exit_array_pattern(
+        &mut self,
+        node: ArrayPattern,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<ArrayPattern> {
+        if self.options.should_lower(Feature::NestedRestBinding) {
+            self.rest.exit_array_pattern(node, &TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
     fn exit_object_pattern(
         &mut self,
         node: ObjectPattern,
@@ -253,7 +264,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             &self.async_functions,
             &mut TransformCtx::new(ctx),
         );
-        if self.options.should_lower(Feature::ObjectRestSpread) {
+        if self.rest.has_patterns() {
             self.rest
                 .exit_variable_declaration(node, &mut TransformCtx::new(ctx));
         }
@@ -265,9 +276,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: FormalParameters,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<FormalParameters> {
-        if self.options.should_lower(Feature::ObjectRestSpread) {
+        let split_tail = self.options.should_lower(Feature::NestedRestBinding)
+            && nested_rest_binding::in_parameters(node, ctx.ast);
+        if split_tail || self.rest.has_patterns() {
             self.rest
-                .exit_formal_parameters(node, &mut TransformCtx::new(ctx));
+                .exit_formal_parameters(node, split_tail, &mut TransformCtx::new(ctx));
         }
         TraverseAction::Continue
     }
@@ -277,7 +290,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: CatchClause,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<CatchClause> {
-        if self.options.should_lower(Feature::ObjectRestSpread) {
+        if self.rest.has_patterns() {
             self.rest
                 .exit_catch_clause(node, &mut TransformCtx::new(ctx));
         }
@@ -303,7 +316,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         }
         self.resources
             .exit_loop(node, &self.async_functions, &mut TransformCtx::new(ctx));
-        if self.options.should_lower(Feature::ObjectRestSpread)
+        if self.rest.has_patterns()
             && let Some((left, body)) = self.rest.exit_loop(
                 node.left(ctx.ast),
                 node.body(ctx.ast),
@@ -321,7 +334,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: ForInStatement,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ForInStatement> {
-        if self.options.should_lower(Feature::ObjectRestSpread)
+        if self.rest.has_patterns()
             && let Some((left, body)) = self.rest.exit_loop(
                 node.left(ctx.ast),
                 node.body(ctx.ast),

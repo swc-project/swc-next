@@ -10,11 +10,9 @@ impl Rest {
     pub(crate) fn exit_formal_parameters(
         &self,
         params: FormalParameters,
+        split_tail: bool,
         ctx: &mut TransformCtx<'_, '_>,
     ) {
-        if self.patterns.is_empty() {
-            return;
-        }
         let Some(owner) = ctx.parent() else { return };
         let body = match ctx.ast.kind_data(owner) {
             NodeKindData::Function(function) => function.body(ctx.ast).node_id(),
@@ -64,7 +62,8 @@ impl Rest {
         }
         if let Some(rest) = params.rest(ctx.ast) {
             let pattern: BindingPattern = rest.argument(ctx.ast).into();
-            if self.contains(pattern)
+            if split_tail
+                || self.contains(pattern)
                 || (!declarations.is_empty() && !pattern.is_binding_identifier(ctx.ast))
             {
                 let temp = ctx.parameter("_param");
