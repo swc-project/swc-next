@@ -8,7 +8,9 @@ use swc_next::{
     js::{
         JsTransformApiOptions,
         parser::JsParserConfig,
-        transformer::{JsTransformerConfig, JsTypeScriptConfig},
+        transformer::{
+            JsDecoratorConfig, JsDecoratorVersion, JsTransformerConfig, JsTypeScriptConfig,
+        },
     },
 };
 use swc_next_ecma_ast::{Lang, SourceType};
@@ -53,6 +55,7 @@ pub struct TypeScriptTransformCase {
     virtual_file_name: Option<String>,
     code: Arc<str>,
     mode: TypeScriptTransformMode,
+    decorators: Option<JsDecoratorConfig>,
     source_type: SourceType,
     lang: Lang,
 }
@@ -70,6 +73,17 @@ impl TypeScriptTransformCase {
                     parsed.global_option("preserveconstenums"),
                 )?,
             };
+            // Parameter decorators need legacy lowering to emit JavaScript.
+            // Leave the decorators plugin off for ordinary type-erasure cases.
+            let enabled = |name| {
+                parsed
+                    .global_option(name)
+                    .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
+            };
+            let decorators = enabled("experimentaldecorators").then(|| JsDecoratorConfig {
+                version: Some(JsDecoratorVersion::Legacy),
+                metadata: Some(enabled("emitdecoratormetadata")),
+            });
             let relative_path = path.strip_prefix(&test_dir).unwrap().to_path_buf();
             let has_multiple_units = parsed.test_units.len() > 1;
             for unit in parsed.test_units {
@@ -86,6 +100,7 @@ impl TypeScriptTransformCase {
                         virtual_file_name: has_multiple_units.then(|| unit.name.clone()),
                         code: Arc::clone(&code),
                         mode,
+                        decorators,
                         source_type: SourceType::from_path(&unit.name),
                         lang,
                     });
@@ -147,6 +162,7 @@ impl TransformCase for TypeScriptTransformCase {
                     ..Default::default()
                 })),
                 jsx: Some(BoolOr::Bool(false)),
+                decorators: self.decorators.map(BoolOr::Options),
                 ..Default::default()
             }),
             ..Default::default()

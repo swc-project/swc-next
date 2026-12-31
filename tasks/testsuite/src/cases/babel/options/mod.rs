@@ -1,4 +1,3 @@
-// https://github.com/oxc-project/oxc/tree/main/crates/oxc_transformer/src/options/babel
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, de::DeserializeOwned};
@@ -7,7 +6,7 @@ use swc_next::{
     js::{
         JsTransformApiOptions,
         generator::JsGeneratorConfig,
-        transformer::{JsAssumptions, JsFeature, JsTransformerConfig},
+        transformer::{JsAssumptions, JsTransformerConfig, JsxConfig},
     },
 };
 
@@ -107,8 +106,17 @@ impl From<BabelOptions> for JsTransformApiOptions {
     fn from(options: BabelOptions) -> Self {
         let plugins = options.plugins;
         let mut jsx = plugins.react_jsx_dev.or(plugins.react_jsx);
-        if plugins.react_display_name {
-            jsx.get_or_insert_with(Default::default).display_name = Some(true);
+        if plugins.react_display_name || plugins.react_pure_annotations {
+            let settings = jsx.get_or_insert_with(|| JsxConfig {
+                preserve: Some(true),
+                ..Default::default()
+            });
+            if plugins.react_display_name {
+                settings.display_name = Some(true);
+            }
+            if plugins.react_pure_annotations {
+                settings.pure = Some(true);
+            }
         }
         Self {
             transformer: Some(JsTransformerConfig {
@@ -121,16 +129,9 @@ impl From<BabelOptions> for JsTransformApiOptions {
                     Some(options) => BoolOr::Options(options),
                     None => BoolOr::Bool(false),
                 }),
-                features: Some(
-                    [
-                        (
-                            JsFeature::OptionalCatchBinding,
-                            plugins.optional_catch_binding,
-                        ),
-                        (JsFeature::ClassStaticBlock, plugins.static_blocks),
-                    ]
-                    .into(),
-                ),
+                decorators: plugins.decorators.map(BoolOr::Options),
+                module: plugins.module,
+                features: Some(plugins.features),
                 ..Default::default()
             }),
             generator: Some(JsGeneratorConfig {
@@ -181,6 +182,7 @@ impl BabelOptions {
     /// Suite options.json REPLACES category plugins (not merge).
     pub fn from_test_path(path: &Path) -> Self {
         let mut babel_options: Option<Self> = None;
+        let mut assumptions_json = None;
         let mut plugins_json = None;
         let mut presets_json = None;
         // Track if suite level (level 1) has options.json - if so, skip category plugins
@@ -199,13 +201,21 @@ impl BabelOptions {
             let content = std::fs::read_to_string(&file).unwrap();
             let mut new_value = serde_json::from_str::<serde_json::Value>(&content).unwrap();
 
-            let new_plugins = new_value.as_object_mut().unwrap().remove("plugins");
+            // A task with its own options may still inherit the suite's
+            // assumptions. An explicit empty object clears them.
+            let object = new_value.as_object_mut().unwrap();
+            let assumptions = object.remove("assumptions");
+            if assumptions_json.is_none() {
+                assumptions_json = assumptions;
+            }
+
+            let new_plugins = object.remove("plugins");
             // Skip category (level 2) plugins if suite (level 1) has options.json
             if plugins_json.is_none() && !(level == 2 && suite_has_options) {
                 plugins_json = new_plugins;
             }
 
-            let new_presets = new_value.as_object_mut().unwrap().remove("presets");
+            let new_presets = object.remove("presets");
             if presets_json.is_none() && !(level == 2 && suite_has_options) {
                 presets_json = new_presets;
             }
@@ -231,6 +241,9 @@ impl BabelOptions {
         }
 
         let mut options = babel_options.unwrap_or_default();
+        if let Some(assumptions) = assumptions_json {
+            options.assumptions = serde_json::from_value(assumptions).unwrap();
+        }
         // A selected null masks inherited entries and leaves the list empty.
         if let Some(plugins_json) = plugins_json.filter(|value| !value.is_null()) {
             options.plugins = serde_json::from_value(plugins_json).unwrap();
