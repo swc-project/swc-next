@@ -6,6 +6,7 @@ use swc_next_ecma_ast::{
     UpdateExpression, UpdateOperator,
 };
 
+use super::chains::FluentChainEligibility;
 use super::parentheses::{ParenthesisInner, PreparedPairHead, SourceParentheses};
 use super::{
     ExpressionContext, ExpressionPosition, ExpressionStart, Formatter, MemberChainLayout,
@@ -135,7 +136,7 @@ impl TargetUse {
     fn context<'ast>(self, mut context: ExpressionContext<'ast>) -> ExpressionContext<'ast> {
         context.position = match self {
             Self::AssignmentLeft | Self::DefaultLeft => {
-                context.member_layout = MemberLayout::Tight;
+                context.member_layout = MemberLayout::InlineLookup;
                 ExpressionPosition::AssignmentTarget
             }
             Self::UpdateOperand { .. } => {
@@ -711,7 +712,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // outer layers release comments before the actual opening token.
             context.expression_start = ExpressionStart::StatementGuard;
         }
-        let context = context.with_member_chain_layout(MemberChainLayout::Local);
+        if let TargetNode::Simple(simple) = target.target
+            && !matches!(
+                self.fluent_chain_shape(self.ast.expr_data(simple.expression)),
+                FluentChainEligibility::Fluent
+            )
+        {
+            context = context.with_member_chain_layout(MemberChainLayout::Local);
+        }
         if target.layers.is_empty()
             && let TargetNode::Simple(simple) = target.target
             && simple.kind == SimpleTargetKind::Cast

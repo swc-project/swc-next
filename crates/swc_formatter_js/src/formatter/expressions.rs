@@ -275,7 +275,7 @@ enum MemberLayout {
     /// A lookup nested in another member, as receiver or computed key.
     Nested,
     /// A direct lookup stays inline while fluent calls keep their chain groups.
-    RhsNonIdentifierTarget,
+    InlineLookup,
     /// Keep lookups inline and disable fluent chain grouping.
     Tight,
 }

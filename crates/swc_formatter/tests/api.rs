@@ -1760,6 +1760,43 @@ fn tuple_union_boundaries() {
 }
 
 #[test]
+fn member_assignment_layout() {
+    let js = ParserOptions {
+        lang: Lang::Js,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        ..js
+    };
+    let options = FormatOptions::prettier();
+    let check = |parser, suffix: &str| {
+        let predicate = "(blocker) => blocker.identity?.stepId";
+        let input = format!("this.blockedBy = blockers.find({predicate}){suffix};");
+        let output = format_checked(&input, parser, options);
+        let expected = format!("this.blockedBy = blockers.find(\n  {predicate},\n){suffix};\n");
+        assert_eq!(output, expected);
+
+        let receiver = "this.blockedBy = blockerStore";
+        let input = format!("{receiver}.getState().getBlockerById(blockerId){suffix};");
+        let output = format_checked(&input, parser, options);
+        let expected =
+            format!("{receiver}\n  .getState()\n  .getBlockerById(blockerId){suffix};\n");
+        assert_eq!(output, expected);
+    };
+
+    // The form of the lookup must not change where the preceding calls wrap.
+    for parser in [js, ts] {
+        check(parser, ".identity.stepId");
+        check(parser, "?.identity?.stepId");
+        check(parser, ".identity?.stepId");
+    }
+    check(ts, "!.identity!.stepId");
+}
+
+#[test]
 fn member_statement_boundaries() {
     let check = format_ts_as_needed;
 

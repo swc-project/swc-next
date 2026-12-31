@@ -578,10 +578,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if context.member_chain_layout == MemberChainLayout::Local
             || context.content_mode != ContentMode::Formatted
             || context.member_layout == MemberLayout::Tight
-            || matches!(
-                context.position,
-                ExpressionPosition::NewCallee | ExpressionPosition::MemberAssignmentObject
-            )
+            || matches!(context.position, ExpressionPosition::NewCallee)
         {
             return FluentChainEligibility::Unqualified;
         }
@@ -1432,6 +1429,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some((_, head)) = &operation_head {
             self.comments.claim(head.comments)?;
         }
+        let asserted = matches!(
+            chain.parts[..chain.callee_parts].last(),
+            Some(ChainPart::NonNull(_))
+        );
         let mut parts = chain.parts.into_iter();
         let (tail, compact) = {
             let mut source = ChainSource {
@@ -1484,15 +1485,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
             (source.tail, compact)
         };
-        let continuation_layout = if !compact
-            && matches!(
-                context.position,
-                ExpressionPosition::AssignmentRight(_) | ExpressionPosition::Initializer(_)
-            ) {
-            ChainLookupLayout::InlineContinuation
-        } else {
-            ChainLookupLayout::ExpressionContinuation
-        };
+        let continuation_layout =
+            if !compact && !asserted && context.member_layout == MemberLayout::Rhs {
+                ChainLookupLayout::InlineContinuation
+            } else {
+                ChainLookupLayout::ExpressionContinuation
+            };
         self.format_chain_operations(
             parts,
             tail,
@@ -1577,10 +1575,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         {
                             MemberLookupLayout::Grouped
                         }
-                        ChainLookupLayout::InlineContinuation => MemberLookupLayout::Inline,
-                        ChainLookupLayout::Local | ChainLookupLayout::ExpressionContinuation => {
-                            self.member_lookup_layout(&member.source, &boundary, member.layout)
+                        ChainLookupLayout::InlineContinuation
+                            if member.layout != MemberLayout::Nested =>
+                        {
+                            MemberLookupLayout::Inline
                         }
+                        _ => self.member_lookup_layout(&member.source, &boundary, member.layout),
                     };
                     let boundary_inside = boundary.owns_lookup_comments
                         || !matches!(layout, ChainLookupLayout::Local)
