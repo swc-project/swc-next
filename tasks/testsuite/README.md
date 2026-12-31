@@ -23,13 +23,22 @@ Check for mismatches even when the command succeeds by reviewing the generated
 
 ## JavaScript execution conformance
 
-Run `exec` with the Node.js version from `.node-version` to compare the pinned
-execution corpus against SWC Next output. It exits with a nonzero status on
-differences. Pass a trusted local checkout to try new cases.
+The Rust `conformance` command runs the pinned execution corpus with Node.js
+from `.node-version`. It updates [codegen](snapshots/codegen_ecma_exec.snap),
+[transform v1](snapshots/transform_v1_ecma_exec.snap),
+[minifier](snapshots/minifier_ecma_exec.snap) and
+[formatter](snapshots/formatter_ecma_exec.snap) snapshots. Each fixture counts
+once per stage and passes when all configurations agree with the original.
+Failures list the affected configurations. CI checks the snapshot diff.
+
+Use `exec` for a read-only comparison. It exits with a nonzero status on
+differences. Pass a trusted local checkout to try new cases. Only `--update`
+writes the four snapshots, using the complete pinned corpus without filters.
 
 ```sh
 cargo run --locked -p testsuite --bin exec -- --filter optional-chaining --stage transform --target es2019 --show-output
 cargo run --locked -p testsuite --bin exec -- ../ecma-exec-conformance
+cargo run --locked -p testsuite --bin exec --profile conformance -- --update
 ```
 
 Each fixture and each distinct output run in separate Node.js VM contexts.

@@ -6,14 +6,19 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs,
     panic::catch_unwind,
+    path::PathBuf,
     time::Duration,
 };
 
 use js_exec::{ExportBaseline, ExportError};
+use rayon::prelude::*;
 
 pub use pipeline::Stage;
 
-use crate::cases::ecma_exec::Case;
+use crate::{
+    cases::ecma_exec::{self, Case},
+    suite::{TestResult, write_snapshot},
+};
 
 pub struct Options {
     pub stages: Vec<Stage>,
@@ -39,11 +44,44 @@ impl Default for Options {
 pub struct StageReport {
     pub checks: usize,
     pub failures: BTreeMap<String, Vec<String>>,
+    panicked: bool,
 }
 
 impl StageReport {
     pub fn failed_checks(&self) -> usize {
         self.failures.values().map(Vec::len).sum()
+    }
+
+    fn result(&self, path: PathBuf) -> TestResult {
+        if self.panicked {
+            return TestResult::Panic {
+                path,
+                negative: false,
+            };
+        }
+        if self.failures.is_empty() {
+            return TestResult::Passed {
+                path,
+                negative: false,
+            };
+        }
+        let error = self
+            .failures
+            .iter()
+            .map(|(reason, labels)| {
+                format!(
+                    "[{}] {}",
+                    labels.join(", "),
+                    reason.replace(['\r', '\n'], "\\n")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        TestResult::Failed {
+            path,
+            error,
+            negative: false,
+        }
     }
 }
 
@@ -83,7 +121,10 @@ pub fn run_case(case: &Case, options: &Options) -> Result<Report, ExportError> {
                     .or_insert_with_key(&mut compare)
                     .clone()?,
                 Ok(Err(reason)) => Some(reason),
-                Err(_) => Some("compiler panicked".into()),
+                Err(_) => {
+                    report.panicked = true;
+                    Some("compiler panicked".into())
+                }
             };
             if let Some(reason) = error {
                 report
@@ -99,4 +140,45 @@ pub fn run_case(case: &Case, options: &Options) -> Result<Report, ExportError> {
         stages,
         executions: outputs.len(),
     })
+}
+
+/// Only the complete pinned matrix can update snapshots. An invalid original
+/// has no comparison baseline, so fail before replacing any of the four files.
+pub fn update_snapshots() -> Result<bool, String> {
+    let corpus = ecma_exec::discover(&ecma_exec::pinned_root(), "")?;
+    let options = Options::default();
+    let reports = corpus
+        .cases
+        .par_iter()
+        .map(|case| {
+            run_case(case, &options).map_err(|error| match error {
+                ExportError::Program(message) => format!("{} [original] {message}", case.name),
+                ExportError::Environment(message) => format!("{} [runner] {message}", case.name),
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut panicked = false;
+    for stage in Stage::ALL {
+        let mut checks = 0;
+        let mut failed = 0;
+        let results = corpus
+            .cases
+            .iter()
+            .zip(&reports)
+            .map(|(case, report)| {
+                let result = &report.stages[&stage];
+                checks += result.checks;
+                failed += result.failed_checks();
+                result.result(PathBuf::from(&case.name))
+            })
+            .collect::<Vec<_>>();
+        let name = stage.runner_name();
+        println!(
+            "{name} * {}: {failed}/{checks} checks failed",
+            ecma_exec::NAME
+        );
+        panicked |= write_snapshot(name, ecma_exec::NAME, &results);
+    }
+    Ok(panicked)
 }

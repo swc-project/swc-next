@@ -6,6 +6,8 @@ use std::{
 use jwalk::WalkDir;
 use serde::Deserialize;
 
+pub const NAME: &str = "ecma_exec";
+
 pub fn pinned_root() -> PathBuf {
     super::fixtures().join("ecma-exec-conformance")
 }

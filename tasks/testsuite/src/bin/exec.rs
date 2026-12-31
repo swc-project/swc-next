@@ -5,7 +5,8 @@ use js_exec::ExportError;
 use rayon::prelude::*;
 use testsuite::{
     cases::ecma_exec::{discover, pinned_root},
-    runner::ecma_exec::{Options, Stage, run_case},
+    runner::ecma_exec::{Options, Stage, run_case, update_snapshots},
+    util::check_node_version,
 };
 
 /// Compare native JavaScript exports against SWC Next output.
@@ -28,9 +29,20 @@ struct Args {
     /// Include emitted JavaScript with failures.
     #[arg(long)]
     show_output: bool,
+    /// Refresh all four snapshots using the complete pinned matrix.
+    #[arg(long, conflicts_with_all = ["corpus", "filter", "stage", "target", "timeout_ms", "show_output"])]
+    update: bool,
 }
 
 fn run(args: Args) -> Result<ExitCode, String> {
+    if args.update {
+        check_node_version()?;
+        return Ok(if update_snapshots()? {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
     let mut options = Options::default();
     if !args.stage.is_empty() {
         options.stages.retain(|stage| args.stage.contains(stage));

@@ -1,0 +1,19 @@
+transform_v1 * ecma_exec
+========================
+Positive Passed: 205/219 (93.61%)
+Negative Passed: 0/0 (0.00%)
+Panicked: 0/219 (0.00%)
+Failed: tests/expressions/object-literal/getter-rebinds-next-spread.mjs - [transform/es2017, transform/es2016, transform/es2015] expected [ 3, 2 ], actual [ 3, 1 ]
+Failed: tests/expressions/optional-chaining/delete-parenthesized-element.mjs - [transform/es2019, transform/es2018, transform/es2017, transform/es2016, transform/es2015] expected [ true, true, 1, false ], actual [ true, true, 1, true ]
+Failed: tests/expressions/optional-chaining/parenthesized-tag.mjs - [transform/es2019, transform/es2018, transform/es2017, transform/es2016, transform/es2015] TypeError: Cannot read properties of undefined (reading 'prefix')
+Failed: tests/functions/async-functions/arrow-super-setter.mjs - [transform/es2016, transform/es2015] expected Promise { [ 6, 7 ] }, actual undefined
+Failed: tests/functions/async-functions/super-in-parameter-default.mjs - [transform/es2016, transform/es2015] SyntaxError: 'super' keyword unexpected here
+Failed: tests/functions/async-generators/delegated-throw-to-sync-iterator.mjs - [transform/es2017, transform/es2016, transform/es2015] expected Promise { [ 'next', true, 8 ] }, actual Promise { [ 'next', 'close', 0 ] }
+Failed: tests/functions/async-generators/return-through-loop-finally.mjs - [transform/es2017, transform/es2016, transform/es2015] expected Promise { [ 7, true, [ [ 'open', 0 ], [ 'close', 0 ] ] ] }, actual Promise { [ null, true, [ [ 'open', 0 ] ] ] }
+Failed: tests/functions/block-declarations/catch-parameter.cjs - [transform/esnext, transform/es2026, transform/es2025, transform/es2024, transform/es2023, transform/es2022, transform/es2021, transform/es2020, transform/es2019, transform/es2018, transform/es2017, transform/es2016, transform/es2015] expected [ 'undefined', 7, 'function' ], actual [ 'undefined', 7, 'undefined' ]
+Failed: tests/functions/generators/nested-catch-uninitialized-var.mjs - [transform/esnext, transform/es2026, transform/es2025, transform/es2024, transform/es2023, transform/es2022, transform/es2021, transform/es2020, transform/es2019, transform/es2018, transform/es2017, transform/es2016, transform/es2015] expected [ 4, 3, true ], actual [ 3, 3, true ]
+Failed: tests/functions/generators/nested-catch-var-binding.mjs - [transform/esnext, transform/es2026, transform/es2025, transform/es2024, transform/es2023, transform/es2022, transform/es2021, transform/es2020, transform/es2019, transform/es2018, transform/es2017, transform/es2016, transform/es2015] expected [ 5, 3, true ], actual [ 3, 3, true ]
+Failed: tests/patterns/object-rest/nested-key-order.mjs - [transform/es2017, transform/es2016, transform/es2015] expected [ [ 'row', 'id', 'page' ], 2, 4, 6 ], actual [ [ 'row', 'page', 'id' ], 2, 4, 6 ]
+Failed: tests/statements/for-await-of/rejected-value-close-throws.mjs - [transform/es2017, transform/es2016, transform/es2015] expected Promise { [ 'next', 'close', true ] }, actual Promise { [ 'next', true ] }
+Failed: tests/statements/using/ignore-promise-from-sync-fallback.mjs - [transform/es2016, transform/es2015] SyntaxError: Unexpected reserved word
+Failed: tests/statements/using/sync-fallback-throw-is-rejection.mjs - [transform/es2016, transform/es2015] SyntaxError: Unexpected reserved word

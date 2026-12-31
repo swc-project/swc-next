@@ -28,6 +28,15 @@ pub enum Stage {
 
 impl Stage {
     pub const ALL: [Self; 4] = [Self::Codegen, Self::Transform, Self::Minify, Self::Format];
+
+    pub fn runner_name(self) -> &'static str {
+        match self {
+            Self::Codegen => "codegen",
+            Self::Transform => "transform_v1",
+            Self::Minify => "minifier",
+            Self::Format => "formatter",
+        }
+    }
 }
 
 pub(super) enum Pipeline<'a> {

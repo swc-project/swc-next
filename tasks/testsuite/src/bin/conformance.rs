@@ -1,7 +1,4 @@
-use std::{
-    fs,
-    process::{Command, ExitCode},
-};
+use std::process::ExitCode;
 
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use testsuite::{
@@ -16,34 +13,15 @@ use testsuite::{
     runner::{
         Runner,
         codegen::CodegenRunner,
+        ecma_exec,
         minifier_exec::MinifierExecRunner,
         minifier_snapshot::MinifierSnapshotRunner,
         parser::ParserRunner,
         transform::{TransformerV1Runner, TransformerV2Runner},
     },
-    suite::{TestResult, to_snapshot},
-    util::crate_root,
+    suite::write_snapshot,
+    util::check_node_version,
 };
-
-const EXPECTED_NODE_VERSION: &str = include_str!("../../../../.node-version");
-
-fn check_node_version() -> Result<(), String> {
-    let expected = format!("v{}", EXPECTED_NODE_VERSION.trim());
-    let output = Command::new("node")
-        .arg("--version")
-        .output()
-        .map_err(|err| format!("Failed to run `node --version`: {err}"))?;
-    if !output.status.success() {
-        return Err(format!("`node --version` exited with {}", output.status));
-    }
-    let actual = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if actual != expected {
-        return Err(format!(
-            "Conformance requires Node.js {expected} (pinned in .node-version), found {actual}"
-        ));
-    }
-    Ok(())
-}
 
 pub fn main() -> ExitCode {
     if let Err(err) = check_node_version() {
@@ -54,6 +32,13 @@ pub fn main() -> ExitCode {
         .stack_size(32 * 1024 * 1024)
         .build_global()
         .unwrap();
+    let exec_panicked = match ecma_exec::update_snapshots() {
+        Ok(panicked) => panicked,
+        Err(error) => {
+            eprintln!("ECMAScript execution conformance failed: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let test262_cases = Test262Case::read();
     let babel_transform_cases = BabelTransformCase::read();
     let swc_transform_cases = SwcTransformCase::read();
@@ -61,6 +46,7 @@ pub fn main() -> ExitCode {
     let swc_minifier_cases = SwcMinifierCase::read();
     let terser_minifier_cases = TerserMinifierCase::read();
     let panicked = [
+        exec_panicked,
         update_snapshot::<ParserRunner, Test262Case>(&test262_cases),
         update_snapshot::<CodegenRunner, Test262Case>(&test262_cases),
         update_snapshots::<TypeScriptParserCase>(),
@@ -100,13 +86,5 @@ fn update_snapshot<R: Runner<C>, C: Case>(cases: &[C]) -> bool {
         .filter(|case| R::should_run(*case))
         .map(R::run)
         .collect::<Vec<_>>();
-    let panicked = results
-        .iter()
-        .any(|result| matches!(result, TestResult::Panic { .. }));
-    let snapshot = to_snapshot(R::NAME, C::NAME, &results);
-    let filename = format!("{}_{}.snap", R::NAME, C::NAME);
-    let snapshot_path = crate_root().join("snapshots").join(filename);
-    fs::write(&snapshot_path, snapshot).unwrap();
-    println!("Updated {}", snapshot_path.display());
-    panicked
+    write_snapshot(R::NAME, C::NAME, &results)
 }
