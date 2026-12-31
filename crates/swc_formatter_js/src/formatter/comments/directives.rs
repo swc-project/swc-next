@@ -66,29 +66,12 @@ impl crate::formatter::Formatter<'_, '_> {
         self.has_head_annotations && is_jsdoc(self.source(comment.span))
     }
 
-    /// TypeScript only binds JSDoc that follows a line break in the leading
-    /// trivia. Diagnostic directives can have JSDoc delimiters too, but depend
-    /// on the next line's layout and must keep their existing treatment.
+    /// TypeScript only binds JSDoc after a line break in the leading trivia.
     pub(in crate::formatter) fn has_callable_jsdoc(&self, comments: &[Comment]) -> bool {
-        let mut found = false;
-        for &comment in comments.iter().rev() {
-            let raw = self.source(comment.span);
-            let tag = raw
-                .rsplit(['\n', '\r', '\u{2028}', '\u{2029}'])
-                .next()
-                .unwrap()
-                .trim_start_matches([' ', '\t'])
-                .trim_start_matches(['/', '*'])
-                .trim_start_matches([' ', '\t']);
-            if tag.starts_with("@ts-ignore") || tag.starts_with("@ts-expect-error") {
-                return false;
-            }
-            found |= is_jsdoc(raw);
-            if found && self.source_position_starts_line(comment.span.start) {
-                return true;
-            }
-        }
-        false
+        comments
+            .iter()
+            .skip_while(|comment| !self.source_position_starts_line(comment.span.start))
+            .any(|&comment| self.is_jsdoc(comment))
     }
 
     pub(in crate::formatter) fn is_jsdoc_type_annotation(&self, comment: Comment) -> bool {
