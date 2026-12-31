@@ -5405,7 +5405,78 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         specifier,
                     )])
             }
-            TokenTag::LeftBrace => self.parse_named_imports()?,
+            TokenTag::LeftBrace => {
+                if !self.lexer.config.tokens() {
+                    let (specifiers, fast_close_end) = self.parse_named_imports_fast()?;
+                    if let Some(close_end) = fast_close_end {
+                        let bytes = self.source.as_bytes();
+                        let mut pos = close_end as usize;
+                        if bytes.get(pos) == Some(&b' ') {
+                            pos += 1;
+                        }
+                        if bytes.get(pos..pos + 5) == Some(b"from ") {
+                            let str_start_usize = pos + 5;
+                            if let Some(&quote @ (b'"' | b'\'')) = bytes.get(str_start_usize)
+                                && let Some(close_quote) = self
+                                    .lexer
+                                    .try_find_simple_string_end(str_start_usize + 1, quote)
+                            {
+                                let str_end = close_quote + 1;
+                                if bytes.get(str_end) == Some(&b';') {
+                                    let str_start = str_start_usize as u32;
+                                    let str_end_u32 = str_end as u32;
+                                    let end = str_end_u32 + 1;
+                                    // SAFETY: Validated escape-free single-line string literal.
+                                    let value = unsafe {
+                                        AstWtf8::from_source_range(
+                                            self.source,
+                                            str_start + 1,
+                                            str_end_u32 - 1,
+                                        )
+                                    };
+                                    let raw = unsafe {
+                                        AstUtf8::from_source_range(
+                                            self.source,
+                                            str_start,
+                                            str_end_u32,
+                                        )
+                                    };
+                                    let source = self.ast.string_literal(
+                                        Span::new(str_start, str_end_u32),
+                                        value,
+                                        raw,
+                                    );
+                                    self.lexer.cursor = end;
+                                    self.lexer.state.prev_token_end = end;
+                                    if let Some(tok) = self.lexer.try_next_token() {
+                                        self.current_token = tok;
+                                    } else {
+                                        self.next_token()?;
+                                    }
+                                    return Some(self.ast.stmt_import_declaration(
+                                        Span::new(start, end),
+                                        specifiers,
+                                        source,
+                                        SubRange::empty(),
+                                        phase,
+                                        import_kind,
+                                    ));
+                                }
+                            }
+                        }
+                        self.lexer.cursor = close_end;
+                        self.lexer.state.prev_token_end = close_end;
+                        if let Some(tok) = self.lexer.try_next_token() {
+                            self.current_token = tok;
+                        } else {
+                            self.next_token()?;
+                        }
+                    }
+                    specifiers
+                } else {
+                    self.parse_named_imports()?
+                }
+            }
             _ => {
                 let local = self.parse_default_import_binding()?;
                 if self.lang.is_typescript() && self.current_token.tag() == TokenTag::Assign {
@@ -5426,6 +5497,49 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 },
             );
             return None;
+        }
+        if !self.lexer.config.tokens() && !self.current_token.is_escaped() {
+            let bytes = self.source.as_bytes();
+            let mut pos = self.current_token.end() as usize;
+            if bytes.get(pos) == Some(&b' ') {
+                pos += 1;
+            }
+            if let Some(&quote @ (b'"' | b'\'')) = bytes.get(pos)
+                && let Some(close_quote) = self.lexer.try_find_simple_string_end(pos + 1, quote)
+            {
+                let str_end = close_quote + 1;
+                if bytes.get(str_end) == Some(&b';') {
+                    let str_start = pos as u32;
+                    let str_end_u32 = str_end as u32;
+                    let end = str_end_u32 + 1;
+                    // SAFETY: `try_find_simple_string_end` validated an escape-free
+                    // single-line string bounded by ASCII quotes in `self.source`.
+                    let value = unsafe {
+                        AstWtf8::from_source_range(self.source, str_start + 1, str_end_u32 - 1)
+                    };
+                    let raw = unsafe {
+                        AstUtf8::from_source_range(self.source, str_start, str_end_u32)
+                    };
+                    let source =
+                        self.ast
+                            .string_literal(Span::new(str_start, str_end_u32), value, raw);
+                    self.lexer.cursor = end;
+                    self.lexer.state.prev_token_end = end;
+                    if let Some(tok) = self.lexer.try_next_token() {
+                        self.current_token = tok;
+                    } else {
+                        self.next_token()?;
+                    }
+                    return Some(self.ast.stmt_import_declaration(
+                        Span::new(start, end),
+                        specifiers,
+                        source,
+                        SubRange::empty(),
+                        phase,
+                        import_kind,
+                    ));
+                }
+            }
         }
         self.advance()?;
         let source = self.parse_module_specifier()?;
@@ -5554,6 +5668,19 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_named_imports(&mut self) -> Option<SubRange<ImportDeclarationSpecifier>> {
+        if !self.lexer.config.tokens() && self.current_token.tag() == TokenTag::LeftBrace {
+            let (specifiers, fast_close_end) = self.parse_named_imports_fast()?;
+            if let Some(close_end) = fast_close_end {
+                self.lexer.cursor = close_end;
+                self.lexer.state.prev_token_end = close_end;
+                if let Some(tok) = self.lexer.try_next_token() {
+                    self.current_token = tok;
+                } else {
+                    self.next_token()?;
+                }
+            }
+            return Some(specifiers);
+        }
         if !self.expect(
             TokenTag::LeftBrace,
             "Expected '{' to start named imports",
@@ -5562,28 +5689,123 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return None;
         }
         let checkpoint = self.scratch_a.begin();
+        let result = self.parse_named_imports_tail(checkpoint);
+        self.scratch_a.reset(checkpoint);
+        result
+    }
+
+    #[inline(never)]
+    fn parse_named_imports_fast(
+        &mut self,
+    ) -> Option<(SubRange<ImportDeclarationSpecifier>, Option<u32>)> {
+        let bytes = self.source.as_bytes();
+        let mut pos = self.current_token.end() as usize;
+        let mut prev_end = self.current_token.end();
+        let checkpoint = self.scratch_a.begin();
         let result = (|| {
-            while self.current_token.tag() != TokenTag::RightBrace
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                let specifier = self.parse_import_specifier()?;
-                self.scratch_a
-                    .append(ImportDeclarationSpecifier::ImportSpecifier(specifier));
-                if !self.eat(TokenTag::Comma)? {
+            loop {
+                if bytes.get(pos) == Some(&b' ') {
+                    pos += 1;
+                    if bytes.get(pos).is_some_and(|&b| b <= b' ') {
+                        pos = self.lexer.skip_ascii_ws_from(pos);
+                    }
+                } else if bytes.get(pos).is_some_and(|&b| b <= b' ') {
+                    pos = self.lexer.skip_ascii_ws_from(pos);
+                }
+                let Some(&byte) = bytes.get(pos) else {
+                    break;
+                };
+                if byte == b'}' {
+                    let close_end = (pos + 1) as u32;
+                    return Some((self.add_extra_from_scratch_a(checkpoint), Some(close_end)));
+                }
+                if !is_ident_start_ascii(byte) {
                     break;
                 }
+                let Some((ident_end, tag)) = self.lexer.scan_ascii_ident_or_keyword(pos as u32)
+                else {
+                    break;
+                };
+                if tag == TokenTag::Identifier {
+                    let mut next_pos = ident_end as usize;
+                    if bytes.get(next_pos) == Some(&b' ') {
+                        next_pos += 1;
+                        if bytes.get(next_pos).is_some_and(|&b| b <= b' ') {
+                            next_pos = self.lexer.skip_ascii_ws_from(next_pos);
+                        }
+                    } else if bytes.get(next_pos).is_some_and(|&b| b <= b' ') {
+                        next_pos = self.lexer.skip_ascii_ws_from(next_pos);
+                    }
+                    let delim = bytes.get(next_pos).copied();
+                    if delim == Some(b',') || delim == Some(b'}') {
+                        let span = Span::new(pos as u32, ident_end);
+                        // SAFETY: Validated in-bounds ASCII identifier.
+                        let raw =
+                            unsafe { AstUtf8::from_source_range(self.source, pos as u32, ident_end) };
+                        let imported =
+                            ModuleExportName::IdentifierName(self.ast.identifier_name(span, raw));
+                        let local = self.ast.binding_identifier(span, raw);
+                        let specifier = self.ast.import_specifier(
+                            span,
+                            imported,
+                            local,
+                            ImportOrExportKind::Value,
+                        );
+                        self.scratch_a
+                            .append(ImportDeclarationSpecifier::ImportSpecifier(specifier));
+                        if delim == Some(b'}') {
+                            let close_end = (next_pos + 1) as u32;
+                            return Some((
+                                self.add_extra_from_scratch_a(checkpoint),
+                                Some(close_end),
+                            ));
+                        }
+                        pos = next_pos + 1;
+                        prev_end = pos as u32;
+                        continue;
+                    }
+                }
+                // Zero-waste handoff of the already-scanned token (e.g. `type Foo` or `a as b`).
+                self.lexer.state.prev_token_end = prev_end;
+                self.lexer.cursor = ident_end;
+                self.current_token = Token::new(pos as u32, ident_end, tag, 0);
+                return self.parse_named_imports_tail(checkpoint).map(|s| (s, None));
             }
-            if !self.expect(
-                TokenTag::RightBrace,
-                "Expected '}' to close named imports",
-                None,
-            ) {
-                return None;
+            self.lexer.cursor = prev_end;
+            self.lexer.state.prev_token_end = prev_end;
+            if let Some(tok) = self.lexer.try_next_token() {
+                self.current_token = tok;
+            } else {
+                self.next_token()?;
             }
-            Some(self.add_extra_from_scratch_a(checkpoint))
+            self.parse_named_imports_tail(checkpoint).map(|s| (s, None))
         })();
         self.scratch_a.reset(checkpoint);
         result
+    }
+
+    fn parse_named_imports_tail(
+        &mut self,
+        checkpoint: usize,
+    ) -> Option<SubRange<ImportDeclarationSpecifier>> {
+        while self.current_token.tag() != TokenTag::RightBrace
+            && self.current_token.tag() != TokenTag::Eof
+        {
+            let specifier = self.parse_import_specifier()?;
+            self.scratch_a
+                .append(ImportDeclarationSpecifier::ImportSpecifier(specifier));
+            if !self.eat(TokenTag::Comma)? {
+                break;
+            }
+        }
+        if !self.expect(
+            TokenTag::RightBrace,
+            "Expected '}' to close named imports",
+            None,
+        ) {
+            return None;
+        }
+        Some(self.add_extra_from_scratch_a(checkpoint))
     }
 
     fn parse_import_specifier(&mut self) -> Option<ImportSpecifier> {
@@ -14836,6 +15058,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_jsx_element(&mut self, context: JsxElementContext) -> Option<Expr> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LessThan);
         let start = self.current_token.start();
+        if !self.lexer.config.tokens()
+            && self
+                .source
+                .as_bytes()
+                .get(start as usize + 1)
+                .is_some_and(|&b| is_ident_start_ascii(b))
+            && let Some(element) = self.try_parse_jsx_element_fast(start, context)?
+        {
+            return Some(Expr::JsxElement(element));
+        }
         self.advance_jsx_tag()?;
         if self.current_token.tag() == TokenTag::GreaterThan {
             let jsx_fragment = self.parse_jsx_fragment(start, context)?;
@@ -14843,6 +15075,398 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
         let jsx_element_body = self.parse_jsx_element_body(start, context)?;
         Some(Expr::JsxElement(jsx_element_body))
+    }
+
+    /// Fast path for `<Tag ...>` where `<` is immediately followed by an ASCII
+    /// JSX identifier. Avoids `next_jsx_tag_token` for the tag name and for
+    /// simple `<div>` / `<br/>` / `</div>` sequences.
+    #[inline(never)]
+    fn try_parse_jsx_element_fast(
+        &mut self,
+        start: u32,
+        context: JsxElementContext,
+    ) -> Option<Option<JsxElement>> {
+        let name_start = start + 1;
+        let Some(name_end) = self.lexer.scan_jsx_ident_end(name_start) else {
+            return Some(None);
+        };
+        let bytes = self.source.as_bytes();
+        let next = bytes.get(name_end as usize).copied();
+        // Member (`<Foo.Bar>`), namespaced (`<svg:rect>`), or generic (`<Foo<T>>`)
+        // opening tags use the full opening parser.
+        if matches!(next, Some(b'.' | b':' | b'<')) {
+            return Some(None);
+        }
+        // SAFETY: `scan_jsx_ident_end` returns an in-bounds ASCII range.
+        let name_utf8 = unsafe { AstUtf8::from_source_range(self.source, name_start, name_end) };
+        let name_ident = self
+            .ast
+            .jsx_identifier(Span::new(name_start, name_end), name_utf8);
+        let name = JsxElementName::JsxIdentifier(name_ident);
+
+        let opening = if next == Some(b'>') {
+            let end = name_end + 1;
+            self.lexer.cursor = end;
+            self.lexer.state.prev_token_end = end;
+            self.ast.jsx_opening_element(
+                Span::new(start, end),
+                name,
+                None,
+                SubRange::empty(),
+                false,
+            )
+        } else if next == Some(b'/') && bytes.get(name_end as usize + 1) == Some(&b'>') {
+            let end = name_end + 2;
+            self.lexer.cursor = end;
+            self.lexer.state.prev_token_end = end;
+            self.current_token = Token::new(end - 1, end, TokenTag::GreaterThan, 0);
+            if context == JsxElementContext::Attribute {
+                self.advance_jsx_tag()?;
+            } else if context == JsxElementContext::TopLevel {
+                self.advance()?;
+            }
+            let opening = self.ast.jsx_opening_element(
+                Span::new(start, end),
+                name,
+                None,
+                SubRange::empty(),
+                true,
+            );
+            return Some(Some(self.ast.jsx_element(
+                Span::new(start, end),
+                opening,
+                SubRange::empty(),
+                None,
+            )));
+        } else {
+            let (attributes, self_closing, end) =
+                self.parse_jsx_opening_attributes_and_close_fast(name_end)?;
+            if self_closing {
+                if context == JsxElementContext::Attribute {
+                    self.advance_jsx_tag()?;
+                } else if context == JsxElementContext::TopLevel {
+                    self.advance()?;
+                }
+                let opening = self.ast.jsx_opening_element(
+                    Span::new(start, end),
+                    name,
+                    None,
+                    attributes,
+                    true,
+                );
+                return Some(Some(self.ast.jsx_element(
+                    Span::new(start, end),
+                    opening,
+                    SubRange::empty(),
+                    None,
+                )));
+            }
+            self.ast
+                .jsx_opening_element(Span::new(start, end), name, None, attributes, false)
+        };
+
+        let (children, closing_start) = self.parse_jsx_children()?;
+        let closing = self.parse_jsx_closing_element_fast(
+            name,
+            Span::new(name_start, name_end),
+            closing_start,
+            context,
+        )?;
+        Some(Some(self.ast.jsx_element(
+            Span::new(start, closing.span(&self.ast).end),
+            opening,
+            children,
+            Some(closing),
+        )))
+    }
+
+    /// Scans JSX opening-tag attributes and the closing `>` / `/>` in a tight
+    /// loop without calling `next_jsx_tag_token` between `name="str"`,
+    /// `name={expr}`, and boolean `name` attributes.
+    #[inline(never)]
+    fn parse_jsx_opening_attributes_and_close_fast(
+        &mut self,
+        start_pos: u32,
+    ) -> Option<(SubRange<JsxAttributeItem>, bool, u32)> {
+        let bytes = self.source.as_bytes();
+        let checkpoint = self.scratch_a.begin();
+        let mut pos = start_pos as usize;
+        let result = (|| {
+            loop {
+                if bytes.get(pos) == Some(&b' ') {
+                    pos += 1;
+                    if bytes.get(pos).is_some_and(|&b| b <= b' ') {
+                        pos = self.lexer.skip_ascii_ws_from(pos);
+                    }
+                } else if bytes.get(pos).is_some_and(|&b| b <= b' ') {
+                    pos = self.lexer.skip_ascii_ws_from(pos);
+                }
+                let Some(&byte) = bytes.get(pos) else {
+                    break;
+                };
+                if byte == b'>' {
+                    let end = (pos + 1) as u32;
+                    self.lexer.cursor = end;
+                    self.lexer.state.prev_token_end = end;
+                    self.current_token = Token::new(pos as u32, end, TokenTag::GreaterThan, 0);
+                    return Some((self.add_extra_from_scratch_a(checkpoint), false, end));
+                }
+                if byte == b'/' && bytes.get(pos + 1) == Some(&b'>') {
+                    let end = (pos + 2) as u32;
+                    self.lexer.cursor = end;
+                    self.lexer.state.prev_token_end = end;
+                    self.current_token = Token::new(end - 1, end, TokenTag::GreaterThan, 0);
+                    return Some((self.add_extra_from_scratch_a(checkpoint), true, end));
+                }
+                if is_ident_start_ascii(byte)
+                    && let Some(attr_end) = self.lexer.scan_jsx_ident_end(pos as u32)
+                {
+                    let attr_start = pos as u32;
+                    let mut after_pos = attr_end as usize;
+                    let mut next_b = bytes.get(after_pos).copied();
+                    if next_b.is_some_and(|b| b <= b' ') {
+                        after_pos = self.lexer.skip_ascii_ws_from(after_pos);
+                        next_b = bytes.get(after_pos).copied();
+                    }
+                    if next_b == Some(b'=') {
+                        let mut val_pos = after_pos + 1;
+                        if bytes.get(val_pos).is_some_and(|&b| b <= b' ') {
+                            val_pos = self.lexer.skip_ascii_ws_from(val_pos);
+                        }
+                        if let Some(&val_byte) = bytes.get(val_pos) {
+                            if (val_byte == b'"' || val_byte == b'\'')
+                                && !self.lexer.decode_jsx_html_entities
+                                && let Some(offset) = self.lexer.find_jsx_quote(val_pos + 1, val_byte)
+                            {
+                                let str_start = val_pos as u32;
+                                let str_end = (val_pos + 1 + offset + 1) as u32;
+                                // SAFETY: Validated in-bounds ASCII JSX identifier and string.
+                                let name_utf8 = unsafe {
+                                    AstUtf8::from_source_range(self.source, attr_start, attr_end)
+                                };
+                                let name = JsxAttributeName::JsxIdentifier(
+                                    self.ast
+                                        .jsx_identifier(Span::new(attr_start, attr_end), name_utf8),
+                                );
+                                let value_wtf8 = unsafe {
+                                    AstWtf8::from_source_range(
+                                        self.source,
+                                        str_start + 1,
+                                        str_end - 1,
+                                    )
+                                };
+                                let raw_utf8 = unsafe {
+                                    AstUtf8::from_source_range(self.source, str_start, str_end)
+                                };
+                                let string_lit = self.ast.string_literal(
+                                    Span::new(str_start, str_end),
+                                    value_wtf8,
+                                    raw_utf8,
+                                );
+                                let attr = JsxAttributeItem::JsxAttribute(self.ast.jsx_attribute(
+                                    Span::new(attr_start, str_end),
+                                    name,
+                                    Some(JsxAttributeValue::StringLiteral(string_lit)),
+                                ));
+                                self.scratch_a.append(attr);
+                                pos = str_end as usize;
+                                continue;
+                            }
+                            if val_byte == b'{' {
+                                let brace_start = val_pos as u32;
+                                // SAFETY: Validated in-bounds ASCII JSX identifier.
+                                let name_utf8 = unsafe {
+                                    AstUtf8::from_source_range(self.source, attr_start, attr_end)
+                                };
+                                let name = JsxAttributeName::JsxIdentifier(
+                                    self.ast
+                                        .jsx_identifier(Span::new(attr_start, attr_end), name_utf8),
+                                );
+                                let (container, container_end) =
+                                    match self.try_parse_simple_jsx_braced_expr(brace_start) {
+                                        Ok((expr, end)) => (
+                                            self.ast.jsx_expression_container(
+                                                Span::new(brace_start, end),
+                                                JsxExpression::Expr(expr),
+                                            ),
+                                            end,
+                                        ),
+                                        Err(pre) => {
+                                            self.parse_jsx_braced_attr_expr_slow(brace_start, pre)?
+                                        }
+                                    };
+                                let attr = JsxAttributeItem::JsxAttribute(self.ast.jsx_attribute(
+                                    Span::new(attr_start, container_end),
+                                    name,
+                                    Some(JsxAttributeValue::JsxExpressionContainer(container)),
+                                ));
+                                self.scratch_a.append(attr);
+                                pos = container_end as usize;
+                                continue;
+                            }
+                        }
+                    } else if next_b != Some(b':')
+                        && !(next_b == Some(b'/')
+                            && matches!(bytes.get(after_pos + 1), Some(b'/' | b'*')))
+                        && next_b.is_some()
+                    {
+                        // Boolean attribute (`disabled`, `required`, etc.).
+                        let name_utf8 = unsafe {
+                            AstUtf8::from_source_range(self.source, attr_start, attr_end)
+                        };
+                        let name = JsxAttributeName::JsxIdentifier(
+                            self.ast
+                                .jsx_identifier(Span::new(attr_start, attr_end), name_utf8),
+                        );
+                        let attr = JsxAttributeItem::JsxAttribute(self.ast.jsx_attribute(
+                            Span::new(attr_start, attr_end),
+                            name,
+                            None,
+                        ));
+                        self.scratch_a.append(attr);
+                        pos = after_pos;
+                        continue;
+                    }
+                }
+                break;
+            }
+            // Fallback for spread attributes `{...props}`, namespaced attributes,
+            // comments, or malformed tags: continue into the same `scratch_a` slice.
+            self.lexer.cursor = pos as u32;
+            self.lexer.state.prev_token_end = pos as u32;
+            if let Err(error) = self.lexer.next_jsx_tag_token(&mut self.current_token) {
+                self.next_token_error(error)?;
+            }
+            while matches!(
+                self.current_token.tag(),
+                TokenTag::JsxIdentifier | TokenTag::LeftBrace
+            ) {
+                let attribute = self.parse_jsx_attribute()?;
+                self.scratch_a.append(attribute);
+            }
+            let self_closing = self.eat_jsx_tag(TokenTag::Slash)?;
+            if self.current_token.tag() != TokenTag::GreaterThan {
+                self.report_expected(
+                    self.current_token.span(),
+                    "Expected '>' to close JSX opening element",
+                    ReportOptions {
+                        help: Some(Cow::Borrowed("Add '>' to close the JSX tag")),
+                        ..ReportOptions::default()
+                    },
+                );
+                return None;
+            }
+            let end = self.current_token.end();
+            Some((self.add_extra_from_scratch_a(checkpoint), self_closing, end))
+        })();
+        self.scratch_a.reset(checkpoint);
+        result
+    }
+
+    #[inline(never)]
+    fn parse_jsx_braced_attr_expr_slow(
+        &mut self,
+        brace_start: u32,
+        pre: Option<Token>,
+    ) -> Option<(JsxExpressionContainer, u32)> {
+        if let Some(tok) = pre {
+            self.lexer.state.prev_token_end = brace_start + 1;
+            self.lexer.cursor = tok.end();
+            self.current_token = tok;
+        } else {
+            self.lexer.cursor = brace_start + 1;
+            self.lexer.state.prev_token_end = brace_start + 1;
+            self.current_token = Token::new(brace_start, brace_start + 1, TokenTag::LeftBrace, 0);
+            self.advance()?;
+        }
+        if self.current_token.tag() == TokenTag::RightBrace {
+            let end = self.current_token.end();
+            let empty = self
+                .ast
+                .jsx_empty_expression(Span::new(brace_start + 1, end - 1));
+            let container = self.ast.jsx_expression_container(
+                Span::new(brace_start, end),
+                JsxExpression::JsxEmptyExpression(empty),
+            );
+            self.report(
+                container.span(&self.ast),
+                "JSX attribute value cannot be an empty expression",
+                ReportOptions {
+                    help: Some(Cow::Borrowed(
+                        "Replace {} with a valid expression or remove the braces to use a string literal",
+                    )),
+                    ..ReportOptions::default()
+                },
+            );
+            return Some((container, end));
+        }
+        let grammar_context = enter_grammar_context![&mut self.context, +In];
+        let expression = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default());
+        self.context = grammar_context;
+        let expression = expression?;
+        if self.current_token.tag() != TokenTag::RightBrace {
+            self.report_expected(
+                self.current_token.span(),
+                "Expected '}' to close JSX expression",
+                ReportOptions {
+                    help: Some(Cow::Borrowed("Add '}' to close the expression")),
+                    ..ReportOptions::default()
+                },
+            );
+            return None;
+        }
+        let end = self.current_token.end();
+        Some((
+            self.ast
+                .jsx_expression_container(Span::new(brace_start, end), JsxExpression::Expr(expression)),
+            end,
+        ))
+    }
+
+    /// Fast path for `</Tag>` when `opening_name` is a plain `JsxIdentifier`.
+    fn parse_jsx_closing_element_fast(
+        &mut self,
+        opening_name: JsxElementName,
+        opening_name_span: Span,
+        closing_start: u32,
+        context: JsxElementContext,
+    ) -> Option<JsxClosingElement> {
+        if self.current_token.tag() == TokenTag::Slash {
+            let name_start = self.current_token.end();
+            let open_bytes = self.span_text(opening_name_span).as_bytes();
+            let name_end = name_start as usize + open_bytes.len();
+            let bytes = self.source.as_bytes();
+            if bytes.get(name_start as usize..name_end) == Some(open_bytes)
+                && bytes.get(name_end) == Some(&b'>')
+            {
+                let end = (name_end + 1) as u32;
+                self.lexer.cursor = end;
+                self.lexer.state.prev_token_end = end;
+                self.current_token = Token::new(end - 1, end, TokenTag::GreaterThan, 0);
+                match context {
+                    JsxElementContext::Child => {}
+                    JsxElementContext::TopLevel => {
+                        self.advance()?;
+                    }
+                    JsxElementContext::Attribute => {
+                        self.advance_jsx_tag()?;
+                    }
+                }
+                // SAFETY: Matched `open_bytes` at `name_start..name_end` verbatim.
+                let name = unsafe {
+                    AstUtf8::from_source_range(self.source, name_start, name_end as u32)
+                };
+                let closing_name = JsxElementName::JsxIdentifier(
+                    self.ast
+                        .jsx_identifier(Span::new(name_start, name_end as u32), name),
+                );
+                return Some(
+                    self.ast
+                        .jsx_closing_element(Span::new(closing_start, end), closing_name),
+                );
+            }
+        }
+        self.parse_jsx_closing_element(opening_name, closing_start, context)
     }
 
     /// Parses an element after its opening `<` has been consumed.
@@ -15093,26 +15717,154 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Returns children and the start of the closing `<`, leaving `/` current.
     fn parse_jsx_children(&mut self) -> Option<(SubRange<JsxChild>, u32)> {
+        if !self.lexer.config.tokens() && !self.lexer.decode_jsx_html_entities {
+            return self.parse_jsx_children_fast();
+        }
+        self.parse_jsx_children_slow()
+    }
+
+    #[inline(never)]
+    fn parse_jsx_children_fast(&mut self) -> Option<(SubRange<JsxChild>, u32)> {
+        let bytes = self.source.as_bytes();
         let checkpoint = self.scratch_b.begin();
         let result = (|| {
             let closing_start = loop {
-                let token = self.lexer.scan_jsx_text();
-                self.current_token = token;
-                match token.tag() {
-                    TokenTag::JsxText => {
-                        let value = if token.is_escaped() {
-                            self.decode_jsx_text_value(token.start(), token.end())
-                        } else {
-                            // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
-                            unsafe {
-                                AstUtf8::from_source_range(self.source, token.start(), token.end())
-                            }
-                        };
-                        let jsx_text = self.ast.jsx_child_jsx_text(token.span(), value);
-                        self.scratch_b.append(jsx_text);
+                let mut pos = self.lexer.cursor as usize;
+                let Some(&first) = bytes.get(pos) else {
+                    self.current_token = Token::eof(pos as u32);
+                    break pos as u32;
+                };
+                let delim_byte = if first != b'<' && first != b'{' {
+                    let end = self.lexer.find_jsx_text_end(pos + 1);
+                    let start_u32 = pos as u32;
+                    let end_u32 = end as u32;
+                    // SAFETY: `pos..end` stops before ASCII `<`/`{` or EOF, preserving UTF-8 boundaries.
+                    let value =
+                        unsafe { AstUtf8::from_source_range(self.source, start_u32, end_u32) };
+                    let jsx_text = self
+                        .ast
+                        .jsx_child_jsx_text(Span::new(start_u32, end_u32), value);
+                    self.scratch_b.append(jsx_text);
+                    pos = end;
+                    let Some(&next) = bytes.get(pos) else {
+                        self.lexer.cursor = end_u32;
+                        self.lexer.state.prev_token_end = end_u32;
+                        self.current_token = Token::eof(end_u32);
+                        break end_u32;
+                    };
+                    next
+                } else {
+                    first
+                };
+                let delim_pos = pos as u32;
+                if delim_byte == b'<' {
+                    let next = bytes.get(pos + 1).copied();
+                    if next == Some(b'/') {
+                        let slash_end = delim_pos + 2;
+                        self.lexer.cursor = slash_end;
+                        self.lexer.state.prev_token_end = slash_end;
+                        self.current_token =
+                            Token::new(delim_pos + 1, slash_end, TokenTag::Slash, 0);
+                        break delim_pos;
                     }
+                    if next.is_some_and(is_ident_start_ascii)
+                        && let Some(element) =
+                            self.try_parse_jsx_element_fast(delim_pos, JsxElementContext::Child)?
+                    {
+                        self.scratch_b.append(JsxChild::JsxElement(element));
+                        continue;
+                    }
+                    self.lexer.cursor = delim_pos + 1;
+                    self.current_token = Token::new(delim_pos, delim_pos + 1, TokenTag::LessThan, 0);
+                    self.advance_jsx_tag()?;
+                    match self.current_token.tag() {
+                        TokenTag::Slash => break delim_pos,
+                        TokenTag::GreaterThan => {
+                            let fragment =
+                                self.parse_jsx_fragment(delim_pos, JsxElementContext::Child)?;
+                            self.scratch_b.append(JsxChild::JsxFragment(fragment));
+                        }
+                        _ => {
+                            let element =
+                                self.parse_jsx_element_body(delim_pos, JsxElementContext::Child)?;
+                            self.scratch_b.append(JsxChild::JsxElement(element));
+                        }
+                    }
+                } else {
+                    self.lexer.cursor = delim_pos + 1;
+                    self.lexer.state.prev_token_end = delim_pos + 1;
+                    self.current_token =
+                        Token::new(delim_pos, delim_pos + 1, TokenTag::LeftBrace, 0);
+                    let child = self.parse_jsx_child_from_left_brace()?;
+                    self.scratch_b.append(child);
+                }
+            };
+            Some((self.add_extra_from_scratch_b(checkpoint), closing_start))
+        })();
+        self.scratch_b.reset(checkpoint);
+        result
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_jsx_children_slow(&mut self) -> Option<(SubRange<JsxChild>, u32)> {
+        let checkpoint = self.scratch_b.begin();
+        let result = (|| {
+            let closing_start = loop {
+                let mut token = self.lexer.scan_jsx_text();
+                self.current_token = token;
+                if token.tag() == TokenTag::JsxText {
+                    let value = if token.is_escaped() {
+                        self.decode_jsx_text_value(token.start(), token.end())
+                    } else {
+                        // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
+                        unsafe {
+                            AstUtf8::from_source_range(self.source, token.start(), token.end())
+                        }
+                    };
+                    let jsx_text = self.ast.jsx_child_jsx_text(token.span(), value);
+                    self.scratch_b.append(jsx_text);
+                    if self.lexer.config.tokens() {
+                        continue;
+                    }
+                    // `scan_jsx_text` stopped directly at `<` or `{` (or EOF); consume it
+                    // inline instead of invoking `scan_jsx_text` a second time.
+                    let delim_pos = token.end();
+                    match self.source.as_bytes().get(delim_pos as usize) {
+                        Some(&b'<') => {
+                            self.lexer.cursor = delim_pos + 1;
+                            token = Token::new(delim_pos, delim_pos + 1, TokenTag::LessThan, 0);
+                            self.current_token = token;
+                        }
+                        Some(&b'{') => {
+                            self.lexer.cursor = delim_pos + 1;
+                            token = Token::new(delim_pos, delim_pos + 1, TokenTag::LeftBrace, 0);
+                            self.current_token = token;
+                        }
+                        _ => continue,
+                    }
+                }
+                match token.tag() {
                     TokenTag::LessThan => {
                         let start = token.start();
+                        if !self.lexer.config.tokens() {
+                            let next = self.source.as_bytes().get(start as usize + 1).copied();
+                            if next == Some(b'/') {
+                                let slash_end = start + 2;
+                                self.lexer.cursor = slash_end;
+                                self.lexer.state.prev_token_end = slash_end;
+                                self.current_token =
+                                    Token::new(start + 1, slash_end, TokenTag::Slash, 0);
+                                break start;
+                            }
+                            if next.is_some_and(is_ident_start_ascii)
+                                && let Some(element) = self
+                                    .try_parse_jsx_element_fast(start, JsxElementContext::Child)?
+                            {
+                                self.scratch_b.append(JsxChild::JsxElement(element));
+                                continue;
+                            }
+                        }
                         self.advance_jsx_tag()?;
                         match self.current_token.tag() {
                             TokenTag::Slash => break start,
@@ -15141,6 +15893,136 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
+    /// Fast path for simple `{ident}`, `{a.b}`, `{true}`, `{false}`, `{null}` JSX
+    /// braced expressions. On miss, returns `Err(Some(token))` if an identifier/keyword
+    /// was already scanned so the caller skips `advance()` with zero re-lexing.
+    #[inline(never)]
+    fn try_parse_simple_jsx_braced_expr(
+        &mut self,
+        brace_start: u32,
+    ) -> Result<(Expr, u32), Option<Token>> {
+        let bytes = self.source.as_bytes();
+        let pos = brace_start as usize + 1;
+        let Some(&byte) = bytes.get(pos) else {
+            return Err(None);
+        };
+        if is_ident_start_ascii(byte) {
+            let Some((ident_end, tag)) = self.lexer.scan_ascii_ident_or_keyword(pos as u32) else {
+                return Err(None);
+            };
+            let ident_start = pos as u32;
+            let delim = bytes.get(ident_end as usize).copied();
+            match tag {
+                TokenTag::Identifier => {
+                    if delim == Some(b'}') {
+                        let span = Span::new(ident_start, ident_end);
+                        // SAFETY: Validated in-bounds ASCII identifier.
+                        let raw = unsafe {
+                            AstUtf8::from_source_range(self.source, ident_start, ident_end)
+                        };
+                        return Ok((self.ast.expr_identifier_reference(span, raw), ident_end + 1));
+                    }
+                    if delim == Some(b'.')
+                        && bytes
+                            .get(ident_end as usize + 1)
+                            .is_some_and(|&b| is_ident_start_ascii(b))
+                        && let Some(prop_end) = self.lexer.scan_ascii_ident_end(ident_end + 1)
+                        && bytes.get(prop_end as usize) == Some(&b'}')
+                    {
+                        let obj_raw = unsafe {
+                            AstUtf8::from_source_range(self.source, ident_start, ident_end)
+                        };
+                        let obj = self
+                            .ast
+                            .expr_identifier_reference(Span::new(ident_start, ident_end), obj_raw);
+                        let prop_start = ident_end + 1;
+                        let prop_raw = unsafe {
+                            AstUtf8::from_source_range(self.source, prop_start, prop_end)
+                        };
+                        let property = PropertyKey::IdentifierName(
+                            self.ast
+                                .identifier_name(Span::new(prop_start, prop_end), prop_raw),
+                        );
+                        let member = self.ast.expr_member_expression(
+                            Span::new(ident_start, prop_end),
+                            obj,
+                            property,
+                            false,
+                            false,
+                        );
+                        return Ok((member, prop_end + 1));
+                    }
+                    // Fast path for `{t("key")}` (very common i18n calls in JSX).
+                    if delim == Some(b'(')
+                        && let Some(&q @ (b'"' | b'\'')) = bytes.get(ident_end as usize + 1)
+                        && let Some(close_q) = self
+                            .lexer
+                            .try_find_simple_string_end(ident_end as usize + 2, q)
+                        && bytes.get(close_q + 1) == Some(&b')')
+                        && bytes.get(close_q + 2) == Some(&b'}')
+                    {
+                        let callee_raw = unsafe {
+                            AstUtf8::from_source_range(self.source, ident_start, ident_end)
+                        };
+                        let callee = self.ast.expr_identifier_reference(
+                            Span::new(ident_start, ident_end),
+                            callee_raw,
+                        );
+                        let str_start = ident_end + 1;
+                        let str_end = (close_q + 1) as u32;
+                        let val_wtf8 = unsafe {
+                            AstWtf8::from_source_range(self.source, str_start + 1, str_end - 1)
+                        };
+                        let raw_utf8 = unsafe {
+                            AstUtf8::from_source_range(self.source, str_start, str_end)
+                        };
+                        let str_expr = self.ast.expr_string_literal(
+                            Span::new(str_start, str_end),
+                            val_wtf8,
+                            raw_utf8,
+                        );
+                        let arg_id = Argument::Expr(str_expr).node_id();
+                        // SAFETY: Single valid `Argument` node ID.
+                        let args = unsafe { self.ast.add_sub_range_from_raw_ids(&[arg_id]) };
+                        let call_end = str_end + 1;
+                        let call = self.ast.expr_call_expression(
+                            Span::new(ident_start, call_end),
+                            callee,
+                            None,
+                            args,
+                            false,
+                        );
+                        return Ok((call, call_end + 1));
+                    }
+                }
+                TokenTag::True if delim == Some(b'}') => {
+                    return Ok((
+                        self.ast
+                            .expr_boolean_literal(Span::new(ident_start, ident_end), true),
+                        ident_end + 1,
+                    ));
+                }
+                TokenTag::False if delim == Some(b'}') => {
+                    return Ok((
+                        self.ast
+                            .expr_boolean_literal(Span::new(ident_start, ident_end), false),
+                        ident_end + 1,
+                    ));
+                }
+                TokenTag::NullLiteral if delim == Some(b'}') => {
+                    return Ok((
+                        self.ast
+                            .expr_null_literal(Span::new(ident_start, ident_end)),
+                        ident_end + 1,
+                    ));
+                }
+                _ => {}
+            }
+            return Err(Some(Token::new(ident_start, ident_end, tag, 0)));
+        }
+        Err(None)
+    }
+
     // JSXChild :
     //   `{` JSXChildExpression? `}`
     //
@@ -15150,7 +16032,29 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_jsx_child_from_left_brace(&mut self) -> Option<JsxChild> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
         let start = self.current_token.start();
-        self.advance()?;
+        let mut advanced = false;
+        if !self.lexer.config.tokens() {
+            match self.try_parse_simple_jsx_braced_expr(start) {
+                Ok((expr, end)) => {
+                    self.lexer.cursor = end;
+                    self.lexer.state.prev_token_end = end;
+                    return Some(self.ast.jsx_child_jsx_expression_container(
+                        Span::new(start, end),
+                        JsxExpression::Expr(expr),
+                    ));
+                }
+                Err(Some(tok)) => {
+                    self.lexer.state.prev_token_end = start + 1;
+                    self.lexer.cursor = tok.end();
+                    self.current_token = tok;
+                    advanced = true;
+                }
+                Err(None) => {}
+            }
+        }
+        if !advanced {
+            self.advance()?;
+        }
         if self.current_token.tag() == TokenTag::RightBrace {
             let empty_span = Span::new(start + 1, self.current_token.start());
             let empty = self.ast.jsx_empty_expression(empty_span);
@@ -15317,6 +16221,96 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if self.current_token.tag() == TokenTag::LeftBrace {
             return self.parse_jsx_spread_attribute();
         }
+        if !self.lexer.config.tokens() && !self.current_token.is_escaped() {
+            let name_token = self.current_token;
+            let eq_pos = name_token.end() as usize;
+            let bytes = self.source.as_bytes();
+            if bytes.get(eq_pos) == Some(&b'=') {
+                let val_pos = eq_pos + 1;
+                if let Some(&val_byte) = bytes.get(val_pos) {
+                    if (val_byte == b'"' || val_byte == b'\'')
+                        && !self.lexer.decode_jsx_html_entities
+                        && let Some(offset) = self.lexer.find_jsx_quote(val_pos + 1, val_byte)
+                    {
+                        let str_start = val_pos as u32;
+                        let str_end = (val_pos + 1 + offset + 1) as u32;
+                        // SAFETY: Validated in-bounds ASCII JSX identifier and quoted string.
+                        let name_utf8 = unsafe {
+                            AstUtf8::from_source_range(
+                                self.source,
+                                name_token.start(),
+                                name_token.end(),
+                            )
+                        };
+                        let name = JsxAttributeName::JsxIdentifier(
+                            self.ast.jsx_identifier(name_token.span(), name_utf8),
+                        );
+                        let value_wtf8 = unsafe {
+                            AstWtf8::from_source_range(self.source, str_start + 1, str_end - 1)
+                        };
+                        let raw_utf8 = unsafe {
+                            AstUtf8::from_source_range(self.source, str_start, str_end)
+                        };
+                        let string_lit = self.ast.string_literal(
+                            Span::new(str_start, str_end),
+                            value_wtf8,
+                            raw_utf8,
+                        );
+                        self.lexer.cursor = str_end;
+                        self.lexer.state.prev_token_end = str_end;
+                        self.current_token =
+                            Token::new(str_start, str_end, TokenTag::StringLiteral, 0);
+                        self.advance_jsx_tag()?;
+                        return Some(JsxAttributeItem::JsxAttribute(self.ast.jsx_attribute(
+                            Span::new(name_token.start(), str_end),
+                            name,
+                            Some(JsxAttributeValue::StringLiteral(string_lit)),
+                        )));
+                    }
+                    if val_byte == b'{' {
+                        let brace_start = val_pos as u32;
+                        let brace_end = brace_start + 1;
+                        // SAFETY: Validated in-bounds ASCII JSX identifier.
+                        let name_utf8 = unsafe {
+                            AstUtf8::from_source_range(
+                                self.source,
+                                name_token.start(),
+                                name_token.end(),
+                            )
+                        };
+                        let name = JsxAttributeName::JsxIdentifier(
+                            self.ast.jsx_identifier(name_token.span(), name_utf8),
+                        );
+                        self.lexer.cursor = brace_end;
+                        self.lexer.state.prev_token_end = brace_end;
+                        self.current_token =
+                            Token::new(brace_start, brace_end, TokenTag::LeftBrace, 0);
+                        let container = self.parse_jsx_expression_container()?;
+                        if container
+                            .expression(&self.ast)
+                            .is_jsx_empty_expression(&self.ast)
+                        {
+                            self.report(
+                                container.span(&self.ast),
+                                "JSX attribute value cannot be an empty expression",
+                                ReportOptions {
+                                    help: Some(Cow::Borrowed(
+                                        "Replace {} with a valid expression or remove the braces to use a string literal",
+                                    )),
+                                    ..ReportOptions::default()
+                                },
+                            );
+                        }
+                        let end = container.span(&self.ast).end;
+                        return Some(JsxAttributeItem::JsxAttribute(self.ast.jsx_attribute(
+                            Span::new(name_token.start(), end),
+                            name,
+                            Some(JsxAttributeValue::JsxExpressionContainer(container)),
+                        )));
+                    }
+                }
+            }
+        }
         let name = self.parse_jsx_attribute_name()?;
         let start = name.span(&self.ast).start;
         let value = if self.current_token.tag() == TokenTag::Assign {
@@ -15427,7 +16421,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_jsx_expression_container(&mut self) -> Option<JsxExpressionContainer> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
         let start = self.current_token.start();
-        self.advance()?;
+        let mut advanced = false;
+        if !self.lexer.config.tokens() {
+            match self.try_parse_simple_jsx_braced_expr(start) {
+                Ok((expr, end)) => {
+                    self.lexer.cursor = end;
+                    self.lexer.state.prev_token_end = end;
+                    self.current_token = Token::new(end - 1, end, TokenTag::RightBrace, 0);
+                    self.advance_jsx_tag()?;
+                    return Some(self.ast.jsx_expression_container(
+                        Span::new(start, end),
+                        JsxExpression::Expr(expr),
+                    ));
+                }
+                Err(Some(tok)) => {
+                    self.lexer.state.prev_token_end = start + 1;
+                    self.lexer.cursor = tok.end();
+                    self.current_token = tok;
+                    advanced = true;
+                }
+                Err(None) => {}
+            }
+        }
+        if !advanced {
+            self.advance()?;
+        }
         if self.current_token.tag() == TokenTag::RightBrace {
             let end = self.current_token.end();
             self.advance_jsx_tag()?;

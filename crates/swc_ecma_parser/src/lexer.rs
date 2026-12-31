@@ -673,6 +673,40 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         self.finish_fast_token(Token::new(start, end, TokenTag::StringLiteral, flags))
     }
 
+    /// Skips ASCII whitespace (` `, `\t`, `\n`, `\r`) starting at `pos`,
+    /// accelerating multi-line indentation with 16-byte space chunks.
+    #[inline]
+    pub(crate) fn skip_ascii_ws_from(&self, mut pos: usize) -> usize {
+        let src = self.source;
+        let len = src.len();
+        loop {
+            if pos >= len {
+                return pos;
+            }
+            // SAFETY: `pos < len`.
+            let b = unsafe { *src.get_unchecked(pos) };
+            if b == b' ' {
+                pos += 1;
+                if pos < len && unsafe { *src.get_unchecked(pos) } > b' ' {
+                    return pos;
+                }
+                continue;
+            }
+            if b == b'\n' {
+                if let Some((next, _)) = self.skip_line_feed_indentation(pos as u32) {
+                    return next as usize;
+                }
+                pos += 1;
+                continue;
+            }
+            if b == b'\t' || b == b'\r' {
+                pos += 1;
+                continue;
+            }
+            return pos;
+        }
+    }
+
     /// Skips the comments at `start` with the spaces, tabs, and line feeds around them, and reads
     /// the token after them with the fast path. `line_break` tells whether a line break precedes
     /// `start`. Comments are recorded and attached as the trivia scanner does. On failure, the
@@ -860,6 +894,50 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     pub(crate) fn scan_ascii_ident_or_keyword(&mut self, start: u32) -> Option<(u32, TokenTag)> {
         self.identifiers
             .scan(self.source, start, self.keyword_table)
+    }
+
+    /// Scans the end of a JSX ASCII identifier (including `-`) starting at `start`.
+    #[inline(always)]
+    pub(crate) fn scan_jsx_ident_end(&mut self, start: u32) -> Option<u32> {
+        self.identifiers.scan_jsx_end(self.source, start)
+    }
+
+    /// Finds the next `<` or `{` starting at `pos` for fast entity-free JSX text
+    /// scanning, returning `self.source.len()` if neither appears before EOF.
+    #[inline]
+    pub(crate) fn find_jsx_text_end(&self, pos: usize) -> usize {
+        let rest = &self.source[pos..];
+        if let Some(chunk) = rest.first_chunk::<16>() {
+            let bytes = u8x16::from_array(*chunk);
+            let stop = bytes.simd_eq(u8x16::splat(b'<')) | bytes.simd_eq(u8x16::splat(b'{'));
+            if let Some(lane) = stop.first_set() {
+                return pos + lane;
+            }
+            if let Some(offset) = memchr2(b'<', b'{', &rest[16..]) {
+                return pos + 16 + offset;
+            }
+            return self.source.len();
+        }
+        if let Some(offset) = memchr2(b'<', b'{', rest) {
+            pos + offset
+        } else {
+            self.source.len()
+        }
+    }
+
+    /// Finds the offset of `quote` inside `self.source[body..]` using a 16-byte
+    /// SIMD fast check before falling back to `memchr`.
+    #[inline(always)]
+    pub(crate) fn find_jsx_quote(&self, body: usize, quote: u8) -> Option<usize> {
+        let rest = &self.source[body..];
+        if let Some(chunk) = rest.first_chunk::<16>() {
+            let bytes = u8x16::from_array(*chunk);
+            if let Some(lane) = bytes.simd_eq(u8x16::splat(quote)).first_set() {
+                return Some(lane);
+            }
+            return memchr(quote, &rest[16..]).map(|tail| 16 + tail);
+        }
+        memchr(quote, rest)
     }
 
     /// Skips a single inline `/* ... */` block comment starting at `start`
