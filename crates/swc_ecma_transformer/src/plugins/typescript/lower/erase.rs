@@ -50,7 +50,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 || element
                     .as_property_definition(self.ast())
                     .is_some_and(|property| {
-                        property.declare(self.ast()) || property.r#abstract(self.ast())
+                        (property.r#abstract(self.ast()) || property.declare(self.ast()))
+                            && (!self.state.legacy_decorators
+                                || property.decorators(self.ast()).is_empty())
                     });
             if drop {
                 lowered.get_or_insert_with(|| {

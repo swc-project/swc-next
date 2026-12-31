@@ -14,6 +14,7 @@ pub use assumptions::Assumptions;
 use driver::Driver;
 pub use features::{Feature, FeatureOverrides, FeatureSet};
 pub use plugins::{
+    class::{DecoratorOptions, DecoratorVersion},
     react::{JsxOptions, JsxRuntime, ReactRefreshOptions},
     typescript::{JsxImportOptions, TypeScriptOptions},
 };
@@ -29,6 +30,7 @@ pub struct TransformerOptions {
     pub features: FeatureOverrides,
     pub jsx: Option<JsxOptions>,
     pub typescript: Option<TypeScriptOptions>,
+    pub decorators: Option<DecoratorOptions>,
 }
 
 impl Default for TransformerOptions {
@@ -40,6 +42,7 @@ impl Default for TransformerOptions {
             features: FeatureOverrides::default(),
             jsx: None,
             typescript: None,
+            decorators: None,
         }
     }
 }

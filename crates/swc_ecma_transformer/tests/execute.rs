@@ -976,6 +976,17 @@ fn class_fields_bindings() {
     let input = "export default class { static { console.log(this.name) } }";
     lower_fields(input);
 
+    let options =
+        json!({"filename":"input.mts","transformer":{"target":"es2015","typescript":false}});
+    let input = "abstract class Base { static value = 1 } console.log(Base.value)";
+    let output = compile(input, options.clone());
+    assert_eq!(execute(&output), "1\n");
+
+    let input = "declare class Base { value: number }";
+    let output = compile(input, options);
+    assert!(output.contains("declare class Base"));
+    assert!(!output.contains("constructor"));
+
     let input = "try { class A { [A.name] = 1 } } catch (e) { console.log(e.name) }";
     lower_fields(input);
 
@@ -1014,4 +1025,329 @@ fn class_parameter_properties() {
         let output = compile(input, config);
         assert_eq!(execute(&output).trim(), "3 2 10 20");
     }
+}
+
+fn decorators(source: &str) -> String {
+    let config = json!({"target":"es2015", "decorators":{"version":"2023-11"}});
+    transform(source, config)
+}
+
+#[test]
+fn decorator_initializers() {
+    let source = r##"
+        const log = [];
+        function d(name) {
+          log.push("eval " + name);
+          return (value, context) => {
+            log.push("apply " + name);
+            context.addInitializer(() => log.push("init " + name));
+            if (context.kind === "field") return n => (log.push("field " + name), n + 1);
+          };
+        }
+        @d("C")
+        class C extends (log.push("base"), Object) {
+          @d("x") [ (log.push("key"), "x") ] = 1;
+          @d("m") m() {}
+          @d("s") static s = 2;
+          @d("f") static f() {}
+          static { log.push("block") }
+        }
+        console.log(new C().x, C.s, log.join(","));"##;
+    let output = decorators(source);
+    assert_eq!(
+        execute(&output).trim(),
+        "2 3 eval C,base,eval x,key,eval m,eval s,eval f,apply f,apply m,apply s,apply x,apply C,init f,field s,init s,block,init C,init m,field x,init x"
+    );
+
+    let source = r##"
+        const config = { n: 2, dec(method, context) {
+          const n = this.n;
+          context.addInitializer(function () { this.offset = 3 });
+          return function (x) { return method.call(this, x) * n };
+        }};
+        class C { @config.dec method(n) { return n + this.offset } }
+        console.log(new C().method(1));"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "8");
+
+    let source = r##"
+        function a(_,ctx) { return x => x + 1 }
+        function b(_,ctx) { return x => x * 2 }
+        class C { @a @b value = 2 }
+        console.log(new C().value);"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "6");
+
+    let source = r##"
+        let access;
+        function dec(pair, context) {
+          access = context.access;
+          return {
+            init(x) { return x + 1 },
+            get() { return pair.get.call(this) * 2 },
+            set(v) { pair.set.call(this, v + 1) }
+          };
+        }
+        class C { @dec accessor #x = 2; get() { return this.#x } }
+        const c = new C();
+        console.log(c.get(), access.get(c), access.has({}), access.has(c));
+        access.set(c, 3); console.log(c.get());"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "6 6 false true\n8");
+}
+
+#[test]
+fn decorator_context() {
+    let source = r##"
+        function decorate(fn, context) {
+          context.addInitializer(function () { console.log(context.name, context.private, context.access.has(this)) });
+          return function () { return fn.call(this) + 1 };
+        }
+        class C { @decorate #f() {return 1} read() { return this.#f() } }
+        console.log(new C().read());"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "#f true true\n2");
+
+    let source = r##"
+        let saved;
+        function replace(value, context) {
+          saved = context.addInitializer;
+          context.addInitializer(function () { console.log(this.name, this.n) });
+          return class Wrapper extends value {};
+        }
+        @replace class C { static n = 1; static { console.log(this.name) } }
+        console.log(C.name, C.n);
+        try { saved(() => {}) } catch(e) { console.log(e.name) }"##;
+    let output = decorators(source);
+    assert_eq!(
+        execute(&output).trim(),
+        "Wrapper\nWrapper 1\nWrapper 1\nTypeError"
+    );
+
+    let source = r##"
+        function mark(_, context) { context.metadata[context.name] = "ok" }
+        class A { @mark x = 1 }
+        class B extends A { @mark y = 2 }
+        const key = Symbol.metadata || Symbol.for("Symbol.metadata");
+        console.log(B[key].x, B[key].y, Object.getPrototypeOf(B[key]) === A[key]);"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "ok ok true");
+}
+
+#[test]
+fn decorator_evaluation() {
+    let source = r##"
+        function dec(value, context) { console.log(context.name) }
+        const key = () => Symbol("key");
+        class C { static [key()] = @dec class {} }
+        const obj = { [key()]: @dec class {} };"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "[key]\n[key]");
+
+    let source = r##"
+        class Base { static f() { return this.name } }
+        class Other extends Base {}
+        let original;
+        function replace(value) { original = value; return Other }
+        @replace class C {
+          static x = new C();
+          static #f() { return super.f() }
+          static nameOf() { return C.#f() }
+        }
+        C = null;
+        console.log(Other.x instanceof Other, original.nameOf());"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "true Other");
+
+    let source = r##"
+        function* make() {
+          const C = class { @(yield 1, () => {}) [(yield 2, 'x')] = 5 };
+          yield new C().x;
+        }
+        console.log([...make()].join(","));"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "1,2,5");
+
+    let source = r##"
+        async function make() {
+          const C = class { @(await Promise.resolve(() => {})) [await Promise.resolve('x')] = 6 };
+          return new C().x;
+        }
+        make().then(console.log);"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "6");
+
+    let source = r##"
+        class C {
+          static accessor x = 1;
+          static get() { return this.x }
+        }
+        class D extends C {}
+        D.x++;
+        console.log(C.x, D.get());"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "2 2");
+
+    let source = r##"
+        const keep = (_, { addInitializer }) => addInitializer(function () { this.calls = 1 });
+        class A { constructor(n) { this.n = n } }
+        class B extends A {
+          @keep method() {}
+          constructor() { new (class { [super(4).n] = 3 })() }
+        }
+        console.log(new B().calls);"##;
+    let output = decorators(source);
+    assert_eq!(execute(&output).trim(), "1");
+}
+
+fn legacy(source: &str, metadata: bool) -> String {
+    let config =
+        json!({"target": "es2015", "decorators": {"version": "legacy", "metadata": metadata}});
+    compile(
+        source,
+        json!({"filename": "input.mts", "transformer": config}),
+    )
+}
+
+fn legacy_members(source: &str) -> String {
+    legacy(source, false)
+}
+
+fn design_types(source: &str) -> String {
+    legacy(source, true)
+}
+
+#[test]
+fn legacy_decorators() {
+    let source = r##"
+        const log = [];
+        function make(n) {
+          log.push("eval " + n);
+          return (target, key, descriptor) => { log.push("apply " + n) };
+        }
+        @make("class")
+        class C {
+          @make("static") static value = (log.push("init"), 1);
+          @make("instance") [(log.push("key"), "m")]() {}
+          static { log.push("block") }
+        }
+        console.log(log.join(","));"##;
+    let output = legacy_members(source);
+    assert_eq!(
+        execute(&output).trim(),
+        "key,init,block,eval instance,apply instance,eval static,apply static,eval class,apply class"
+    );
+
+    let source = r##"
+        function param(owner, key, i) { console.log(key, i) }
+        class C {
+          constructor(@param public value: number) {}
+          f(@param a: number, @param b: string) { return this.value + a }
+        }
+        console.log(new C(3).f(4, ""));"##;
+    let output = legacy_members(source);
+    assert_eq!(execute(&output).trim(), "f 1\nf 0\nundefined 0\n7");
+
+    let source = r##"
+        function log(_, key, desc) {
+          const original = desc.value;
+          return { ...desc, value() { return original.call(this) * 2 } };
+        }
+        const key = Symbol("m");
+        class C { value = 3; @log [key]() { return this.value } }
+        console.log(new C()[key]());"##;
+    let output = legacy_members(source);
+    assert_eq!(execute(&output).trim(), "6");
+
+    let source = r##"
+        function subclass(C) { return class Wrapper extends C {} }
+        @subclass class C { static getSelf() { return C } static first = C }
+        console.log(C.name, C.getSelf() === C, C.first === C);"##;
+    let output = legacy_members(source);
+    assert_eq!(execute(&output).trim(), "Wrapper true false");
+
+    let source = r##"
+        function dec(_, key) { console.log(key) }
+        abstract class Test { @dec declare value: number; @dec abstract other: string; }
+        console.log(Object.keys(new Test()).length);"##;
+    let output = legacy_members(source);
+    assert_eq!(execute(&output).trim(), "value\nother\n0");
+
+    let source = r##"
+        function* make() {
+          @(yield "class")
+          class C { @(yield "member") m() {} static x = (console.log("init"), 1) }
+          return C.x;
+        }
+        const g = make();
+        console.log(g.next().value);
+        console.log(g.next((_, key) => {console.log(key)}).value);
+        console.log(g.next(C => class extends C {static x = 2}).value);"##;
+    let output = legacy_members(source);
+    assert_eq!(execute(&output).trim(), "init\nmember\nm\nclass\n2");
+
+    let source = "async function f(dec) { @(await dec) class C {} return C.name } f(Promise.resolve(C => class D extends C {})).then(console.log)";
+    let output = legacy_members(source);
+    assert_eq!(execute(&output).trim(), "D");
+
+    let source =
+        "function dec(original) { return C => { console.log(C === original) } } @dec(C) class C {}";
+    let output = legacy_members(source);
+    assert_eq!(execute(&output).trim(), "true");
+}
+
+#[test]
+fn decorator_metadata() {
+    let source = r##"
+        Reflect.metadata = (name, value) => (target, key) => {
+          const type = item => item?.name ?? "-";
+          console.log(key ?? "class", name, Array.isArray(value) ? value.map(type).join(",") : type(value));
+        };
+        const dec = () => {};
+        class Dependency {}
+        @dec class C {
+          constructor(@dec public dep: Dependency) {}
+          @dec name: string;
+          @dec async work(@dec n: number, labels: string[]): Promise<string> { return "ok" }
+        }"##;
+    let output = design_types(source);
+    assert_eq!(
+        execute(&output).trim(),
+        "name design:type String\nwork design:returntype Promise\nwork design:paramtypes Number,Array\nwork design:type Function\nclass design:paramtypes Dependency\nclass design:type Function"
+    );
+
+    let source = r##"
+        Reflect.metadata = (name, type) => () => { if (name === "design:paramtypes") console.log(type.map(t => t?.name).join(",")) };
+        enum X { x = 1 }
+        enum Y { y = "a" }
+        enum Z { x = 1, y = "a" }
+        const NS = { C: class Nested {} };
+        class C { @(() => {}) f(x: X, y: Y, z: Z, m: NS.C, a: never | string, b: "a" | "b", c: number | string, d: Missing, e: C) {} }"##;
+    let output = design_types(source);
+    assert_eq!(
+        execute(&output).trim(),
+        "Number,String,Object,Nested,String,String,Object,Object,Object"
+    );
+
+    let source = r##"
+        Reflect.metadata = (k,v) => () => { if (k === 'design:type') console.log(v.name) }
+        const props = () => {};
+        class C { @props declare value: number; @props title!: string; }
+        console.log(Object.keys(new C()).join(","))"##;
+    let output = design_types(source);
+    assert_eq!(execute(&output).trim(), "Number\nString\ntitle");
+}
+
+#[test]
+fn decorator_imports() {
+    let source = "import { Service, type Options, Unused } from 'deps'; import type { Port } from 'types'; @dec class C { constructor(a: Service, opts: Options, port: Port) {} }";
+    let output = design_types(source);
+    assert!(output.contains("import { Service }"));
+    assert!(!output.contains("Unused"));
+    assert!(!output.contains("Options"));
+    assert!(!output.contains("Port"));
+
+    let output = legacy_members(source);
+    assert!(!output.contains("Service"));
+    assert!(!output.contains("metadata"));
 }

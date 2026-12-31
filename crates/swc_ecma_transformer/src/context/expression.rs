@@ -1,9 +1,9 @@
-//! Shared expression operations for short-circuiting and compound assignments.
+//! Shared builders for expressions and assignment targets.
 use swc_next_ecma_ast::{
     ArrowFunctionBody, AssignmentExpression, AssignmentOperator, AssignmentTarget, AstWtf8,
-    BinaryOperator, CloneIn, DUMMY_SP, Expr, ExprData, FormalParameterKind, GetSpan,
-    IdentifierReference, LogicalOperator, NodeKindData, PropertyKey, SimpleAssignmentTarget, Span,
-    SubRange, UnaryOperator,
+    BinaryOperator, Class, ClassType, CloneIn, DUMMY_SP, Expr, ExprData, FormalParameterKind,
+    GetSpan, IdentifierReference, LogicalOperator, NodeKindData, PropertyKey,
+    SimpleAssignmentTarget, Span, SubRange, UnaryOperator,
 };
 use swc_next_ecma_semantic::{
     ReferenceFlags,
@@ -42,6 +42,13 @@ pub(crate) enum AssignmentOrder {
 }
 
 impl TransformCtx<'_, '_> {
+    /// A class expression cannot carry declaration-only modifiers, even
+    /// when the caller asked to preserve TypeScript syntax.
+    pub(crate) fn convert_class_to_expression(&mut self, class: Class) {
+        class.set_class_type(self.ast, ClassType::ClassExpression);
+        class.set_abstract(self.ast, false);
+    }
+
     pub(crate) fn undefined(&mut self) -> Expr {
         self.add_node(|ast| {
             let zero = ast.expr_numeric_literal(DUMMY_SP, 0.0, None);

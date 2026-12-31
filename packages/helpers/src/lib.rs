@@ -5,6 +5,12 @@ pub const MODULE: &str = "@swc-next/helpers";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Helper {
+    MetadataType,
+    DecorateMetadata,
+    DecorateParam,
+    LegacyDecorators,
+    DecoratorReceiver,
+    Decorators,
     ClassFields,
     DefineProperty,
     PrivateBrand,
@@ -25,6 +31,12 @@ pub enum Helper {
 impl Helper {
     pub const fn name(self) -> &'static str {
         match self {
+            Self::MetadataType => "_metadata_type",
+            Self::DecorateMetadata => "_decorate_metadata",
+            Self::DecorateParam => "_decorate_param",
+            Self::LegacyDecorators => "_legacy_decorators",
+            Self::DecoratorReceiver => "_decorator_receiver",
+            Self::Decorators => "_decorators",
             Self::ClassFields => "_class_fields",
             Self::DefineProperty => "_define_property",
             Self::PrivateBrand => "_private_brand",

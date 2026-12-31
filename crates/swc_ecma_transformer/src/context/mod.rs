@@ -9,6 +9,8 @@ mod expression;
 mod function;
 mod helpers;
 mod intern;
+mod lexical_env;
+pub(crate) use lexical_env::visit_class_outer_expressions;
 mod semantic;
 mod statement_injector;
 mod uid;

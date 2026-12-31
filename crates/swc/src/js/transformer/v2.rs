@@ -4,9 +4,9 @@ use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, ge
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
-    Assumptions, Feature, FeatureOverrides, FeatureSet, JsxImportOptions, JsxOptions,
-    JsxRuntime as TransformJsxRuntime, ReactRefreshOptions, Transformer, TransformerOptions,
-    TypeScriptOptions, normalize::Normalizer,
+    Assumptions, DecoratorOptions, DecoratorVersion, Feature, FeatureOverrides, FeatureSet,
+    JsxImportOptions, JsxOptions, JsxRuntime as TransformJsxRuntime, ReactRefreshOptions,
+    Transformer, TransformerOptions, TypeScriptOptions, normalize::Normalizer,
 };
 
 use crate::{
@@ -15,8 +15,9 @@ use crate::{
 };
 
 use super::{
-    JsAssumptions, JsFeature, JsReactRefreshConfig, JsTarget, JsTransformerConfig,
-    JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options, has_errors,
+    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsFeature, JsReactRefreshConfig,
+    JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options,
+    has_errors,
 };
 
 pub(super) fn to_options(
@@ -64,7 +65,21 @@ pub(super) fn to_options(
         };
         features.set(feature, enabled);
     }
+    let decorators: Option<DecoratorOptions> = enabled_options(config.decorators);
+    if let Some(DecoratorOptions {
+        version: DecoratorVersion::V2023_11,
+        metadata: true,
+    }) = decorators
+    {
+        let mut diagnostic = Diagnostic::error(
+            "Invalid decorator configuration",
+            swc_next_ecma_ast::DUMMY_SP,
+        );
+        diagnostic.help = Some("Decorator metadata requires legacy decorators".into());
+        return Err(diagnostic);
+    }
     Ok(TransformerOptions {
+        decorators,
         supported,
         features,
         filename: config.filename.or(filename),
@@ -322,5 +337,17 @@ impl From<JsAssumptions> for Assumptions {
             options.super_is_callable_constructor,
         );
         assumptions
+    }
+}
+
+impl From<JsDecoratorConfig> for DecoratorOptions {
+    fn from(options: JsDecoratorConfig) -> Self {
+        Self {
+            version: match options.version.unwrap_or_default() {
+                JsDecoratorVersion::Legacy => DecoratorVersion::Legacy,
+                JsDecoratorVersion::V2023_11 => DecoratorVersion::V2023_11,
+            },
+            metadata: options.metadata.unwrap_or(false),
+        }
     }
 }

@@ -57,7 +57,12 @@ impl StaticBlocks {
         }
         let name = if class.class_type(ctx.ast()) == ClassType::ClassExpression {
             let ancestors = ctx.ancestors().skip(2).collect::<Vec<_>>();
-            inferred_name(class, ancestors, ctx)
+            let parent = ctx
+                .semantic()
+                .scope(ctx.current_scope())
+                .parent
+                .expect("class parent");
+            inferred_name(class, ancestors, parent, ctx)
         } else {
             None
         };
@@ -433,16 +438,12 @@ pub(super) fn private_field(
 pub(super) fn inferred_name(
     class: Class,
     ancestors: impl IntoIterator<Item = NodeId>,
+    key_scope: ScopeId,
     ctx: &mut TransformCtx<'_, '_>,
 ) -> Option<InferredName> {
     if class.id(ctx.ast()).is_some() {
         return None;
     }
-    let key_scope = ctx
-        .semantic()
-        .scope(ctx.current_scope())
-        .parent
-        .expect("class parent scope");
     let mut value = class.node_id();
     for parent in ancestors {
         let transparent_value = match ctx.ast().kind_data(parent) {
@@ -460,6 +461,9 @@ pub(super) fn inferred_name(
         }
 
         return match ctx.ast().kind_data(parent) {
+            NodeKindData::ExportDefaultDeclaration(_) => {
+                Some(InferredName::String(ctx.ast.add_utf8("default").into()))
+            }
             NodeKindData::VariableDeclarator(node)
                 if node
                     .init(ctx.ast())

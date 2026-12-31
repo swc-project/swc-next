@@ -209,6 +209,9 @@ impl TypeScriptLowerer<'_, '_> {
         if self.state.declaration_file {
             return;
         }
+        if self.state.defer_imports {
+            self.finish_imports(program);
+        }
         if self.ctx.ast.is_module() && !self.has_module_indicator(program.body(self.ctx.ast)) {
             self.append_esm_marker(program);
             self.ctx.index_allocations();

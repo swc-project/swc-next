@@ -12,7 +12,6 @@ use swc_next_ecma_ast::{Ast, Lang, SubRange, SymbolId, TraverseMutCtx};
 mod bindings;
 mod enums;
 mod erase;
-mod lexical_env;
 mod modules;
 mod names;
 mod namespaces;
@@ -28,6 +27,9 @@ use statements::StatementExpansion;
 pub(crate) struct TypeScript<'ast> {
     verbatim_module_syntax: bool,
     declaration_file: bool,
+    legacy_decorators: bool,
+    defer_imports: bool,
+    pub(crate) metadata_enums: Option<rustc_hash::FxHashMap<SymbolId, &'static str>>,
     analysis: TypeScriptAnalysis<'ast>,
     semantic_node_count: usize,
     runtime_binding_scopes: Vec<FxHashSet<SymbolId>>,
@@ -40,6 +42,7 @@ impl<'ast> TypeScript<'ast> {
         settings: &super::TypeScriptOptions,
         input: &mut TransformInput<'_, 'ast>,
         jsx_roots: Option<[Option<&str>; 2]>,
+        decorators: Option<crate::DecoratorOptions>,
     ) -> Self {
         let program = input.ctx.root_program();
         // SAFETY: The program belongs to the exclusive input and analysis only
@@ -60,6 +63,13 @@ impl<'ast> TypeScript<'ast> {
         Self {
             verbatim_module_syntax: settings.verbatim_module_syntax,
             declaration_file,
+            metadata_enums: decorators
+                .filter(|d| d.metadata)
+                .map(|_| Default::default()),
+            legacy_decorators: decorators
+                .is_some_and(|d| d.version == crate::DecoratorVersion::Legacy),
+            defer_imports: decorators.is_some_and(|d| d.metadata)
+                && !settings.verbatim_module_syntax,
             analysis,
             semantic_node_count: ast.node_count(),
             runtime_binding_scopes: Vec::new(),

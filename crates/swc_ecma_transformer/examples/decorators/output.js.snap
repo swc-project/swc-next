@@ -1,0 +1,16 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import * as _swc_helpers from "@swc-next/helpers";
+function double(_, context) {
+  if (context.kind === "field") return (value) => value * 2;
+}
+const _class = _swc_helpers._class_fields(0, _swc_helpers._decorators([]));
+export let Counter = _class.finish(class Counter {
+  constructor() {
+    _class.init(this);
+  }
+  [(_class.decorators.member(0, "field", false, null, [double], "count"), _class.instance)]() {
+    _class.decorators.field(0, this, 1, false, false);
+  }
+});

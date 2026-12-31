@@ -5,7 +5,7 @@ use swc_next_ecma_ast::{
 /// Visit expressions evaluated in the enclosing lexical function environment.
 /// Includes decorators, including parameter decorators, but excludes parameter
 /// defaults, method bodies, field initializers and static blocks.
-pub(super) fn visit_class_outer_expressions<'ast>(class: Class, visitor: &mut impl VisitMut<'ast>) {
+pub(crate) fn visit_class_outer_expressions<'ast>(class: Class, visitor: &mut impl VisitMut<'ast>) {
     let decorators = class.decorators(visitor.ast());
     if let Some(decorators) = decorators.visit_mut_with(visitor) {
         class.set_decorators(visitor.ast(), decorators);

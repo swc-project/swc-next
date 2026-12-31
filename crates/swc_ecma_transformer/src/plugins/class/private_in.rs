@@ -145,7 +145,7 @@ impl<'a> NativeBrands<'a> {
         // name. Restore it before the user's first static initializer.
         if class.class_type(ctx.ast) == ClassType::ClassExpression && value == Expr::Class(class) {
             let ancestors = ctx.ancestors().skip(1).collect::<Vec<_>>();
-            if let Some(name) = static_block::inferred_name(class, ancestors, ctx) {
+            if let Some(name) = static_block::inferred_name(class, ancestors, binding.parent, ctx) {
                 let name = static_block::prepare_inferred_name(name, ctx.current_scope(), ctx);
                 let this = ctx.add_node(|ast| ast.expr_this_expression(DUMMY_SP));
                 let set = static_block::set_function_name(this, name, ctx.current_scope(), ctx);

@@ -22,6 +22,24 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             .semantic()
             .symbol_of(binding.node_id())
             .expect("an enum declaration has a symbol");
+        if let Some(enums) = &mut self.state.metadata_enums {
+            for slot in declaration.body(self.ctx.ast).members(self.ctx.ast).iter() {
+                let member = self.ctx.ast.get_node_in_sub_range(slot);
+                let kind = if self.state.analysis.enum_member_value(member).is_string() {
+                    "String"
+                } else {
+                    "Number"
+                };
+                enums
+                    .entry(owner)
+                    .and_modify(|prior| {
+                        if *prior != kind {
+                            *prior = "Object"
+                        }
+                    })
+                    .or_insert(kind);
+            }
+        }
         if self.state.analysis.const_enum_is_removable(owner) {
             return StatementExpansion::Remove;
         }

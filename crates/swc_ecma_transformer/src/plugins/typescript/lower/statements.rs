@@ -118,7 +118,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                     return Some(StatementExpansion::Remove);
                 }
             }
-            StmtData::ImportDeclaration(import) if !self.lower_import_declaration(import) => {
+            StmtData::ImportDeclaration(import)
+                if !self.state.defer_imports && !self.lower_import_declaration(import) =>
+            {
                 return Some(StatementExpansion::Remove);
             }
             StmtData::ExportNamedDeclaration(export) => {

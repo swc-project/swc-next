@@ -5,7 +5,7 @@ import { _private_storage } from "./_private_storage.js";
 // A class evaluation owns its computed keys, private state and initializer
 // methods. Extract the methods before running user code. Their home objects
 // still provide the original class's this/super semantics.
-export function _class_fields(mode) {
+export function _class_fields(mode, decorators) {
   const instance = Symbol();
   const statics = Symbol();
   const keys = [];
@@ -25,11 +25,12 @@ export function _class_fields(mode) {
 
   function install(receiver, isStatic) {
     for (const method of methods) {
-      if (method.static === isStatic) method.slot.install(receiver, method.descriptor);
+      if (method.static === isStatic) method.slot.install(receiver, method.slot.descriptor);
     }
   }
 
   return {
+    decorators,
     instance,
     statics,
     keys,
@@ -55,6 +56,7 @@ export function _class_fields(mode) {
     },
     init(receiver, parameters) {
       install(receiver, false);
+      if (decorators) decorators.start(receiver, false);
       if (initialize) Reflect.apply(initialize, receiver, parameters || []);
       return receiver;
     },
@@ -73,14 +75,17 @@ export function _class_fields(mode) {
         if (desc.get) _set_function_name(desc.get, method.name, "get");
         if (desc.set) _set_function_name(desc.set, method.name, "set");
         desc.configurable = false;
-        method.descriptor = desc;
+        method.slot.descriptor = desc;
       }
       if (name !== void 0 && Object.getOwnPropertyDescriptor(cls, "name").value === "") {
         _set_function_name(cls, name);
       }
+      const original = cls;
+      if (decorators) cls = decorators.prepare(cls, slot, methods);
       install(cls, true);
+      if (decorators) decorators.start(original, true);
       if (run) Reflect.apply(run, cls, []);
-      return cls;
+      return decorators ? decorators.finish(cls) : cls;
     },
   };
 }

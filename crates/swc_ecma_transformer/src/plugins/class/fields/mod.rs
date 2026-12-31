@@ -7,12 +7,13 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     BindingIdentifier, Class, ClassElementData, ClassType, DUMMY_SP, Diagnostic, Expr, Function,
-    GetSpan, MethodDefinition, NodeKindData, PropertyKey,
+    GetSpan, MethodDefinition, NodeId, NodeKindData, PropertyKey, SymbolId,
 };
 
 use super::{
     Output,
     binding::{ClassBinding, index},
+    decorators::Decorators,
     private_in::private_name,
     static_block::{self, InferredName},
 };
@@ -31,6 +32,9 @@ pub(super) struct Fields<'a> {
     pub private: FxHashMap<&'a str, usize>,
     binding: Option<ClassBinding>,
     mode: usize,
+    decorators: Option<Decorators>,
+    pub class_symbol: Option<SymbolId>,
+    pub static_methods: Vec<Function>,
     use_set: bool,
     derived: Option<Function>,
     init_params: Option<BoundIdentifier>,
@@ -42,10 +46,11 @@ impl<'a> Fields<'a> {
         class: Class,
         parameters: &[BindingIdentifier],
         options: &TransformerOptions,
+        names: &mut FxHashMap<NodeId, Expr>,
         ctx: &mut TransformCtx<'_, 'a>,
     ) -> Option<Self> {
         let body = class.body(ctx.ast);
-        let layout = Layout::read(body, options, ctx)?;
+        let layout = Layout::read(class, options, ctx)?;
         let flags = options.assumptions;
         let direct = layout.direct();
         let mode = if layout.private.is_empty() {
@@ -65,6 +70,18 @@ impl<'a> Fields<'a> {
             private: layout.private,
             binding: (!direct).then(|| ClassBinding::new(class, "_class", ctx)),
             mode,
+            class_symbol: class
+                .id(ctx.ast)
+                .filter(|_| layout.decorated && !class.decorators(ctx.ast).is_empty())
+                .and_then(|id| ctx.semantic().symbol_of(id.node_id())),
+            static_methods: Vec::new(),
+            decorators: layout.decorated.then(|| {
+                Decorators::take(
+                    class,
+                    options.decorators.expect("decorators enabled").version,
+                    ctx,
+                )
+            }),
             use_set: flags.contains(Assumptions::SET_PUBLIC_CLASS_FIELDS),
             derived: None,
             init_params: None,
@@ -73,6 +90,11 @@ impl<'a> Fields<'a> {
         let derived = class.super_class(ctx.ast).is_some();
         let mut instance = layout.instance.then(|| Method::new(ctx));
         let mut statics = layout.statics.then(|| Method::new(ctx));
+        if let Some(statics) = &statics
+            && fields.may_replace()
+        {
+            fields.static_methods.push(statics.function);
+        }
         if let Some(method) = &mut instance
             && direct
             && derived
@@ -92,6 +114,10 @@ impl<'a> Fields<'a> {
             let member = ctx.ast.get_node_in_sub_range(slot);
             match ctx.ast.class_element_data(member) {
                 ClassElementData::PropertyDefinition(field) => {
+                    if Layout::type_only(field, ctx) {
+                        members.push(member);
+                        continue;
+                    }
                     let method = if field.r#static(ctx.ast) {
                         &mut statics
                     } else {
@@ -102,6 +128,7 @@ impl<'a> Fields<'a> {
                         position,
                         &mut pending,
                         method.as_mut().expect("field initializer"),
+                        names,
                         ctx,
                     );
                 }
@@ -112,7 +139,13 @@ impl<'a> Fields<'a> {
                     method.push(call, ctx);
                 }
                 ClassElementData::MethodDefinition(method) => {
-                    fields.method_key(method, &mut pending, ctx);
+                    if fields.may_replace()
+                        && method.r#static(ctx.ast)
+                        && private_name(method.key(ctx.ast), ctx).is_some()
+                    {
+                        fields.static_methods.push(method.value(ctx.ast));
+                    }
+                    fields.method_key(method, position, &mut pending, ctx);
                     members.push(member);
                 }
                 _ => members.push(member),
@@ -153,6 +186,12 @@ impl<'a> Fields<'a> {
         Some(fields)
     }
 
+    fn may_replace(&self) -> bool {
+        self.decorators
+            .as_ref()
+            .is_some_and(Decorators::may_replace)
+    }
+
     pub fn state(&self) -> &ClassBinding {
         self.binding.as_ref().expect("class has runtime state")
     }
@@ -161,13 +200,25 @@ impl<'a> Fields<'a> {
     // conversion to the next computed method, or to the initializer method,
     // to preserve its position relative to extends and other computed keys.
     fn method_key(
-        &self,
+        &mut self,
         method: MethodDefinition,
+        position: usize,
         pending: &mut Vec<Expr>,
         ctx: &mut TransformCtx<'_, 'a>,
     ) {
         let key = method.key(ctx.ast);
-        let value = if let Some(name) = private_name(key, ctx) {
+        let private = private_name(key, ctx);
+        let decoration = self.decorators.as_mut().and_then(|d| {
+            d.method(
+                method,
+                position,
+                private.map(|name| self.private[name]),
+                self.binding.as_ref().expect("decorator state"),
+                ctx,
+            )
+        });
+        let value = if let Some(name) = private {
+            pending.extend(decoration);
             let slot = index(self.private[name], ctx);
             let label = ctx.ast.add_utf8(&format!("#{name}"));
             let name = ctx
@@ -175,6 +226,8 @@ impl<'a> Fields<'a> {
             let is_static =
                 ctx.add_node(|ast| ast.expr_boolean_literal(DUMMY_SP, method.r#static(ast)));
             self.state().call("method", [slot, name, is_static], ctx)
+        } else if let Some(key) = decoration {
+            key
         } else if method.computed(ctx.ast) && !pending.is_empty() {
             key.as_expr(ctx.ast).expect("computed method name")
         } else {
@@ -211,28 +264,48 @@ impl<'a> Fields<'a> {
         None
     }
 
-    pub fn finish(self, class: Class, ctx: &mut TransformCtx<'_, 'a>) -> Output {
+    pub fn finish(
+        self,
+        class: Class,
+        field_name: Option<Expr>,
+        ctx: &mut TransformCtx<'_, 'a>,
+    ) -> Output {
         let Some(binding) = self.binding else {
             return Output::Keep;
         };
         let parent = binding.parent;
         let init = ctx.in_scope(parent, |ctx| {
             let factory = ctx.helper_callee(HelperKind::ClassFields, parent);
-            if self.mode == 0 {
+            if let Some(decorators) = &self.decorators {
+                let mode = index(self.mode, ctx);
+                let decorators = decorators.init(ctx);
+                ctx.call(
+                    factory,
+                    [mode, decorators].map(swc_next_ecma_ast::Argument::Expr),
+                )
+            } else if self.mode == 0 {
                 ctx.call(factory, [])
             } else {
                 let mode = index(self.mode, ctx);
                 ctx.call(factory, [swc_next_ecma_ast::Argument::Expr(mode)])
             }
         });
+        let source = ctx.current_scope();
+        let applications = |ctx: &mut TransformCtx<'_, '_>| {
+            self.decorators
+                .map(|d| d.applications(&binding, source, ctx))
+                .unwrap_or_default()
+        };
         if class.class_type(ctx.ast) == ClassType::ClassDeclaration {
+            let mut effects = ctx.in_scope(parent, applications);
             let value = ctx.in_scope(parent, |ctx| {
                 if class.id(ctx.ast).is_none() {
                     let name = ctx.ast.add_utf8("default");
                     let name = ctx.add_node(|ast| {
                         ast.expr_string_literal(DUMMY_SP, name.into(), ast.empty_utf8())
                     });
-                    binding.call("finish", [Expr::Class(class), name], ctx)
+                    let value = binding.call("finish", [Expr::Class(class), name], ctx);
+                    std::mem::take(&mut effects).expression(value, &binding, ctx)
                 } else {
                     binding.call("finish", [Expr::Class(class)], ctx)
                 }
@@ -242,7 +315,7 @@ impl<'a> Fields<'a> {
                 binding.id.identifier,
                 Some(init),
             );
-            return Output::declaration(class, stmt, value, ctx);
+            return Output::declaration(class, stmt, value, effects, ctx);
         }
         let wrapper = ctx
             .semantic()
@@ -250,7 +323,9 @@ impl<'a> Fields<'a> {
             .parent
             .expect("class wrapper");
         let ancestors = ctx.ancestors().skip(1).collect::<Vec<_>>();
-        let name = static_block::inferred_name(class, ancestors, ctx)
+        let name = field_name
+            .map(InferredName::Expr)
+            .or_else(|| static_block::inferred_name(class, ancestors, parent, ctx))
             .map(|name| static_block::prepare_inferred_name(name, wrapper, ctx));
         let value = ctx.in_scope(wrapper, |ctx| {
             let Some(name) = name else {
@@ -265,11 +340,14 @@ impl<'a> Fields<'a> {
             };
             binding.call("finish", [Expr::Class(class), name], ctx)
         });
+        let value = ctx.in_scope(wrapper, |ctx| {
+            applications(ctx).expression(value, &binding, ctx)
+        });
         Output::Expression(binding.finish(class, value, init, ctx))
     }
 }
 
-fn enclosing_method(ctx: &TransformCtx<'_, '_>) -> Option<Function> {
+pub(super) fn enclosing_method(ctx: &TransformCtx<'_, '_>) -> Option<Function> {
     ctx.ancestors().find_map(|id| match ctx.ast.kind_data(id) {
         NodeKindData::Function(f) => Some(f),
         _ => None,

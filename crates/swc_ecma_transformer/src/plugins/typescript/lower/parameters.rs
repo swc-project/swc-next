@@ -316,7 +316,7 @@ impl<'ast> VisitMut<'ast> for SuperInjector<'_, '_, 'ast> {
     }
 
     fn visit_mut_class(&mut self, class: Class) -> Option<Class> {
-        super::lexical_env::visit_class_outer_expressions(class, self);
+        crate::context::visit_class_outer_expressions(class, self);
         None
     }
 }

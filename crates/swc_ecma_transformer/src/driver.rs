@@ -2,11 +2,11 @@
 //! node run, and skipping a rewrite leaves its children and scope intact.
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentOperator, BindingProperty, BlockStatement, CallExpression,
-    CatchClause, ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement,
-    ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan, LogicalOperator,
-    MemberExpression, NodeId, NodeKindData, ObjectPattern, ObjectProperty, Program, StaticBlock,
-    Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
-    VariableDeclaration,
+    CatchClause, Class, ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData,
+    ForInStatement, ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan,
+    LogicalOperator, MemberExpression, NodeId, NodeKindData, ObjectPattern, ObjectProperty,
+    Program, StaticBlock, Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx,
+    TraverseMutWith, TsModuleBlock, VariableDeclaration,
 };
 
 use crate::{
@@ -56,10 +56,14 @@ impl<'o, 'a> Driver<'o, 'a> {
     pub(crate) fn transform(&mut self, mut input: TransformInput<'_, 'a>) -> TransformerReturn<'a> {
         self.react = react::React::new(self.options, &mut input);
         let jsx_roots = self.react.as_ref().map(react::React::implicit_roots);
-        self.typescript =
-            self.options.typescript.as_ref().map(|settings| {
-                Box::new(typescript::TypeScript::new(settings, &mut input, jsx_roots))
-            });
+        self.typescript = self.options.typescript.as_ref().map(|settings| {
+            Box::new(typescript::TypeScript::new(
+                settings,
+                &mut input,
+                jsx_roots,
+                self.options.decorators,
+            ))
+        });
         #[cfg(test)]
         {
             self.reanalyses = input.reanalyses;
@@ -290,6 +294,21 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     ) -> TraverseAction<CatchClause> {
         if self.options.should_lower(Feature::OptionalCatchBinding) {
             optional_catch_binding::enter_catch_clause(node, &mut TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_class(&mut self, node: Class, ctx: &mut Context<'_, 'a>) -> TraverseAction<Class> {
+        if node.declare(ctx.ast) {
+            return TraverseAction::Skip;
+        }
+        if let Some(options) = self.options.decorators {
+            let enum_types = self
+                .typescript
+                .as_ref()
+                .and_then(|ts| ts.metadata_enums.as_ref());
+            self.classes
+                .enter_class(node, options, enum_types, &mut TransformCtx::new(ctx));
         }
         TraverseAction::Continue
     }

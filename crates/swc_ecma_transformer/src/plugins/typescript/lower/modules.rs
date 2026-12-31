@@ -8,6 +8,27 @@ use swc_next_ecma_ast::{
 use super::TypeScriptLowerer;
 
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
+    /// Design metadata turns some type references into runtime reads. Wait
+    /// until they are registered before pruning the input import bindings.
+    pub(super) fn finish_imports(&mut self, program: swc_next_ecma_ast::Program) {
+        let body = program.body(self.ast_ref());
+        let mut keep = Vec::with_capacity(body.len());
+        for slot in body.iter() {
+            let stmt = self.ast_ref().get_node_in_sub_range(slot);
+            if let Some(import) = stmt.as_import_declaration(self.ast_ref())
+                && import.node_id().index() < self.state.semantic_node_count
+                && !self.lower_import_declaration(import)
+            {
+                continue;
+            }
+            keep.push(stmt);
+        }
+        if keep.len() != body.len() {
+            let body = self.ast().add_sub_range(keep);
+            program.set_body(self.ast(), body);
+        }
+    }
+
     pub(super) fn lower_import_declaration(&mut self, declaration: ImportDeclaration) -> bool {
         if declaration.import_kind(self.ast_ref()) == ImportOrExportKind::Type {
             return false;

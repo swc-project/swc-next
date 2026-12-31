@@ -44,6 +44,7 @@ impl Normalizer {
         };
         options.typescript.is_some()
             || options.jsx.is_some()
+            || (options.decorators.is_some() && present.contains(Feature::ClassFields))
             || options.features.needs_any(options.supported, present)
     }
 

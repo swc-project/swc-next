@@ -1,6 +1,7 @@
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Argument, AssignmentOperator, AssignmentTarget, DUMMY_SP, Expr, GetSpan, PropertyDefinition,
-    PropertyKey, SimpleAssignmentTarget,
+    Argument, AssignmentOperator, AssignmentTarget, DUMMY_SP, Expr, GetSpan, NodeId,
+    PropertyDefinition, PropertyKey, SimpleAssignmentTarget,
 };
 
 use super::{Fields, method::Method};
@@ -35,15 +36,31 @@ impl Key {
 
 impl<'a> Fields<'a> {
     pub(super) fn property(
-        &self,
+        &mut self,
         field: PropertyDefinition,
         position: usize,
         pending: &mut Vec<Expr>,
         method: &mut Method,
+        names: &mut FxHashMap<NodeId, Expr>,
         ctx: &mut TransformCtx<'_, 'a>,
     ) {
         let private = private_name(field.key(ctx.ast), ctx).map(|name| self.private[name]);
-        let key = if let Some(name) = ctx.static_key(field.key(ctx.ast)) {
+        let decorated = self.decorators.as_mut().and_then(|d| {
+            d.property(
+                field,
+                position,
+                private,
+                self.binding.as_ref().expect("decorator state"),
+                ctx,
+            )
+        });
+        let key = if let Some(registration) = decorated {
+            pending.push(registration);
+            if field.declare(ctx.ast) || field.r#abstract(ctx.ast) {
+                return;
+            }
+            Key::Computed(position)
+        } else if let Some(name) = ctx.static_key(field.key(ctx.ast)) {
             Key::Name(name)
         } else {
             let slot = index(position, ctx);
@@ -60,11 +77,34 @@ impl<'a> Fields<'a> {
         }
         let expr = ctx.in_scope(method.scope, |ctx| {
             let mut value = value.unwrap_or_else(|| ctx.undefined());
-            if static_block::anonymous_function_or_class(value, ctx.ast) {
+            let this = ctx.add_node(|ast| ast.expr_this_expression(DUMMY_SP));
+            let mut infer = static_block::anonymous_function_or_class(value, ctx.ast);
+            if infer && value.is_class(ctx.ast) {
+                // Class decorators and static initializers observe the inferred
+                // name before the value is assigned to the enclosing field.
+                let name = if decorated.is_some() {
+                    let slot = index(position, ctx);
+                    self.state().decorator_call("name", [slot], ctx)
+                } else {
+                    key.read(self, ctx)
+                };
+                names.insert(value.node_id(), name);
+                infer = false;
+            }
+            if decorated.is_some() {
+                let position = index(position, ctx);
+                let use_set = ctx.add_node(|ast| ast.expr_boolean_literal(DUMMY_SP, self.use_set));
+                let infer = ctx.add_node(|ast| ast.expr_boolean_literal(DUMMY_SP, infer));
+                return self.state().decorator_call(
+                    "field",
+                    [position, this, value, use_set, infer],
+                    ctx,
+                );
+            }
+            if infer {
                 let name = key.read(self, ctx);
                 value = ctx.call_set_function_name(value, name, method.scope);
             }
-            let this = ctx.add_node(|ast| ast.expr_this_expression(DUMMY_SP));
             if let Some(id) = private {
                 let slot = index(id, ctx);
                 return self.state().call("add", [slot, this, value], ctx);

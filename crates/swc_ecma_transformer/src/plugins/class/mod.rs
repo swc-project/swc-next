@@ -3,12 +3,17 @@
 //! expression still resolves names in the outer environment.
 mod access;
 mod binding;
+mod decorators;
+pub use decorators::{DecoratorOptions, DecoratorVersion};
 mod fields;
 mod output;
 mod private_in;
 mod static_block;
 
-use swc_next_ecma_ast::{BindingIdentifier, Class, Expr, MemberExpression, TraverseAction};
+use rustc_hash::FxHashMap;
+use swc_next_ecma_ast::{
+    BindingIdentifier, Class, Expr, MemberExpression, NodeId, NodeKindData, TraverseAction,
+};
 
 use crate::{Feature, TransformerOptions, context::TransformCtx};
 pub(crate) use access::PrivateAccess;
@@ -36,9 +41,22 @@ pub(crate) struct Classes<'a> {
     stack: Vec<(Class, Members<'a>)>,
     pub access: PrivateAccess,
     static_blocks: StaticBlocks,
+    field_names: FxHashMap<NodeId, Expr>,
 }
 
 impl<'a> Classes<'a> {
+    pub fn enter_class(
+        &mut self,
+        class: Class,
+        options: DecoratorOptions,
+        enum_types: Option<&FxHashMap<swc_next_ecma_ast::SymbolId, &'static str>>,
+        ctx: &mut TransformCtx<'_, 'a>,
+    ) {
+        if options.version == DecoratorVersion::Legacy {
+            decorators::prepare_legacy(class, options.metadata, enum_types, ctx);
+        }
+    }
+
     pub fn enter_class_body(
         &mut self,
         class: Class,
@@ -47,7 +65,8 @@ impl<'a> Classes<'a> {
         ctx: &mut TransformCtx<'_, 'a>,
     ) -> bool {
         let body = class.body(ctx.ast);
-        if let Some(fields) = Fields::enter(class, parameters, options, ctx) {
+        if let Some(fields) = Fields::enter(class, parameters, options, &mut self.field_names, ctx)
+        {
             self.stack.push((class, Members::Lowered(fields)));
             return true;
         }
@@ -65,6 +84,19 @@ impl<'a> Classes<'a> {
 
     pub fn member(&mut self, node: MemberExpression, ctx: &mut TransformCtx<'_, 'a>) {
         if self.stack.is_empty() {
+            return;
+        }
+        if node.object(ctx.ast).is_super(ctx.ast) {
+            if let Some(home) = fields::enclosing_method(ctx) {
+                for (_, members) in self.stack.iter().rev() {
+                    if let Members::Lowered(fields) = members
+                        && fields.static_methods.contains(&home)
+                    {
+                        fields.state().static_super(node, ctx);
+                        break;
+                    }
+                }
+            }
             return;
         }
         let Some(name) = private_in::private_name(node.property(ctx.ast), ctx) else {
@@ -87,11 +119,42 @@ impl<'a> Classes<'a> {
         options: &TransformerOptions,
         ctx: &mut TransformCtx<'_, 'a>,
     ) -> Option<Expr> {
-        let (_, current) = self.stack.last()?;
-        if let Members::Lowered(fields) = current
-            && let Some(expr) = fields.constructor_expr(node, ctx)
+        if self.stack.is_empty() {
+            return None;
+        }
+        if options.decorators.is_some() && node.is_identifier_reference(ctx.ast) {
+            let symbol = ctx.reference_symbol(node.node_id())?;
+            for (_, members) in self.stack.iter().rev() {
+                if let Members::Lowered(fields) = members
+                    && fields.class_symbol == Some(symbol)
+                {
+                    if let Some(parent) = ctx.parent()
+                        && let NodeKindData::ObjectProperty(property) = ctx.ast.kind_data(parent)
+                        && property.shorthand(ctx.ast)
+                    {
+                        property.set_shorthand(ctx.ast, false);
+                    }
+                    let state = fields.state().id.read(ctx);
+                    let decorators = ctx.member(state, "decorators");
+                    return Some(ctx.member(decorators, "value"));
+                }
+            }
+            return None;
+        }
+        // A nested class's computed keys and decorators still execute
+        // inside the surrounding derived constructor.
+        if node.is_meta_property(ctx.ast)
+            || node
+                .as_call_expression(ctx.ast)
+                .is_some_and(|call| call.callee(ctx.ast).is_super(ctx.ast))
         {
-            return Some(expr);
+            for (_, members) in self.stack.iter().rev() {
+                if let Members::Lowered(fields) = members
+                    && let Some(expr) = fields.constructor_expr(node, ctx)
+                {
+                    return Some(expr);
+                }
+            }
         }
         let (name, receiver) = private_in::operands(node, ctx)?;
         let (class, members) = self
@@ -112,6 +175,7 @@ impl<'a> Classes<'a> {
     }
 
     pub fn exit_class(&mut self, class: Class, ctx: &mut TransformCtx<'_, 'a>) -> Output {
+        let name = self.field_names.remove(&class.node_id());
         let value = match self.static_blocks.exit_class(class, ctx) {
             TraverseAction::ReplaceSkip(value) => value,
             _ => Expr::Class(class),
@@ -124,11 +188,21 @@ impl<'a> Classes<'a> {
             let (_, members) = self.stack.pop().expect("current class");
             match members {
                 Members::Native(brands) => brands.finish(class, value, ctx),
-                Members::Lowered(fields) => return fields.finish(class, ctx),
+                Members::Lowered(fields) => match fields.finish(class, name, ctx) {
+                    Output::Keep => value,
+                    output => return output,
+                },
             }
         } else {
             value
         };
+        if let Some(name) = name {
+            return Output::Expression(ctx.call_set_function_name(
+                result,
+                name,
+                ctx.current_scope(),
+            ));
+        }
         if result == Expr::Class(class) {
             Output::Keep
         } else {

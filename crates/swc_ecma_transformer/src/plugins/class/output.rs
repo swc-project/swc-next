@@ -1,11 +1,12 @@
 //! A class binding becomes visible only after all static initialization
 //! succeeds. Keep a named class expression for the immutable inner binding
 //! and initialize the original outer binding with the completed value.
-use crate::context::{Anchor, TransformCtx};
+use super::decorators::Applications;
+use crate::context::{Anchor, BoundIdentifier, TransformCtx};
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
-    BindingIdentifier, Class, ClassType, DUMMY_SP, Decl, Expr, ImportOrExportKind,
-    ModuleExportName, NodeKindData, Stmt, SubRange, VariableKind,
+    BindingIdentifier, Class, DUMMY_SP, Decl, Expr, GetSpan, ImportOrExportKind, ModuleExportName,
+    NodeKindData, SetSpan, Span, Stmt, SubRange, VariableKind,
 };
 use swc_next_ecma_semantic::SymbolFlags;
 
@@ -20,9 +21,14 @@ impl Output {
         class: Class,
         init: Stmt,
         value: Expr,
+        mut effects: Applications,
         ctx: &mut TransformCtx<'_, '_>,
     ) -> Self {
-        class.set_class_type(ctx.ast, ClassType::ClassExpression);
+        // The state declaration is the first statement replacing the class.
+        // Leave comments inside the class for the corresponding members.
+        let start = class.span(ctx.ast).start;
+        init.set_span(ctx.ast, Span::new(start, start));
+        ctx.convert_class_to_expression(class);
         let parent = ctx.parent().expect("class declaration parent");
         let Some(outer) = class.id(ctx.ast) else {
             let NodeKindData::ExportDefaultDeclaration(export) = ctx.ast.kind_data(parent) else {
@@ -66,6 +72,23 @@ impl Output {
             _ => (parent, stmt),
         };
         ctx.inject_statement(container, init, Anchor::Before(anchor));
+        if let Some(replacement) = effects.replace
+            && let Some(symbol) = ctx.semantic().symbol_of(outer.node_id())
+        {
+            let target = BoundIdentifier {
+                identifier: outer,
+                symbol,
+            };
+            let parent = ctx.semantic().scope_of_symbol(symbol);
+            effects
+                .members
+                .push(target.assign(ctx, parent, DUMMY_SP, replacement));
+        }
+        for application in effects.members {
+            let statement =
+                ctx.add_node(|ast| ast.stmt_expression_statement(DUMMY_SP, application));
+            ctx.inject_statement(container, statement, Anchor::After(anchor));
+        }
         Self::Declaration(stmt.as_declaration(ctx.ast).expect("class binding"))
     }
 }
