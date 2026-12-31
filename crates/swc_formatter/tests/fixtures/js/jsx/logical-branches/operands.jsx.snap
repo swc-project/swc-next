@@ -62,13 +62,12 @@ const arrow = () =>
     </Box>
   )}
 </div>;
-flag &&
-  (
-    /* operand */ <Box>
-      <Item />
-      <Item />
-    </Box>
-  );
+flag && (
+  /* operand */ <Box>
+    <Item />
+    <Item />
+  </Box>
+);
 flag && // line
   <Box>
     <Item />
@@ -155,13 +154,12 @@ const arrow = () =>
     </Box>
   )}
 </div>;
-flag &&
-  (
-    /* operand */ <Box>
-      <Item />
-      <Item />
-    </Box>
-  );
+flag && (
+  /* operand */ <Box>
+    <Item />
+    <Item />
+  </Box>
+);
 flag && // line
   <Box>
     <Item />
@@ -250,13 +248,12 @@ const arrow = () =>
 		</Box>
 	)}
 </div>;
-flag &&
-	(
-		/* operand */ <Box>
-			<Item />
-			<Item />
-		</Box>
-	);
+flag && (
+	/* operand */ <Box>
+		<Item />
+		<Item />
+	</Box>
+);
 flag && // line
 	<Box>
 		<Item />
