@@ -210,3 +210,29 @@ fn parameter_linked_symbols() {
     let actual = symbol_links("function f(a = 1) { function a() {} var a; return a; }", js_module, "a");
     assert_eq!(actual, [vec![1], vec![2]]);
 }
+
+#[test]
+fn typescript_bindings() {
+    let options = TestOptions::new(Lang::Ts, SourceType::Script);
+    let source = "namespace N { export enum E { A } } namespace N { export const x = E.A }";
+    with_semantic(source, options, |ast, semantic| {
+        let usage = semantic
+            .iter_references()
+            .find(|entry| ast.get_utf8(semantic.reference_names()[entry.id]) == "E")
+            .unwrap();
+        let owner = semantic
+            .binding(swc_next_ecma_ast::ScopeId::ROOT, b"N")
+            .unwrap();
+        let target = semantic.reference_value_target(usage.id).unwrap();
+        let member = semantic.ts_enum_member(target, b"A").unwrap();
+
+        let (model, types) = ScopeModel::with_typescript(semantic);
+        assert_eq!(types.namespace_member(owner, b"E"), Some(target));
+        assert_eq!(
+            types.lookup_value(&model, usage.reference.scope, b"E"),
+            Some(target)
+        );
+        assert_eq!(types.reference_value_target(&model, usage.id), Some(target));
+        assert_eq!(types.enum_member(target, b"A"), Some(member));
+    });
+}

@@ -43,7 +43,7 @@ mod scope_table;
 mod syntax_checks;
 
 pub use binder::{Declaration, Reference, ReferenceFlags, ReferenceSpace, SymbolFlags};
-pub use scope_model::ScopeModel;
+pub use scope_model::{ScopeModel, TypeScriptBindings};
 pub use swc_next_ecma_ast::ReferenceId;
 pub use syntax_checks::SyntaxChecks;
 

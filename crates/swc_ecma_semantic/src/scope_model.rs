@@ -7,14 +7,21 @@
 
 use swc_next_allocator::{
     IndexSlice,
+    hash_map::HashMap as ArenaHashMap,
     vec::{ArenaIndexVec, ArenaVec},
 };
 use swc_next_ecma_ast::{AstUtf8, AstWtf8, NodeId, ReferenceId, ScopeId, SymbolId};
 
 use crate::{
     BindingIterator, Declaration, DeclarationId, DeclarationIdIterator, DeclarationIterator,
-    NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ScopeMap, Semantic, SymbolFlags,
-    binder::{ReferenceTable, SymbolLinks, SymbolTable},
+    InternalNames, NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ReferenceSpace,
+    ScopeMap, Semantic, SymbolFlags,
+    binder::{
+        Range, ReferenceTable, SymbolLinks, SymbolTable, TsContainer, TsSpaceMask,
+        lookup::{
+            LexicalLookup, NameLookupQuery, TsNameLookup, lookup_name_in_scopes, symbol_visible_in,
+        },
+    },
     scope::{Scope, ScopeFlags, ScopeKind, ScopeTable},
 };
 
@@ -39,10 +46,91 @@ pub struct ScopeModel<'a> {
     node_semantic: ArenaIndexVec<'a, NodeId, NodeSemanticId>,
 }
 
+/// Read-only input tables for transforms that still need to resolve TypeScript
+/// names. Use these with the corresponding [`ScopeModel`] until type erasure
+/// is complete. New declarations belong to the scope model alone.
+#[derive(Debug)]
+pub struct TypeScriptBindings<'a> {
+    internal_names: InternalNames<'a>,
+    namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    scope_containers: ArenaHashMap<'a, ScopeId, Range>,
+    containers: ArenaVec<'a, TsContainer>,
+    import_alias_spaces: ArenaHashMap<'a, SymbolId, TsSpaceMask>,
+}
+
+impl<'a> TypeScriptBindings<'a> {
+    /// Resolve an implicit value reference, e.g. a JSX factory, using the
+    /// current lexical scopes and original merged TypeScript containers.
+    pub fn lookup_value(
+        &self,
+        model: &ScopeModel<'a>,
+        scope: ScopeId,
+        name: &[u8],
+    ) -> Option<SymbolId> {
+        let lexical = LexicalLookup {
+            scopes: model.scopes.data_slice(),
+            function_bodies: model.scopes.function_body_slice(),
+            symbols: &model.symbols,
+            internal_names: &self.internal_names,
+            scope_maps: &model.scope_maps,
+        };
+        let ts = TsNameLookup {
+            namespace_members: &self.namespace_members,
+            enum_members: &self.enum_members,
+            scope_containers: &self.scope_containers,
+            containers: &self.containers,
+            import_alias_spaces: &self.import_alias_spaces,
+        };
+        lookup_name_in_scopes(
+            lexical,
+            &ts,
+            NameLookupQuery {
+                scope,
+                name,
+                space: ReferenceSpace::Value,
+            },
+        )
+    }
+
+    /// The original value-space target of a reference, including import aliases.
+    pub fn reference_value_target(
+        &self,
+        model: &ScopeModel<'a>,
+        id: ReferenceId,
+    ) -> Option<SymbolId> {
+        let reference = model.reference(id);
+        let symbol = reference.symbol?;
+        let space = reference.flags.space.value_target_space();
+        symbol_visible_in(&model.symbols, &self.import_alias_spaces, symbol, space)
+            .then_some(symbol)
+    }
+
+    /// An exported member of a merged namespace.
+    pub fn namespace_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
+        self.namespace_members
+            .get(&owner)
+            .and_then(|members| members.get(name))
+    }
+
+    /// A member of a merged enum.
+    pub fn enum_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
+        self.enum_members
+            .get(&owner)
+            .and_then(|members| members.get(name))
+    }
+}
+
 impl<'a> ScopeModel<'a> {
     /// Consumes Semantic, moving its basic indexes and expanding its compact
     /// use index into one arena vector per symbol.
     pub fn new(semantic: Semantic<'a>) -> Self {
+        Self::with_typescript(semantic).0
+    }
+
+    /// Move the TypeScript lookup tables out alongside the mutable indexes.
+    /// Both views retain input scope, symbol and reference identities.
+    pub fn with_typescript(semantic: Semantic<'a>) -> (Self, TypeScriptBindings<'a>) {
         let allocator = semantic.use_ids.bump();
         let uses = ArenaIndexVec::from_iter_in(
             semantic.use_ranges.iter().map(|range| {
@@ -57,7 +145,15 @@ impl<'a> ScopeModel<'a> {
             allocator,
         );
 
-        Self {
+        let typescript = TypeScriptBindings {
+            internal_names: semantic.internal_names,
+            namespace_members: semantic.ts_namespace_members,
+            enum_members: semantic.ts_enum_members,
+            scope_containers: semantic.ts_scope_containers,
+            containers: semantic.ts_containers,
+            import_alias_spaces: semantic.ts_import_alias_spaces,
+        };
+        let model = Self {
             scopes: semantic.scopes,
             removed_scopes: ArenaVec::new_in(allocator),
             symbols: semantic.symbols,
@@ -69,7 +165,8 @@ impl<'a> ScopeModel<'a> {
             uses,
             scope_maps: semantic.scope_maps,
             node_semantic: semantic.node_semantic,
-        }
+        };
+        (model, typescript)
     }
 
     /// Total number of scope slots allocated in this model (including retired scopes).
@@ -536,6 +633,29 @@ impl ScopeModel<'_> {
             self.scope_hoist_target(parent)
         };
         self.update_hoist_target(scope, target);
+    }
+
+    /// Split a set of uses between two bindings of the same name, preserving
+    /// reference identities, flags and order. The destination must be fresh.
+    pub fn split_binding_uses(
+        &mut self,
+        from: SymbolId,
+        to: SymbolId,
+        mut select: impl FnMut(ReferenceId) -> bool,
+    ) {
+        debug_assert_ne!(from, to);
+        debug_assert!(self.uses[to].is_empty());
+        let mut moved = ArenaVec::new_in(self.declarations.bump());
+        self.uses[from].retain(|&id| {
+            if !select(id) {
+                return true;
+            }
+            debug_assert_eq!(self.references[id].symbol, Some(from));
+            self.references[id].symbol = Some(to);
+            moved.push(id);
+            false
+        });
+        self.uses[to] = moved;
     }
 
     /// Move a reference between active scopes without changing its identity,
