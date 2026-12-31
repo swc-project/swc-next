@@ -2763,7 +2763,24 @@ impl<'a> ScopeCache<'a> {
         let mut unslotted_single: Option<(&'a [u8], ScopeBindings)> = None;
         let mut unslotted_map: Option<FxHashMap<&'a [u8], ScopeBindings>> = None;
         let mut has_bindings = false;
-        for symbol in semantic.bindings(scope) {
+        // A class declaration has an immutable inner name. The semantic
+        // model records only the outer symbol, so include it here when a
+        // write can make the two bindings differ.
+        let class_name = if semantic.scope(scope).kind == ScopeKind::Class
+            && let NodeKindData::Class(class) = ast.kind_data(semantic.scope(scope).node)
+            && let Some(name) = class.id(ast)
+            && let Some(symbol) = semantic.symbol_of(name.node_id())
+            && semantic.scope_of_symbol(symbol) != scope
+            && semantic
+                .uses(symbol)
+                .iter()
+                .any(|&id| semantic.reference(id).flags.is_write())
+        {
+            Some(symbol)
+        } else {
+            None
+        };
+        for symbol in semantic.bindings(scope).chain(class_name) {
             has_bindings = true;
             // Every mangled symbol's declarations carry its exact symbol slot
             // (linked Annex B symbols are never mangled).
