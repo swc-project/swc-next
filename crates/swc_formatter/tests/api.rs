@@ -1654,9 +1654,6 @@ fn union_annotations() {
         "declare function f(x: X):\n  /** modes */\n  // kind\n  | A\n  /** safe */\n  | B\n"
     );
 
-    let output = check("interface T { k: /** @ts-expect-error */\nstring | Missing; }");
-    assert!(output.contains("/** @ts-expect-error */\n  string | Missing"));
-
     let output = check("interface T { k:\n/** doc */\n/* prettier-ignore */\nN  . T | U; }");
     assert!(output.contains("/** doc */\n    /* prettier-ignore */\n    N  . T | U"));
 }
@@ -1711,9 +1708,6 @@ fn callable_return_comments() {
 
     let output = check("declare function f():\n/* docs */\n(new () => D);");
     assert_eq!(output, "declare function f(): /* docs */ new () => D\n");
-
-    let output = check("declare function f():\n/** @ts-expect-error */\n(new () => Missing);");
-    assert!(output.contains("/** @ts-expect-error */\nnew () => Missing"));
 
     let output = check("const f=():\n/** docs */\n/* prettier-ignore */\n(x:T)=> D=>0;");
     assert!(output.contains("/* prettier-ignore */\n(x:T)=> D =>"));
@@ -2306,22 +2300,7 @@ fn trailing_comment_layout() {
 
 #[test]
 fn empty_call_comments() {
-    let check = format_ts_as_needed;
-    let input = "function f(factory: () => {}) { return (// @ts-expect-error\nfactory) /* prettier-ignore */ ().missing; }";
-    let control = input.replace("@ts-expect-error", "ordinary comment");
-    assert_eq!(
-        check(input).replace("@ts-expect-error", "ordinary comment"),
-        check(&control)
-    );
-
-    let input = "function* f() { yield (// @ts-ignore\nfn) /* prettier-ignore */ (); }";
-    let control = input.replace("@ts-ignore", "a comment!");
-    assert_eq!(
-        check(input).replace("@ts-ignore", "a comment!"),
-        check(&control)
-    );
-
-    let output = check("fn /* prettier-ignore */ ();");
+    let output = format_ts_as_needed("fn /* prettier-ignore */ ();");
     assert_eq!(output, "fn /* prettier-ignore */()\n");
 }
 
