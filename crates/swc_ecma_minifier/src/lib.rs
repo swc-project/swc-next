@@ -50,7 +50,10 @@ impl Minifier {
     ///
     /// The caller must handle parser and semantic errors before calling this
     /// method. Parsing, lowering non-JavaScript syntax, and printing remain the
-    /// caller's responsibility.
+    /// caller's responsibility. Enable `bind_annotations` in
+    /// `swc_next_ecma_parser::Options` when optimizer annotations
+    /// (`/* #__PURE__ */`, `/* #__NOINLINE__ */`, `/* #__NO_SIDE_EFFECTS__ */`)
+    /// should be honored during compression.
     ///
     /// Transformations may replace nodes and invalidate semantic information.
     /// Recompute semantic analysis before querying the transformed program;

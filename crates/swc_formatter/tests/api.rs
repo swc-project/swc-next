@@ -97,7 +97,7 @@ fn formatting_results(
 ) -> [Result<String, FormatError>; 3] {
     let options = FormatOptions::prettier();
     let source_result = format(source, parser_options, options);
-    parser_options.comments = CommentMode::Flat;
+    parser_options.comments = CommentMode::All;
     parser_options.preserve_parens = true;
     let allocator = Allocator::default();
     let parsed = Parser::init(&allocator, source, parser_options, NoTokenParserConfig).parse();
@@ -152,7 +152,7 @@ fn range_edit_in(
 ) -> Option<FormatEdit> {
     let parser = ParserOptions {
         lang,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..Default::default()
     };
@@ -661,7 +661,7 @@ fn edited_jsx_text() {
 fn edited_numeric_literal() {
     let allocator = Allocator::new();
     let parser = ParserOptions {
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..Default::default()
     };
@@ -1004,7 +1004,7 @@ fn javascript_template_dispatch() {
     use swc_next_formatter_host::EmbeddedErrorKind;
 
     let parser = ParserOptions {
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..Default::default()
     };
@@ -1324,7 +1324,7 @@ fn markdown_template_syntax() {
 #[test]
 fn markdown_template_layout() {
     let parser = ParserOptions {
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..Default::default()
     };
@@ -1516,7 +1516,7 @@ fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) ->
 fn format_ts_as_needed(source: &str) -> String {
     let ts = ParserOptions {
         lang: Lang::Ts,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..ParserOptions::default()
     };
@@ -1530,7 +1530,7 @@ fn format_ts_as_needed(source: &str) -> String {
 #[test]
 fn delimited_ignore_comments() {
     let parser = ParserOptions {
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..ParserOptions::default()
     };
@@ -1613,7 +1613,7 @@ fn delimited_ignore_comments() {
 fn ignored_tuple_elements() {
     let ts = ParserOptions {
         lang: Lang::Ts,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..ParserOptions::default()
     };
@@ -1717,7 +1717,7 @@ fn callable_return_comments() {
 fn tuple_union_boundaries() {
     let ts = ParserOptions {
         lang: Lang::Ts,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..ParserOptions::default()
     };
@@ -2135,7 +2135,7 @@ fn instantiation_expression_parents() {
 
     let ts = ParserOptions {
         lang: Lang::Ts,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..ParserOptions::default()
     };
@@ -2178,7 +2178,7 @@ fn instantiation_expression_parents() {
 fn instantiation_operand_comments() {
     let ts = ParserOptions {
         lang: Lang::Ts,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..ParserOptions::default()
     };
@@ -2258,7 +2258,7 @@ fn trailing_comment_layout() {
     use swc_next_formatter_js::TrailingCommas;
 
     let parser = ParserOptions {
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         ..ParserOptions::default()
     };
     let source = "load(\n  first,\n  // eslint-disable-next-line comma-dangle\n  last,);";
@@ -2350,7 +2350,7 @@ fn type_assertion_operand_comments() {
 
     let ts = ParserOptions {
         lang: Lang::Ts,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..ParserOptions::default()
     };
@@ -2475,7 +2475,7 @@ fn comment_token_boundaries() {
     }
 
     let parser = ParserOptions {
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..ParserOptions::default()
     };

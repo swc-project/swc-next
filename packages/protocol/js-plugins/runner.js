@@ -127,7 +127,6 @@ class JsPluginRunner {
         const transformed = pass.transformed;
         const metadata = createRoundtripMetadata({
           parameterSpans: recordParameterSpans,
-          pureCalls: transformed,
         });
 
         let createUserContext;

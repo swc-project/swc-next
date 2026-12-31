@@ -689,6 +689,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         while self.next_comment_end <= offset {
             let comment = self.comments[self.next_comment];
             self.advance_comment();
+            if comment.is_pure_bound() {
+                continue;
+            }
             let value = self
                 .ast
                 .get_utf8(comment.value(self.ast.source().as_bytes()))
@@ -881,6 +884,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     #[inline]
     fn should_print_comment(&self, comment: Comment) -> bool {
+        if comment.is_pure_bound() {
+            return false;
+        }
         if comment.is_annotation(self.ast.source()) {
             return self.options.comments.annotations;
         }

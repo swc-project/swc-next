@@ -1284,7 +1284,8 @@ mod tests {
                     source_type,
                     lang: Lang::Js,
                     preserve_parens: false,
-                    comments: CommentMode::Annotations,
+                    comments: CommentMode::None,
+                    bind_annotations: true,
                     ..Options::default()
                 },
                 NoTokenParserConfig,

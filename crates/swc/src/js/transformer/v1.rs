@@ -7,7 +7,7 @@ use swc_next_ecma_semantic::{AnalyzeOptions, Semantic, analyze};
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, SourceType};
 use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, generate};
-use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
+use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 use swc_next_ecma_transformer_v1::{
     Transformer, TransformerOptions,
@@ -546,10 +546,12 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
             let explicit = parser_options.source_type.map(Into::into);
             explicit.or(inferred).unwrap_or_default()
         };
+        let comments: CommentMode = parser_comments.into();
         let parser_options = ParserOptions {
             source_type,
             lang,
-            comments: parser_comments.into(),
+            comments,
+            bind_annotations: comments == CommentMode::All,
             ..parser_options.into()
         };
         let parser = Parser::init(&allocator, source, parser_options, NoTokenParserConfig);

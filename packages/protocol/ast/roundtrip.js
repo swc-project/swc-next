@@ -38,6 +38,6 @@ class PureCalls {
 export function createRoundtripMetadata(options) {
   return {
     parameterSpans: options?.parameterSpans ? new WeakMap() : undefined,
-    pureCalls: options?.pureCalls ? new PureCalls() : undefined,
+    pureCalls: new PureCalls(),
   };
 }

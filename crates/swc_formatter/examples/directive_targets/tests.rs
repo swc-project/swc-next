@@ -3,7 +3,7 @@ use super::*;
 fn check(input: &str, candidate: &str, lang: Lang) -> ResultCounts {
     let options = Options {
         lang,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..Default::default()
     };

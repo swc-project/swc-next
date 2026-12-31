@@ -34,7 +34,6 @@ use crate::{
     compress::{
         effects::may_run_code,
         iife,
-        inline::noinline,
         parameters::ParamList,
         value::{Value, skip_parentheses},
     },
@@ -136,7 +135,6 @@ impl Reduction {
             return;
         }
         let semantic = context.semantic;
-        let has_comments = !ast.comments().is_empty();
         let has_dynamic = !context.dynamic.is_empty();
         for &(name, function, param_list, returned_expr) in &declarations.wrapper_functions {
             let Some(symbol) = semantic.symbol_of(name) else {
@@ -201,9 +199,6 @@ impl Reduction {
                     None => Some(context.dynamic),
                 }
             };
-            if has_comments && noinline(ast, ast.span(function.node_id())) {
-                continue;
-            }
             if let Some(dynamic) = check_dynamic
                 && param_list
                     .items_slice(&declarations.param_symbols)

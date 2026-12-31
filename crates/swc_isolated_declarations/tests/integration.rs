@@ -49,7 +49,7 @@ fn run_fixture(input: &Path, lang: Lang) {
         Options {
             lang,
             source_type: SourceType::Unambiguous,
-            comments: CommentMode::Flat,
+            comments: CommentMode::All,
             ..Options::default()
         },
         NoTokenParserConfig,

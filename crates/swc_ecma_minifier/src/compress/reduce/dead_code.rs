@@ -37,7 +37,6 @@ use super::{
 };
 use crate::{
     compress::{
-        annotations::noinline,
         iife, tails,
         value::{Value, skip_parentheses},
         values_strict_eq,
@@ -1106,7 +1105,7 @@ impl Reduction {
         }
         // The annotation keeps only this call opaque, not the other calls of
         // the function.
-        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
+        if call.noinline(ast) {
             return Err(undecided);
         }
         let callee = skip_parentheses(ast, call.callee(ast));

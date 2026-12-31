@@ -85,7 +85,7 @@ test("codec round-trip preserves external source offsets, parameter spans, and p
   const fn = program.body[0];
   const call = fn.body.body[0].argument;
 
-  const metadata = createRoundtripMetadata({ parameterSpans: true, pureCalls: true });
+  const metadata = createRoundtripMetadata({ parameterSpans: true });
   metadata.parameterSpans.set(fn.params, [10, 13]);
   metadata.pureCalls.add(call);
   const parts = encode(program, { sourceByteLength: sourceBytes.byteLength, metadata });
@@ -110,7 +110,7 @@ test("codec round-trip preserves external source offsets, parameter spans, and p
     offset += part.length;
   }
 
-  const decodedMetadata = createRoundtripMetadata({ parameterSpans: true, pureCalls: true });
+  const decodedMetadata = createRoundtripMetadata({ parameterSpans: true });
   const decoded = decode(buffer, source, { sourceBytes, metadata: decodedMetadata });
   const decodedFn = decoded.program.body[0];
   const decodedCall = decodedFn.body.body[0].argument;

@@ -37,7 +37,7 @@ use super::{
 };
 use crate::{
     compress::{
-        annotations::{has_annotation, has_annotation_before},
+        annotations::{has_annotation, has_no_side_effects_before},
         fold::value_to_property_key,
         order::{Extent, TreeOrder},
         value::{Value, skip_parentheses},
@@ -123,7 +123,7 @@ impl Reduction {
         if !ast.comments().is_empty() {
             let removed = ast.span(declarator.node.node_id());
             let start = ast.span(declarator.holder.node_id()).start;
-            if has_annotation(ast, removed) || has_annotation_before(ast, start) {
+            if has_annotation(ast, removed) || has_no_side_effects_before(ast, start) {
                 return;
             }
         }
@@ -1105,7 +1105,8 @@ mod tests {
                     source_type: SourceType::Script,
                     lang: Lang::Js,
                     preserve_parens: false,
-                    comments: CommentMode::Annotations,
+                    comments: CommentMode::None,
+                    bind_annotations: true,
                     ..Options::default()
                 },
                 NoTokenParserConfig,

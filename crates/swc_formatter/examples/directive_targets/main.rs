@@ -291,7 +291,7 @@ fn run(args: Args) -> Result<u8> {
     let options = Options {
         lang: Lang::from_path(&path),
         source_type: SourceType::from_path(&path),
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         preserve_parens: true,
         ..Options::default()
     };

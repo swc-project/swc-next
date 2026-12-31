@@ -21,10 +21,7 @@ use jsx_self::JsxSelfCtx;
 use jsx_src::JsxSrc;
 use pure_annotations::PureAnnotations;
 use static_check::should_use_create_element;
-use swc_next_allocator::{
-    vec::ArenaVec,
-    wtf8::{Wtf8, Wtf8Buf},
-};
+use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
 use swc_next_ecma_ast::jsx::decode_jsx_entity;
 
 /// SWC's React JSX runtime selection. The default runtime is classic.
@@ -148,15 +145,13 @@ fn jsx(
     let program = ast.root_program();
     let _ = program.traverse_mut_with(&mut jsx, &mut TraverseMutCtx::new(ast, ()));
     let diagnostics = jsx.diagnostics;
-    // CallExpression::pure represents SWC's synthetic annotation. Remove only
-    // identical existing annotations which SWC's add_pure_comment deduplicates.
+    // CallExpression::pure represents SWC's synthetic annotation. Remove
+    // existing pure annotations on lowered JSX elements so codegen prints one.
     if !jsx.pure_positions.is_empty() {
-        let mut comments = ArenaVec::with_capacity_in(ast.comments().len(), ast.allocator());
-        comments.extend(ast.comments().iter().copied().filter(|comment| {
-            !(jsx.pure_positions.contains(&comment.attached_to)
-                && ast.get_utf8(comment.value(ast.source().as_bytes())) == "#__PURE__")
-        }));
-        ast.set_attached_comments(comments);
+        let source = ast.source();
+        ast.retain_comments(|comment| {
+            !(jsx.pure_positions.contains(&comment.attached_to) && comment.is_pure(source))
+        });
     }
     let lang = match ast.lang() {
         Lang::Jsx => Lang::Js,

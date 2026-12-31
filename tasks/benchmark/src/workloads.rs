@@ -467,7 +467,7 @@ fn setup_formatter_program(source: &'static str, lang: Lang) -> &'static AstCtx<
         source,
         Options {
             lang,
-            comments: CommentMode::Flat,
+            comments: CommentMode::All,
             preserve_parens: true,
             ..Options::default()
         },

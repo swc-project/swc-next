@@ -403,10 +403,11 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
     // ======================= Parse =======================
     let allocator = Allocator::default();
     let mut ast = {
-        let comments = match parser_options.comments {
-            Some(comments) => comments.into(),
-            None if output_comments == CommentsOption::All => CommentMode::Flat,
-            None => CommentMode::Annotations,
+        let (comments, bind_annotations) = match parser_options.comments {
+            Some(CommentsOption::None) => (CommentMode::None, false),
+            Some(CommentsOption::All) => (CommentMode::All, true),
+            None if output_comments == CommentsOption::All => (CommentMode::All, true),
+            None => (CommentMode::None, true),
         };
         let source_type = {
             let inferred = options.filename.as_deref().map(SourceType::from_path);
@@ -419,6 +420,7 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
             source_type,
             lang,
             comments,
+            bind_annotations,
             preserve_parens,
             ..ParserOptions::default()
         };
