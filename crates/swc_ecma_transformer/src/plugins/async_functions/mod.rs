@@ -1,3 +1,7 @@
+//! Track suspension and lexical capture separately when moving an async
+//! body into a generator. Nested arrows inherit the receiver but have
+//! their own suspension points.
+//!
 //! `cargo run --example async_to_generator`
 //!
 //! ```js

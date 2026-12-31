@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, error::Error, fmt, str::FromStr};
 
 use super::{FeatureSet, Version};
 
-/// The target contains an invalid edition, engine, version or browser query.
+/// An invalid target or runtime dependency configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetError(pub(crate) String);
 
@@ -31,7 +31,8 @@ impl FromStr for Version {
 }
 
 impl FeatureSet {
-    /// Features standardized by an edition in the supported range (2015–2026).
+    /// Select features by [`Feature::edition`](super::Feature::edition).
+    /// Returns an error for unsupported years. Use [`Self::all`] for `esnext`.
     pub fn from_edition(year: u16) -> Result<Self, TargetError> {
         if !(2015..=2026).contains(&year) {
             return Err(TargetError(format!(
@@ -41,26 +42,26 @@ impl FeatureSet {
         Ok(Self::matching(|feature| feature.edition() <= year))
     }
 
-    /// Parse an ES preset or a Browserslist query.
+    /// Resolve a preset or Browserslist query and keep only its syntax support.
     pub fn from_query(query: &str) -> Result<Self, TargetError> {
         ResolvedTarget::from_query(query).map(|target| target.supported())
     }
 
-    /// Capabilities shared by all listed engines at their minimum versions.
+    /// Keep the syntax shared by all requested [engine versions](ResolvedTarget::from_engines).
     pub fn from_engines<'a>(
         engines: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<Self, TargetError> {
         ResolvedTarget::from_engines(engines).map(|target| target.supported())
     }
 
-    /// Resolve queries using bundled browser data.
+    /// Keep the syntax shared by all [matching releases](ResolvedTarget::from_browserslist).
     pub fn from_browserslist(queries: &[impl AsRef<str>]) -> Result<Self, TargetError> {
         ResolvedTarget::from_browserslist(queries).map(|target| target.supported())
     }
 }
 
-/// A syntax preset or the oldest matching releases of each engine. Keeping
-/// the releases lets runtime compatibility data share the query resolution.
+/// Syntax support and, for engine targets, the minimum releases needed by
+/// [`PolyfillOptions::resolve`](crate::PolyfillOptions::resolve).
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct ResolvedTarget {
     supported: FeatureSet,
@@ -68,6 +69,8 @@ pub struct ResolvedTarget {
 }
 
 impl ResolvedTarget {
+    /// Native syntax common to every selected platform. Missing compatibility
+    /// data for an engine excludes that feature from its supported set.
     pub fn supported(&self) -> FeatureSet {
         self.supported
     }
@@ -93,7 +96,7 @@ impl ResolvedTarget {
         }
     }
 
-    /// Parse an ES preset (e.g. `es2020` or `esnext`) or a Browserslist query.
+    /// Resolve an ES preset such as `es2020` or `esnext`, or a Browserslist query.
     pub fn from_query(query: &str) -> Result<Self, TargetError> {
         if query == "esnext" {
             return Ok(Self::preset(FeatureSet::all()));
@@ -110,7 +113,8 @@ impl ResolvedTarget {
         Self::from_browserslist(&[query])
     }
 
-    /// Capabilities shared by all listed engines at their minimum versions.
+    /// Use the oldest version supplied for each engine. Empty input,
+    /// unknown engines and malformed versions produce an error.
     pub fn from_engines<'a>(
         engines: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<Self, TargetError> {
@@ -153,7 +157,8 @@ impl ResolvedTarget {
         Ok(Self::releases(oldest))
     }
 
-    /// Resolve queries using bundled browser data, without reading configuration files.
+    /// Resolve queries against bundled data without reading project configuration.
+    /// An empty list selects the Browserslist defaults.
     pub fn from_browserslist(queries: &[impl AsRef<str>]) -> Result<Self, TargetError> {
         let defaults = ["defaults"];
         let queries: Vec<_> = if queries.is_empty() {

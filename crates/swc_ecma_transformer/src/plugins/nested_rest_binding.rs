@@ -1,11 +1,12 @@
+//! Share pattern splitting with object rest. A rest binding always
+//! collects the remaining values before binding its inner pattern.
+//!
 //! `cargo run --example nested_rest_binding`
 //!
 //! ```js
 #![doc = include_str!("../../examples/nested_rest_binding/input.js")]
 //! ```
-//!
-//! Share pattern splitting with object rest. A rest binding always
-//! collects the remaining values before binding its inner pattern.
+
 use swc_next_ecma_ast::{ArrayPattern, Ast, FormalParameters};
 
 #[cfg(feature = "checks")]

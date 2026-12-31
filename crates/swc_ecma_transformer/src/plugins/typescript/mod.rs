@@ -1,3 +1,6 @@
+//! Resolve runtime uses while types and JSX dependencies are still visible.
+//! Erase annotations and emit value declarations during the shared walk.
+//!
 //! `cargo run --example typescript`
 //!
 //! ```ts

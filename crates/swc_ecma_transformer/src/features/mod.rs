@@ -1,7 +1,6 @@
-//! Syntax capabilities and explicit lowering overrides.
-//!
-//! Resolve a target once, then pass the same positive set to each transform.
-//! An ES edition is just one way of constructing a set.
+//! Resolve native syntax support once and reuse it across files.
+//! Keep the [`ResolvedTarget`] when polyfills also need the engine versions.
+
 mod compat;
 mod target;
 
@@ -9,16 +8,26 @@ pub(crate) use compat::Version;
 pub use target::{ResolvedTarget, TargetError};
 
 macro_rules! features {
-    ($($name:ident => $edition:literal),+ $(,)?) => {
+    ($(
+        $(#[doc = $description:literal])*
+        $name:ident => $edition:literal
+    ),+ $(,)?) => {
         /// An independently supported piece of JavaScript syntax.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[repr(u8)]
-        pub enum Feature { $($name),+ }
+        pub enum Feature {
+            $(
+                $(#[doc = $description])*
+                $name,
+            )+
+        }
 
         impl Feature {
+            /// All capabilities, including those without a dedicated configuration key.
             pub const ALL: &[Self] = &[$(Self::$name),+];
 
-            /// First ECMAScript edition containing this feature.
+            /// Cutoff used by [`FeatureSet::from_edition`]. A cutoff beyond the
+            /// supported range requests lowering for every numbered preset.
             pub const fn edition(self) -> u16 {
                 match self { $(Self::$name => $edition),+ }
             }
@@ -27,38 +36,68 @@ macro_rules! features {
 }
 
 features! {
+    /// `base ** exponent` and `base **= exponent`.
     Exponentiation => 2016,
+    /// Async functions, methods and arrows, excluding async generators.
     AsyncFunctions => 2017,
+    /// Async generators and `for await…of` loops.
     AsyncGenerators => 2018,
+    /// Spread in object literals and rest properties in binding or assignment patterns.
     ObjectRestSpread => 2018,
+    /// A `catch` clause without a parameter.
     OptionalCatchBinding => 2019,
+    /// Namespace re-exports such as `export * as ns from "pkg"`.
     ExportNamespaceFrom => 2020,
+    /// The `??` operator, including occurrences introduced by lowering `??=`.
     NullishCoalescing => 2020,
+    /// Optional property access, element access and calls.
     OptionalChaining => 2020,
+    /// Short-circuiting assignments with `&&=`, `||=` or `??=`.
     LogicalAssignment => 2021,
+    /// Public and private field declarations, including static fields.
     ClassFields => 2022,
+    /// Private methods, getters and setters.
     PrivateMethods => 2022,
+    /// Class initialization blocks written as `static { … }`.
     StaticBlocks => 2022,
+    /// Private brand checks such as `#field in obj`.
     PrivateInObject => 2022,
+    /// Separators in number and BigInt literals.
     NumericSeparator => 2021,
+    /// BigInt literals such as `42n`. Arithmetic still needs runtime support.
     BigInt => 2020,
+    /// Patterns in rest bindings such as `const [...[first]] = items`.
     NestedRestBinding => 2016,
+    /// Invalid escapes in tagged templates, where the cooked value is `undefined`.
     TemplateLiteralRevision => 2018,
+    /// Resource declarations with `using` or `await using`.
     ExplicitResourceManagement => 2027,
+    /// The `s` flag, which allows a dot to match line terminators.
     DotAllRegex => 2018,
+    /// The `d` flag for match indices.
     HasIndicesRegex => 2022,
+    /// Positive and negative lookbehind assertions.
     LookbehindAssertion => 2018,
+    /// Named captures and their backreferences.
     NamedCapturingGroupsRegex => 2018,
+    /// Braced Unicode escapes and astral characters in group names without `u`.
     UnicodeGroupNamesRegex => 2020,
+    /// A group name repeated in separate alternatives.
     DuplicateNamedCapturingGroupsRegex => 2025,
+    /// Unicode property escapes such as `\p{Letter}`.
     UnicodePropertyRegex => 2018,
+    /// Flags scoped to a group, as in `(?i:word)`.
     RegexpModifiers => 2025,
+    /// The `y` flag for matching at the current index.
     StickyRegex => 2015,
+    /// The `u` flag for Unicode mode.
     UnicodeRegex => 2015,
+    /// The `v` flag for Unicode sets and string properties.
     UnicodeSetsRegex => 2024,
 }
 
-/// A set of syntax features. The default set is empty.
+/// Syntax a target can keep. This set defaults to empty, while
+/// [`TransformerOptions::supported`](crate::TransformerOptions::supported) defaults to all.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct FeatureSet(u32);
 
@@ -75,26 +114,32 @@ impl std::fmt::Debug for FeatureSet {
 }
 
 impl FeatureSet {
+    /// A target with no known support for the catalogued features.
     pub const fn empty() -> Self {
         Self(0)
     }
 
+    /// Native support for every feature, equivalent to `esnext`.
     pub const fn all() -> Self {
         Self((1 << Feature::ALL.len()) - 1)
     }
 
+    /// Whether the target can keep this syntax before applying overrides.
     pub const fn contains(self, feature: Feature) -> bool {
         self.0 & (1 << feature as u8) != 0
     }
 
+    /// Mark the feature as natively supported.
     pub fn insert(&mut self, feature: Feature) {
         self.0 |= 1 << feature as u8;
     }
 
+    /// Withdraw native support for this feature.
     pub fn remove(&mut self, feature: Feature) {
         self.0 &= !(1 << feature as u8);
     }
 
+    /// Syntax that both targets can keep.
     pub const fn intersection(self, other: Self) -> Self {
         Self(self.0 & other.0)
     }
@@ -110,7 +155,19 @@ impl FeatureSet {
     }
 }
 
-/// Per-feature decisions that take precedence over native support.
+/// Explicit lowering decisions. Unset features follow the target.
+///
+/// ```
+/// use swc_next_ecma_transformer::{Feature, TransformerOptions};
+///
+/// let mut options = TransformerOptions::default();
+/// let feature = Feature::OptionalChaining;
+/// options.features.set(feature, true);
+/// assert!(options.supported.contains(feature));
+/// assert!(options.should_lower(feature));
+/// options.features.set(feature, false);
+/// assert!(!options.should_lower(feature));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FeatureOverrides {
     enabled: FeatureSet,
@@ -118,7 +175,7 @@ pub struct FeatureOverrides {
 }
 
 impl FeatureOverrides {
-    /// Force (`true`) or suppress (`false`) a compatibility rewrite.
+    /// Force (`true`) or suppress (`false`) this rewrite. The last call wins.
     pub fn set(&mut self, feature: Feature, lower: bool) {
         if lower {
             self.enabled.insert(feature);
@@ -134,6 +191,7 @@ impl FeatureOverrides {
         present.0 & (self.enabled.0 | (!supported.0 & !self.disabled.0)) != 0
     }
 
+    /// Apply the explicit decision, falling back to missing native support.
     #[inline]
     pub fn should_lower(self, supported: FeatureSet, feature: Feature) -> bool {
         self.needs_any(supported, FeatureSet(1 << feature as u8))

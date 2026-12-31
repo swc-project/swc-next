@@ -1,8 +1,7 @@
-//! Class static blocks.
-//!
 //! Fold blocks into static field initializers or defer them through a closure to
 //! avoid adding synthetic fields after static initialization makes the class
 //! non-extensible.
+//!
 //! `cargo run --example class_static_block`
 //!
 //! ```js
@@ -399,6 +398,8 @@ pub(super) fn prepare_inferred_name(
     else {
         return name;
     };
+    // The property and the inferred function name need the same key.
+    // Cache the converted value because coercion itself can run user code.
     let binding = ctx.generate_var(key_scope, "_computedKey");
     let key = ctx.call_to_property_key(key, key_scope);
     let assignment = binding.assign(ctx, key_scope, DUMMY_SP, key);
@@ -610,14 +611,8 @@ fn static_property(element: ClassElement, ast: &Ast<'_>) -> Option<PropertyDefin
     })
 }
 
-/// Replaces each static block in place with a synthetic private static field
-/// whose initializer evaluates the block body.
-///
-/// ```text
-/// class C { static { initialize(); } }
-///
-/// class C { static #_ = initialize(); }
-/// ```
+/// Lower `static { init(); }` to a field such as `static #_ = init();`
+/// in the same slot. Adjacent static fields observe the same side effects.
 fn transform_class_as_private_fields(
     body: ClassBody,
     names: &mut PrivateNameGenerator,
@@ -702,6 +697,8 @@ fn build_static_block_arrow(
         ast.arrow_function_expression(span, expression, false, None, params, None, body)
     });
     let original = ctx.semantic().scope(reuse);
+    // Reusing the block scope keeps its local bindings and strictness.
+    // A static block stops lookup of `arguments`, while an arrow inherits it.
     ctx.convert_scope(
         reuse,
         arrow.node_id(),

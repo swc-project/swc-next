@@ -1,10 +1,13 @@
+//! Semantic trade-offs shared by the rewrites that use them.
+
 use bitflags::bitflags;
 
 bitflags! {
     /// [Compiler assumptions](https://babeljs.io/docs/en/assumptions) shared by all plug-ins.
     ///
-    /// `default()` uses the Babel 8 plug-in defaults. Use `empty()` to make
-    /// no assumptions. `all()` is the complete mask and includes incompatible choices.
+    /// The default follows Babel 8 and enables only [`Self::NO_NEW_ARROWS`].
+    /// Use [`Self::empty`] to clear every assumption. [`Self::all`] is a
+    /// mask that includes both mutually exclusive private field strategies.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct Assumptions: u32 {
         /// Array-like values without an iterator can be read by index.
@@ -141,18 +144,23 @@ bitflags! {
 
 impl Default for Assumptions {
     fn default() -> Self {
-        // The arrow, parameter and async transforms use this fallback when
-        // no explicit assumption is supplied.
         Self::NO_NEW_ARROWS
     }
 }
 
 impl Assumptions {
-    /// Apply the [loose preset](https://babeljs.io/docs/assumptions#migrating-from-babelpreset-envs-loose-and-spec-modes)
-    /// from the Babel 8 migration guide.
+    /// Start with the [loose preset](https://babeljs.io/docs/assumptions#migrating-from-babelpreset-envs-loose-and-spec-modes).
     ///
     /// This can change observable behavior. For example, object rest omits
-    /// symbol keys. Use `set` to override individual flags.
+    /// symbol keys unless you override that flag.
+    ///
+    /// ```
+    /// use swc_next_ecma_transformer::Assumptions;
+    ///
+    /// let mut assumptions = Assumptions::loose();
+    /// assumptions.set(Assumptions::OBJECT_REST_NO_SYMBOLS, false);
+    /// assert!(!assumptions.contains(Assumptions::OBJECT_REST_NO_SYMBOLS));
+    /// ```
     pub fn loose() -> Self {
         Self::default()
             | Self::ARRAY_LIKE_IS_ITERABLE

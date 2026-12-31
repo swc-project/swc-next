@@ -1,3 +1,6 @@
+//! Prepare parsed trees before semantic analysis so bindings describe the
+//! same nodes that lowering will visit.
+
 use swc_next_ecma_ast::{
     ArrayPattern, ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BigIntLiteral,
     BinaryOperator, CatchClause, Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement,
@@ -12,13 +15,12 @@ use crate::{
     Feature, FeatureSet, TransformerOptions, context::CommentState, plugins::nested_rest_binding,
 };
 
-/// Normalizes parser AST shapes for downstream transforms.
-///
-/// Run this pass before semantic analysis so scopes and export targets are
-/// collected from the normalized tree.
+/// Use [`Self::prepare`] when the transform options are known.
 pub struct Normalizer {}
 
 impl Normalizer {
+    /// Normalize expressions and TypeScript types, including nested unions
+    /// and intersections. Use [`Self::normalize_runtime`] before type erasure.
     pub fn normalize(ast: &mut AstCtx<'_>) {
         let root = ast.root_program();
         // SAFETY: The root and all visited handles belong to this AST.
@@ -34,9 +36,11 @@ impl Normalizer {
         Self::run::<false>(root, ast);
     }
 
-    /// Normalize and determine if this input needs a lowering walk.
-    /// Use the result immediately, before any other changes to the tree.
-    /// Rewrites that can generate new syntax keep the entire driver available.
+    /// Normalize in place and return whether lowering may be needed.
+    ///
+    /// A negative result lets the caller skip lowering for this tree and
+    /// these options. Run analysis independently if diagnostics are needed.
+    /// Changing the tree or options invalidates the decision.
     pub fn prepare(ast: &mut AstCtx<'_>, options: &TransformerOptions) -> bool {
         let root = ast.root_program();
         // SAFETY: The root and all visited handles belong to this AST.

@@ -1,7 +1,7 @@
-//! Transformer-local string interner adapted from
-//! [Ladybird's LibJS Rust parser interner][ladybird] (BSD-2-Clause).
-//!
-//! [ladybird]: https://github.com/LadybirdBrowser/ladybird/blob/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibJS/Parser/Rust/src/intern.rs
+//! Intern names once per program so plug-ins can compare their IDs.
+
+// Adapted from Ladybird's LibJS Rust parser interner (BSD-2-Clause).
+// https://github.com/LadybirdBrowser/ladybird/blob/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibJS/Parser/Rust/src/intern.rs
 
 use swc_next_allocator::{
     Allocator, CloneIn,
@@ -59,8 +59,8 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
     h ^ (h >> 32)
 }
 
-/// Packs a non-empty slice of at most 16 bytes (not ending in NUL) into two
-/// little-endian words, allowing inline key comparison without dereferencing text.
+/// Pack a nonempty slice of up to 16 bytes into two little-endian words.
+/// A trailing NUL would be indistinguishable from the zero padding.
 #[inline(always)]
 fn key_from_bytes(bytes: &[u8]) -> (u64, u64) {
     let word_at = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
@@ -82,11 +82,8 @@ fn key_from_bytes(bytes: &[u8]) -> (u64, u64) {
     }
 }
 
-/// Transformer-local string interner shared across passes on one AST.
-///
-/// Uses Ladybird-style 1-byte direct table + inline 16-byte `(k0, k1)` rows
-/// sized to unique identifiers (not total AST occurrences), with zero-copy
-/// storage of AST-backed `&'a [u8]` slices.
+/// Borrows names from the AST. Use [`Self::intern_copy`] for temporary bytes.
+/// Each distinct spelling gets one entry, regardless of its use count.
 pub(crate) struct StringInterner<'a> {
     allocator: &'a Allocator,
     source_len: usize,

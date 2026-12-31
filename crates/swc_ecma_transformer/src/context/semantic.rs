@@ -1,3 +1,11 @@
+//! Growing the semantic indexes makes room for new node IDs. Register each
+//! binding and reference in its destination scope, even if its declaration
+//! is still queued. The examples show the tree after the caller attaches
+//! the prepared nodes.
+//!
+//! Callers compute strictness from the enclosing scope and local directives.
+//! Moving a scope can require updating its descendants' flags as well.
+
 use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentTarget, Ast, AstUtf8, BindingIdentifier, DUMMY_SP, Expr,
     IdentifierReference, NodeId, NodeKindData, ReferenceId, ScopeId, SimpleAssignmentTarget, Span,
@@ -10,7 +18,8 @@ use swc_next_ecma_semantic::{
 
 use super::{StringInterner, TransformCtx, UidGenerator};
 
-/// A generated binding keeps its declaration and symbol together
+/// A generated declaration and its symbol. Attach the declaration once
+/// and build a fresh reference at each use.
 #[derive(Clone, Copy)]
 pub struct BoundIdentifier {
     pub identifier: BindingIdentifier,
@@ -18,16 +27,15 @@ pub struct BoundIdentifier {
 }
 
 impl BoundIdentifier {
-    /// Allocate a collision-free binding identifier and register its declaration and symbol.
+    /// Reserve a fresh name and register the binding in `scope`. Here the
+    /// caller attaches the returned identifier as the catch parameter.
+    /// Choosing `_unused2` avoids capturing the free read of `_unused`.
     ///
-    /// ```javascript
-    /// // Before: a generated temporary would conflict with _temp.
-    /// var _temp;
-    /// // After: the caller can attach a declaration using the returned binding identity.
-    /// var _temp;
-    /// var _temp2;
-    /// // Reserve _temp2, allocate its BindingIdentifier and register it in the requested scope.
-    /// // Return the identifier and SymbolId together; declaration attachment happens separately.
+    /// ```js
+    /// // Before
+    /// try { run(); } catch { report(_unused); }
+    /// // After
+    /// try { run(); } catch (_unused2) { report(_unused); }
     /// ```
     pub fn named(
         ctx: &mut TransformCtx<'_, '_>,
@@ -41,20 +49,20 @@ impl BoundIdentifier {
         BoundIdentifier { identifier, symbol }
     }
 
-    /// Read a temporary or generated import in the active scope.
+    /// Read this binding in the active scope.
     pub(crate) fn read(self, ctx: &mut TransformCtx<'_, '_>) -> Expr {
         Expr::IdentifierReference(self.reference_read(ctx, ctx.current_scope(), DUMMY_SP))
     }
 
-    /// Allocate a fresh read reference to this binding in the requested evaluation scope.
+    /// Use the scope where the read will run. Both reads below share one
+    /// `SymbolId`, but each has its own AST node and `ReferenceId`.
     ///
-    /// ```javascript
-    /// // Before: one generated binding exists.
+    /// ```js
+    /// // Before
     /// var _temp;
-    /// // After: each use needs a distinct reference node, not a cloned declaration.
+    /// // After
     /// var _temp;
     /// use(_temp, _temp);
-    /// // Each call allocates a fresh IdentifierReference and ReferenceId targeting the same SymbolId.
     /// ```
     pub fn reference_read(
         &self,
@@ -69,16 +77,16 @@ impl BoundIdentifier {
         node
     }
 
-    /// Allocate a fresh write-only reference to this binding for an assignment target.
+    /// Create a fresh write-only target. The loop head writes `_item` and
+    /// the body needs a separate [read](Self::reference_read). Compound
+    /// assignments require a reference that both reads and writes.
     ///
-    /// ```javascript
-    /// // Before: the generated binding has no assignment reference.
-    /// var _temp;
-    /// // After: the assignment builder needs a write target, not a read or declaration.
-    /// var _temp;
-    /// _temp = 1;
-    /// // Allocate the target's IdentifierReference with write-only flags and the existing SymbolId.
-    /// // The caller attaches that reference to the assignment separately.
+    /// ```js
+    /// // Before
+    /// var _item;
+    /// // After
+    /// var _item;
+    /// for (_item of items) use(_item);
     /// ```
     pub fn reference_write(
         &self,
@@ -98,15 +106,17 @@ impl BoundIdentifier {
         node
     }
 
-    /// Build an assignment to this binding with a fresh write-only target reference.
+    /// Build an assignment with a fresh [write target](Self::reference_write).
+    /// Reuse the right-hand side and its references, which must already
+    /// belong to the destination environment.
     ///
-    /// ```javascript
-    /// // Before: initialize() is an existing expression in the destination scope.
+    /// ```js
+    /// // Before
+    /// var _temp;
     /// initialize();
-    /// // After: the caller retains the expression as the assignment's right-hand side.
+    /// // After
+    /// var _temp;
     /// _temp = initialize();
-    /// // Create a fresh write reference to the registered _temp binding and allocate the assignment.
-    /// // Retain initialize() and its semantic identities; attach the prepared expression separately.
     /// ```
     pub fn assign(
         &self,
@@ -125,24 +135,26 @@ impl BoundIdentifier {
 }
 
 impl TransformCtx<'_, '_> {
-    /// Reserve and intern an available name in the lazily initialized shared transform collision domain.
+    /// Reserve a name across plug-ins without declaring a binding.
+    /// Here `generate_name("_temp", 2)` returns `_temp3` because `_temp` is
+    /// declared and `_temp2` has an unresolved read.
     ///
-    /// ```javascript
-    /// // Before: both a declaration and an unresolved reference reserve names.
+    /// ```js
+    /// // Before
     /// var _temp;
     /// use(_temp2);
-    /// // After: a generated declaration can use the first available suffix.
+    /// // After
     /// var _temp;
     /// var _temp3;
     /// use(_temp2);
-    /// // On first use, observe symbols, binding declaration spellings and all reference names.
-    /// // Reserve _temp3 immediately so another allocation cannot reuse it; no binding is registered yet.
     /// ```
     pub fn generate_name(&mut self, base: &str, start_suffix: u64) -> AstUtf8 {
         let (names, ast, interner) = self.names();
         names.next_name(ast, interner, base, start_suffix)
     }
 
+    /// Reserve implicit names such as a JSX factory before generating
+    /// temporaries. The initial scan only sees names in the semantic model.
     pub(crate) fn reserve_name(&mut self, name: &str) {
         let (names, _, interner) = self.names();
         names.observe_str(interner, name);
@@ -176,6 +188,8 @@ impl<'a> TransformCtx<'_, 'a> {
         (names, ast, interner)
     }
 
+    /// `None` can mean an unresolved name or a node without a reference.
+    /// Use [`ScopeModel::reference_of`] to distinguish the two.
     pub(crate) fn reference_symbol(&self, node: NodeId) -> Option<SymbolId> {
         let reference = self.semantic().reference_of(node)?;
         self.semantic().reference(reference).symbol
@@ -193,16 +207,15 @@ impl<'a> TransformCtx<'_, 'a> {
         Expr::IdentifierReference(reference)
     }
 
-    /// Read a binding's AST name and register pending allocations before registering its declaration and symbol.
+    /// Register the exact identifier that will appear in the tree. A new
+    /// node with the same spelling would lose the symbol mapping. Here
+    /// `var` belongs to the hoist scope of `f` even inside the `if` block.
     ///
-    /// ```javascript
-    /// // Before: lowering needs a temporary but its declaration is not indexed.
-    /// run();
-    /// // After: the caller attaches a prepared var declaration.
-    /// var _temp;
-    /// run();
-    /// // Read _temp's name handle and arena-lived text, then grow indexes through all AST allocations.
-    /// // Register the binding in its destination scope with var flags; retain its returned SymbolId.
+    /// ```js
+    /// // Before
+    /// function f() { if (ready) { run(); } }
+    /// // After
+    /// function f() { if (ready) { var _temp; run(); } }
     /// ```
     pub fn register_binding(
         &mut self,
@@ -218,16 +231,17 @@ impl<'a> TransformCtx<'_, 'a> {
             .register_binding(scope, binding.node_id(), name, text, flags)
     }
 
-    /// Read an identifier's AST name and register a caller-resolved reference after registering pending allocations.
+    /// Register each new reference once in its evaluation scope. The caller
+    /// resolves the target. Both reads below run in `f`, but `x` targets the
+    /// outer binding and `use` is unresolved (`None`).
     ///
-    /// ```javascript
-    /// // Before: the temporary binding is registered.
-    /// var _temp;
-    /// // After: lowering prepares a write reference for an assignment.
-    /// var _temp;
-    /// _temp = initialize();
-    /// // Read the new target node's name, grow pending allocations and build its Reference record.
-    /// // Supply the destination scope, existing _temp SymbolId and write-only flags; attach it separately.
+    /// ```js
+    /// // Before
+    /// let x;
+    /// function f() {}
+    /// // After
+    /// let x;
+    /// function f() { use(x); }
     /// ```
     pub fn register_reference(
         &mut self,
@@ -242,15 +256,15 @@ impl<'a> TransformCtx<'_, 'a> {
         self.state.semantic.register_reference(reference, name)
     }
 
-    /// Allocate new AST nodes and grow their identity indexes without changing existing edges.
+    /// Extend the semantic indexes for newly allocated nodes. A wrapper
+    /// can reuse an existing call and all its references. Register any
+    /// new bindings, references or scope owners separately.
     ///
-    /// ```javascript
-    /// // Before: initialize() is already registered.
+    /// ```js
+    /// // Before
     /// initialize();
-    /// // After: lowering prepares a unary wrapper in the same scope.
+    /// // After
     /// void initialize();
-    /// // Allocate only the UnaryExpression and grow indexes through its new NodeId.
-    /// // Retain the existing call; attach the wrapper separately and register new semantic identities explicitly.
     /// ```
     pub fn add_node<N>(&mut self, f: impl FnOnce(&mut Ast<'a>) -> N) -> N {
         let node = f(self.ast);
@@ -258,17 +272,15 @@ impl<'a> TransformCtx<'_, 'a> {
         node
     }
 
-    /// Register a fresh scope owner below an active parent with the supplied kind and flags.
+    /// Give a fresh owner its own scope under an active parent.
+    /// Use [`Self::move_subtree_to_scope`] to move the call's references
+    /// into the new arrow's scope.
     ///
-    /// The caller must compute strictness from the parent context and the new scope's own directives.
-    ///
-    /// ```javascript
-    /// // Before: run() executes in the surrounding scope.
+    /// ```js
+    /// // Before
     /// run();
-    /// // After: the caller adds an arrow, which needs its own Function scope.
+    /// // After
     /// (() => run())();
-    /// // Register pending AST allocations, then register the arrow owner with the supplied flags.
-    /// // Move existing children into it separately; the owner must not own a scope yet.
     /// ```
     pub fn create_child_scope(
         &mut self,
@@ -283,19 +295,19 @@ impl<'a> TransformCtx<'_, 'a> {
             .create_child_scope(parent, owner, kind, flags)
     }
 
-    /// Transfer a scope to a new owner and kind while preserving its contents and identities.
+    /// Give a non-root scope a new owner, kind and flags. Its ID, parent,
+    /// bindings, references and child scopes stay intact. Neither owner may
+    /// own another scope. [`ScopeModel::convert_scope`] refreshes hoist
+    /// targets and function body links.
     ///
-    /// The caller must maintain strictness inheritance and update affected descendant flags separately.
-    /// The current owner must own only this scope; a replacement owner must not own another scope.
+    /// In this parameter default, the arrow takes over the static block's
+    /// scope, including the binding and read of `x`.
     ///
-    /// ```javascript
-    /// // Before: value and its uses belong to the static-block scope.
-    /// class C { static { let value = 1; use(value); } }
-    /// // After: reuse that scope for the generated arrow instead of rebuilding bindings.
-    /// class C { static #_ = (() => { let value = 1; use(value); })(); }
-    /// // Register pending AST allocations, replace the StaticBlock owner and change kind to Function.
-    /// // Keep ScopeId, parent, bindings, references and child scopes; refresh hoist/body links.
-    /// // The caller supplies arrow flags, including arguments_barrier = false.
+    /// ```js
+    /// // Before
+    /// function f(C = class { static { let x = 1; use(x); } }) {}
+    /// // After
+    /// function f(C = class { static #_ = (() => { let x = 1; use(x); })(); }) {}
     /// ```
     pub fn convert_scope(
         &mut self,
@@ -308,19 +320,18 @@ impl<'a> TransformCtx<'_, 'a> {
         self.state.semantic.convert_scope(scope, owner, kind, flags);
     }
 
-    /// Move a retained subtree's evaluations between scopes and reparent child scopes while preserving identities.
+    /// Walk the typed `root` to move only references evaluated in `from`,
+    /// preserving their IDs and resolved symbols. Reparent direct child
+    /// scopes of `from` within the subtree. Move declarations separately.
     ///
-    /// Scope flags stay unchanged; the caller must maintain strictness inheritance in affected scopes.
+    /// The reads of `use` and the first `x` move to the class scope. The
+    /// arrow changes parent but still owns the second read of `x`.
     ///
-    /// ```javascript
-    /// // Before: use and value execute in a static-block scope; the arrow owns a nested scope.
-    /// class C { static { use(value, () => value); } }
-    /// // After: the caller reuses the whole call in the class scope.
-    /// class C { static #_ = use(value, () => value); }
-    /// // Move references directly in the block scope to the class scope, preserving their identities.
-    /// // Reparent the nested arrow scope to the class scope without moving its internal nodes/bindings.
-    /// // Move owned bindings separately, then attach through a setter or container.
-    /// // Pass the typed expression handle to reuse Traverse; NodeId alone has no traversal implementation.
+    /// ```js
+    /// // Before
+    /// function f(C = class { static { use(x, () => x); } }) {}
+    /// // After
+    /// function f(C = class { static #_ = use(x, () => x); }) {}
     /// ```
     pub fn move_subtree_to_scope(
         &mut self,
@@ -331,6 +342,19 @@ impl<'a> TransformCtx<'_, 'a> {
         self.move_subtree_with_references(root, from, to, |_, _, _, _| {});
     }
 
+    /// Retarget selected references without changing their IDs or scopes.
+    /// The new binding must have the same name and no uses yet. In this
+    /// simplified rewrite, `return C` must keep referring to the class even
+    /// if the outer binding read by `use(C)` is later reassigned.
+    ///
+    /// ```js
+    /// // Before
+    /// class C { self() { return C; } }
+    /// use(C);
+    /// // After
+    /// let C = class C { self() { return C; } };
+    /// use(C);
+    /// ```
     pub(crate) fn split_binding_uses(
         &mut self,
         from: SymbolId,
@@ -340,6 +364,8 @@ impl<'a> TransformCtx<'_, 'a> {
         self.state.semantic.split_binding_uses(from, to, select);
     }
 
+    /// The callback sees each reference in its original scope, including
+    /// reads inside nested closures. If `from == to`, skip the walk entirely.
     pub(crate) fn move_subtree_with_references(
         &mut self,
         root: impl TraverseWith<'a>,
@@ -360,32 +386,31 @@ impl<'a> TransformCtx<'_, 'a> {
         root.traverse_with(&mut mover, &mut TraverseCtx::new(self.ast, ()));
     }
 
-    /// Change an active non-root scope's parent while preserving its owner and internal identities.
+    /// Move a non-root scope under a parent outside its own subtree.
+    /// The block keeps its bindings and flags. Its hoist target changes
+    /// from `f` to the arrow. Descendants inherit the change up to the
+    /// next scope with its own hoist target.
     ///
-    /// Scope flags stay unchanged; the caller must maintain strictness inheritance in affected scopes.
-    ///
-    /// ```javascript
-    /// // Before: the inner block is a child of f's Function scope.
+    /// ```js
+    /// // Before
     /// function f() { { let value = 1; use(value); } }
-    /// // After: a generated arrow encloses the same inner block.
+    /// // After
     /// function f() { (() => { { let value = 1; use(value); } })(); }
-    /// // Reparent the block scope from f to the arrow without changing its contents.
-    /// // Reject cycles and refresh descendant hoist targets; functions keep their own targets.
     /// ```
     pub fn reparent_scope(&mut self, scope: ScopeId, parent: ScopeId) {
         self.state.semantic.reparent_scope(scope, parent);
     }
 
-    /// Retire an empty non-root scope and clear its detached owner's mapping without recycling its ID.
+    /// Retire an empty non-root scope and clear its owner's mapping. Move
+    /// any bindings, declarations, references and child scopes first. The
+    /// ID stays reserved. Use [`Self::convert_scope`] when a replacement
+    /// takes over the original body.
     ///
-    /// ```javascript
-    /// // Before: an empty static block still owns a scope.
+    /// ```js
+    /// // Before
     /// class C { static {} }
-    /// // After: the caller removes the block from the class body.
+    /// // After
     /// class C {}
-    /// // Require no remaining bindings, declarations, references or child scopes.
-    /// // Clear the block owner's mapping and mark its scope inactive; do not delete descendants.
-    /// // For a reused block body, convert_scope keeps the scope instead.
     /// ```
     pub fn remove_scope(&mut self, scope: ScopeId) {
         self.state.semantic.remove_scope(scope);

@@ -19,6 +19,7 @@ pub enum PolyfillMode {
 /// proposal from an older core-js release in place of a stable module.
 pub(super) type Id = u16;
 
+/// Runtime dependencies selected for an installed core-js release.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct PolyfillOptions {
     pub(super) mode: PolyfillMode,
@@ -34,9 +35,14 @@ pub(super) fn module_id(name: &str) -> Option<Id> {
 }
 
 impl PolyfillOptions {
-    /// Resolve a core-js 3 installation against runtime versions. An ES
-    /// edition describes syntax only. With no target, only forced modules
-    /// are injected. A query matching no releases leaves the file untouched.
+    /// Select modules for an installed core-js 3 release. A target must
+    /// specify engines or a Browserslist query. An ES edition alone
+    /// supplies no runtime data and returns an error.
+    ///
+    /// Set a module to `true` to force inclusion or `false` to exclude it.
+    /// With no target only forced modules are selected. In usage mode,
+    /// `proposals` enables proposal modules. A query matching no releases
+    /// returns `Ok(None)` and leaves the file untouched.
     pub fn resolve(
         mode: PolyfillMode,
         core_js: &str,

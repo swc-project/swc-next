@@ -1,3 +1,6 @@
+//! Each feature owns its rewrite and, where possible, a check for residual
+//! syntax. The driver fixes the order in which rewrites see each node.
+
 pub(crate) mod async_functions;
 pub(crate) mod bigint;
 pub(crate) mod class;

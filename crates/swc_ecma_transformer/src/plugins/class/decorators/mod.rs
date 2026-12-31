@@ -17,17 +17,22 @@ pub(super) use legacy::{Applications, prepare as prepare_legacy};
 use super::binding::{ClassBinding, index};
 use crate::context::{HelperKind, TransformCtx};
 
+/// Calling convention used by decorators in the input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DecoratorVersion {
+    /// Pass the decorated value and a context object.
     #[default]
     V2023_11,
+    /// Use the legacy TypeScript convention, including parameter decorators.
     Legacy,
 }
 
+/// Decorator lowering and optional runtime type metadata.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct DecoratorOptions {
+    /// Select the calling convention expected by the decorator functions.
     pub version: DecoratorVersion,
-    /// Emit design types for TypeScript legacy decorators.
+    /// Emit TypeScript design types. Only valid with [`DecoratorVersion::Legacy`].
     pub metadata: bool,
 }
 

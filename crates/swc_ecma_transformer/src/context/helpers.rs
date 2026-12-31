@@ -1,7 +1,7 @@
-//! Construct helper AST nodes through TransformCtx so their bindings and references
-//! are registered before the generated declarations are attached.
-//! The first use prepares and caches the declaration; Program exit queues it,
-//! and statement injection attaches it to the program body.
+//! Register one helper namespace on first use so each reference resolves
+//! immediately. At program exit, modules get a namespace import from
+//! `@swc-next/helpers` and scripts get a `require` call. Module conversion
+//! can then handle the import alongside the source dependencies.
 
 use super::{BoundIdentifier, TransformCtx, statement_injector::Anchor};
 use swc_next_ecma_ast::{
@@ -12,7 +12,6 @@ use swc_next_ecma_semantic::SymbolFlags;
 
 pub(crate) use swc_next_helpers::Helper as HelperKind;
 
-/// One external helper namespace, allocated on first use and attached once.
 #[derive(Default)]
 pub(crate) struct Helpers {
     namespace: Option<PreparedHelper>,
@@ -44,15 +43,8 @@ impl Helpers {
 }
 
 impl TransformCtx<'_, '_> {
-    /// Build a helper reference in `scope`, preparing its program-level binding
-    /// and declaration on first use. Later calls reuse that binding.
-    /// The declaration stays cached until `inject_helpers` queues it.
-    ///
-    /// Example references (assuming the generated names are available):
-    /// ```js
-    /// _swc_helpers._set_function_name
-    /// _swc_helpers._to_property_key
-    /// ```
+    /// Create a fresh property access in the evaluation scope, sharing the
+    /// program binding with all other helper uses.
     pub(crate) fn helper_reference(&mut self, helper: HelperKind, scope: ScopeId) -> Expr {
         let namespace = match self.state.helpers.bound_identifier() {
             Some(namespace) => namespace,
@@ -72,15 +64,9 @@ impl TransformCtx<'_, '_> {
         )
     }
 
-    /// Allocate a collision-free name and register its binding in program scope,
-    /// then build the detached import declaration. This allocates AST
-    /// nodes and semantic information without attaching the declaration.
-    ///
-    /// For example, if `_swc_helpers` already exists, prepare:
-    /// ```js
-    /// import * as _swc_helpers2 from "@swc-next/helpers";
-    /// ```
     fn prepare_external_helpers(&mut self) -> PreparedHelper {
+        // A source binding named `_swc_helpers` can shadow the namespace
+        // even inside a nested function. Reserve a file-wide name for it.
         let bound_identifier = BoundIdentifier::named(
             self,
             self.program_scope(),
@@ -132,29 +118,14 @@ impl TransformCtx<'_, '_> {
         }
     }
 
-    /// Move the cached namespace declaration into the program's statement queue.
-    /// This queues attachment only; `flush_statements` later prepends them.
-    /// Repeating this call without preparing more helpers queues nothing.
-    ///
-    /// Module output after flushing a used helper:
-    /// ```js
-    /// import * as _swc_helpers from "@swc-next/helpers";
-    /// const C = _swc_helpers._set_function_name(class {}, "C");
-    /// ```
+    /// Drain the prepared import or `require` into the statement queue.
+    /// Flushing that queue keeps the program's directives ahead of the helper.
     pub(crate) fn inject_helpers(&mut self, program: Program) {
         if let Some(statement) = self.state.helpers.take_statement() {
             self.inject_statement(program.node_id(), statement, Anchor::First);
         }
     }
 
-    /// Build a call that gives `target` the supplied runtime name, using the
-    /// supplied evaluation scope. Reuse or prepare the helper binding.
-    /// Both arguments are existing expressions, retained in their original order.
-    ///
-    /// For `target = class {}` and `name = "C"`, build:
-    /// ```js
-    /// _swc_helpers._set_function_name(class {}, "C")
-    /// ```
     pub(crate) fn call_set_function_name(
         &mut self,
         target: Expr,
@@ -165,21 +136,12 @@ impl TransformCtx<'_, '_> {
         self.call(callee, [Argument::Expr(target), Argument::Expr(name)])
     }
 
-    /// Build a property-key conversion call in the supplied evaluation scope.
-    /// Reuse or prepare the helper binding; the argument appears once.
-    ///
-    /// For `argument = getKey()`, build:
-    /// ```js
-    /// _swc_helpers._to_property_key(getKey())
-    /// ```
     pub(crate) fn call_to_property_key(&mut self, argument: Expr, scope: ScopeId) -> Expr {
         let callee = self.helper_reference(HelperKind::ToPropertyKey, scope);
         self.call(callee, [Argument::Expr(argument)])
     }
 
-    /// Wrap an existing callee and ordered arguments in a normal call expression,
-    /// growing its identity indexes. The callee and
-    /// arguments must already have their semantic information registered.
+    /// The callee and arguments must already have their references registered.
     pub(crate) fn call(
         &mut self,
         callee: Expr,
@@ -190,13 +152,7 @@ impl TransformCtx<'_, '_> {
             self.add_node(|ast| ast.call_expression(DUMMY_SP, callee, None, arguments, false)),
         )
     }
-    /// Wrap an existing helper binding and initializer in a detached `var`
-    /// declaration, retaining the registered binding identifier and its symbol.
-    ///
-    /// For the `_swc_helpers` binding and a require initializer, build:
-    /// ```js
-    /// var _swc_helpers = require("@swc-next/helpers");
-    /// ```
+
     pub(crate) fn var_statement(&mut self, binding: BindingIdentifier, init: Expr) -> Stmt {
         self.binding_statement(VariableKind::Var, binding, Some(init))
     }

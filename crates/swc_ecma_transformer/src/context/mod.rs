@@ -1,3 +1,7 @@
+//! Shared state for one program. Plug-ins register generated bindings and
+//! references as they build nodes. The driver attaches queued statements
+//! and class members when it leaves their containers.
+
 use swc_next_ecma_ast::{
     Ast, Diagnostic, GetSpan, NodeId, NodeKindData, ScopeId, Span, Stmt, TraverseMutCtx,
 };
@@ -221,12 +225,8 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
 }
 
 impl TransformCtx<'_, '_> {
-    /// Babel: t.inheritsComments(child, parent). Retain the child's attachments,
-    /// inherit the parent's leading/trailing attachments, and return the child.
-    /// The parent is being replaced; the AST stores one attachment per comment
-    /// rather than Babel's shared comment objects on both nodes. Inner comments
-    /// retain their existing child/token anchors; there is no inner-comment list.
-    /// Nodes use their span boundaries as attachment anchors, as in Normalizer.
+    /// Redirect comments anchored at the replaced parent's start to the
+    /// child's start. Existing child and interior anchors stay in place.
     pub fn inherits_comments<C: GetSpan, P: GetSpan>(&mut self, child: C, parent: P) -> C {
         if !self.ast.comments().is_empty() {
             self.state
@@ -236,7 +236,7 @@ impl TransformCtx<'_, '_> {
         child
     }
 
-    /// Append a prepared member; container_flush attaches the final range.
+    /// Append a member to the pending class body. The driver attaches the final list.
     pub fn push_container(&mut self, owner: ContainerOwnerChild) {
         match owner {
             ContainerOwnerChild::ClassBody((class_body, class_element)) => self
@@ -280,15 +280,9 @@ impl TransformCtx<'_, '_> {
         id
     }
 
-    /// Queue a prepared statement after a path on the current traversal stack.
-    /// Forward through expression statements, labels and exports to
-    /// anchor the insertion after the containing statement. The caller prepares
-    /// the statement's semantic information in its destination scope before
-    /// queueing it; the statement injector only defers attachment to the list.
-    ///
-    /// This covers statement-list insertion used by static-block lowering.
-    /// Expression rewriting and wrapping single-statement bodies require
-    /// separate mutation support.
+    /// Queue a statement after the enclosing statement on the current path.
+    /// Register its bindings and references in the destination scope first.
+    /// Insertion requires a statement list. Wrap a lone branch body first.
     pub fn insert_after(&mut self, path: NodeId, statement: Stmt) {
         self.insert_adjacent(path, statement, Anchor::After);
     }
@@ -321,6 +315,8 @@ impl TransformCtx<'_, '_> {
                 | NodeKindData::LabeledStatement(_)
                 | NodeKindData::ExportNamedDeclaration(_)
                 | NodeKindData::ExportDefaultDeclaration(_) => {
+                    // Only the outer statement occupies a slot in the list.
+                    // Keep a label or export attached to its original child.
                     anchor = parent;
                     continue;
                 }

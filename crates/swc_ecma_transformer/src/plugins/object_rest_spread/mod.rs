@@ -63,8 +63,9 @@ pub(crate) fn spread(
         };
 
         if pure {
-            // The batched helper alternates spreads and definitions. Consecutive
-            // operations of the same kind use a null placeholder.
+            // Batching evaluates all arguments before copying any properties.
+            // Only pure getters can move past later keys and initializers.
+            // In definition mode, null keeps spreads and definitions alternating.
             if !assign && expects_spread != spread.is_some() {
                 batch.push(Argument::Expr(
                     ctx.add_node(|ast| ast.expr_null_literal(DUMMY_SP)),

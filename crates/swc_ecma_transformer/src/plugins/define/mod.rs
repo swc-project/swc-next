@@ -1,3 +1,6 @@
+//! Match a read before descending into its operands. A replacement can
+//! expose new expressions to the remaining hooks.
+//!
 //! `cargo run --example define`
 //!
 //! ```js
@@ -27,8 +30,9 @@ struct Keys {
     import_meta: Option<usize>,
 }
 
-/// Validated global names, static paths and typeof expressions. Values are
-/// JavaScript expressions and may reference other keys in this configuration.
+/// Substitutions for reads of globals, static paths (including `import.meta`)
+/// and `typeof` expressions.
+/// Local value bindings and mutation targets are left intact.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct DefineOptions {
     reads: Keys,
@@ -38,6 +42,20 @@ pub struct DefineOptions {
 }
 
 impl DefineOptions {
+    /// Validate keys and parse replacement values as JavaScript expressions.
+    /// Include quotes in the expression to substitute a string literal.
+    /// Replacements can reference other keys. Expansion stops at a cycle.
+    ///
+    /// ```
+    /// use swc_next_ecma_transformer::DefineOptions;
+    ///
+    /// let defines = DefineOptions::new([
+    ///     ("__DEV__", "false"),
+    ///     ("process.env.NODE_ENV", r#""production""#),
+    /// ]).unwrap();
+    /// assert!(!defines.is_empty());
+    /// assert!(DefineOptions::new([("a + b", "1")]).is_err());
+    /// ```
     pub fn new<K: AsRef<str>, V: Into<String>>(
         options: impl IntoIterator<Item = (K, V)>,
     ) -> Result<Self, Vec<Diagnostic>> {
@@ -152,6 +170,7 @@ impl DefineOptions {
         }
     }
 
+    /// Returns `true` when no substitutions are configured.
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }

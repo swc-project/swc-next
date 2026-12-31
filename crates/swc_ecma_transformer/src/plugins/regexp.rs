@@ -1,29 +1,30 @@
+//! The constructor keeps unsupported syntax out of the parser. Evaluating
+//! the expression still requires runtime support for the pattern and flags.
+//!
 //! `cargo run --example dotall_regex`
 //!
 //! ```js
 #![doc = include_str!("../../examples/dotall_regex/input.js")]
 //! ```
-
+//!
 //! `cargo run --example sticky_regex`
 //!
 //! ```js
 #![doc = include_str!("../../examples/sticky_regex/input.js")]
 //! ```
-
+//!
 //! `cargo run --example unicode_regex`
 //!
 //! ```js
 #![doc = include_str!("../../examples/unicode_regex/input.js")]
 //! ```
-
+//!
 //! `cargo run --example unicode_sets_regex`
 //!
 //! ```js
 #![doc = include_str!("../../examples/unicode_sets_regex/input.js")]
 //! ```
 
-//! The constructor keeps unsupported syntax out of the parser. Evaluating
-//! the expression still requires runtime support for the pattern and flags.
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
@@ -119,8 +120,8 @@ fn capture_name(raw: &str) -> Cow<'_, Wtf8> {
     Cow::Owned(name)
 }
 
-// Before ES2020, group names in non-Unicode patterns were parsed as
-// individual code units. A plain BMP escape such as \u0078 is portable.
+// Engines that read group names one code unit at a time already accept
+// a plain BMP escape such as \u0078 in non-Unicode patterns.
 fn requires_unicode_name(name: &[u8]) -> bool {
     name.iter().any(|&byte| byte >= 0xf0)
         || memchr::memchr_iter(b'\\', name).any(|pos| {

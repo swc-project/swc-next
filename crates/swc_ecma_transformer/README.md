@@ -1,7 +1,9 @@
 # swc_ecma_transformer
 
-AST transformations for SWC Next, including TypeScript lowering and class
-static blocks. See the [transformer API](src/lib.rs) for options.
+This prototype lowers JavaScript, TypeScript and JSX on a shared traversal.
+It targets ES2015 and later. Output can preserve ES modules or use CommonJS,
+AMD, UMD or SystemJS. Some rewrites require [runtime helpers](../../packages/helpers).
+See the [design](docs/design.md) and [known limitations](docs/roadmap.md).
 
 ## Usage
 
@@ -14,7 +16,8 @@ cargo run --example logical_assignment -- input.js > output.js
 ```
 
 Examples isolate one transform. [Logical assignment](examples/logical_assignment)
-lowers `??=` and leaves the resulting `??` intact.
+lowers `??=` and leaves the resulting `??` intact. For combined transforms,
+see the [Rust API and runnable example](src/lib.rs).
 
 ## Testing
 

@@ -1,3 +1,6 @@
+//! Build the call before visiting its arguments so the driver can lower
+//! JSX children and expressions in props in the same traversal.
+//!
 //! `cargo run --example jsx`
 //!
 //! ```jsx

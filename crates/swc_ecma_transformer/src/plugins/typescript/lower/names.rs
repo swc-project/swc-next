@@ -21,6 +21,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         symbol: SymbolId,
     ) -> bool {
         let (ast, semantic, interner) = self.ctx.source_names();
+        // An enum or namespace wrapper can reuse its source name only if
+        // every occurrence resolves to that symbol. Include free reads so
+        // the generated parameter cannot capture one.
         let owners = self.state.source_name_owners.get_or_insert_with(|| {
             let mut owners = IndexVec::new();
             for (id, &name) in semantic.symbol_names().iter_enumerated() {

@@ -99,6 +99,8 @@ impl TransformCtx<'_, '_> {
         self.add_node(|ast| ast.formal_parameters(DUMMY_SP, items, rest, kind))
     }
 
+    /// Make room for statements in a concise arrow. The original expression
+    /// becomes the return value so injecting a temporary preserves the result.
     pub(crate) fn arrow_body(&mut self, node: ArrowFunctionExpression) -> FunctionBody {
         let body = node.body(self.ast);
         if let Some(body) = body.as_function_body(self.ast) {

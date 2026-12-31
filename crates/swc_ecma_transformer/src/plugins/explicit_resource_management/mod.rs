@@ -1,3 +1,6 @@
+//! Guard the lifetime of each resource with a finalizer so that returns,
+//! throws and loop exits also run disposal.
+//!
 //! `cargo run --example explicit_resource_management`
 //!
 //! ```js

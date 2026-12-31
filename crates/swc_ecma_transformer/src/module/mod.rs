@@ -19,29 +19,42 @@ use crate::{
 };
 use record::Module;
 
+/// Conversion of the runtime imports and exports left after lowering.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ModuleOptions {
+    /// Defaults to [`ModuleFormat::Preserve`].
     pub format: ModuleFormat,
+    /// How to interpret a dependency loaded from CommonJS.
     pub interop: ImportInterop,
+    /// Keep native `import()` in CommonJS and AMD output. UMD keeps it
+    /// by default and SystemJS delegates it to the module context.
     pub preserve_dynamic_import: bool,
 }
 
+/// Module wrappers with synchronous execution report a diagnostic for
+/// top-level `await` and leave the program unwrapped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ModuleFormat {
+    /// Leave the runtime module interface in place.
     #[default]
     Preserve,
+    /// Load dependencies with `require` and expose values through `exports`.
     CommonJs,
+    /// Register a factory and its dependencies with `define`.
     Amd,
+    /// Choose CommonJS, AMD or a global binding at load time.
     Umd,
+    /// Register live bindings and a possibly asynchronous `execute` function.
     SystemJs,
 }
 
+/// Interpretation of default and namespace imports from CommonJS.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ImportInterop {
-    /// Respect a dependency's __esModule marker.
+    /// Respect a dependency's `__esModule` marker.
     #[default]
     Babel,
-    /// The default export is the dependency's module.exports.
+    /// Use the dependency's `module.exports` as its default export.
     Node,
     /// Use the dependency's own properties without conversion.
     None,

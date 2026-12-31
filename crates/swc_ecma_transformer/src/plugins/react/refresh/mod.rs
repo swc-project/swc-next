@@ -49,6 +49,8 @@ impl TransformInput<'_, '_> {
         let mut signatures = SignatureTransformer::new(ast, semantic, options, interner, uid);
         program.visit_mut_children_with(&mut signatures);
         let runtime_import_anchor = signatures.program_signature_declaration();
+        // Refresh runs before the shared visitor. Bind its generated names
+        // before TypeScript and JSX resolve their runtime dependencies.
         self.analyze();
         runtime_import_anchor
     }

@@ -1,3 +1,6 @@
+//! Read the target once and keep the write in the short-circuited branch.
+//! Lowering `??=` exposes `??` to later hooks on the same expression.
+//!
 //! `cargo run --example logical_assignment`
 //!
 //! ```js

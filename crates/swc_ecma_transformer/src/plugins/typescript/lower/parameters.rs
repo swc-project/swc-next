@@ -178,9 +178,9 @@ fn make_assignment(ast: &mut Ast<'_>, property: BindingIdentifier) -> Expr {
     ast.expr_assignment_expression(DUMMY_SP, left, right, AssignmentOperator::Assign)
 }
 
-/// Keep parameter reads in the constructor's lexical environment. Direct
-/// super statements can inline them; other sites call a lazily emitted arrow
-/// defined in that environment, so nested bindings cannot capture the reads.
+/// Inline parameter reads after a direct `super()`. At nested call sites,
+/// use an arrow defined in the constructor so local bindings cannot
+/// capture those reads.
 struct SuperInjector<'lower, 'visit, 'ast> {
     lowerer: &'lower mut TypeScriptLowerer<'visit, 'ast>,
     properties: &'lower [BindingIdentifier],

@@ -50,6 +50,8 @@ impl JsxSelfContext {
                     .then(|| method.value(ast).node_id());
             }
             NodeKindData::Function(function) => {
+                // Reading `this` for JSX metadata before `super()` would throw.
+                // Arrows inherit this restriction from the constructor.
                 self.environment.allowed =
                     self.environment.derived_constructor != Some(function.node_id());
             }
