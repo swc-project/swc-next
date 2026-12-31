@@ -1893,13 +1893,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if call_type_is_noncompact(projected) {
             return Some(CallTypeArgumentLayout::OwnBreaks);
         }
-        let layout = if matches!(projected, TsTypeData::TsFunctionType(_)) {
-            CallTypeArgumentLayout::OwnBreaks
-        } else {
-            CallTypeArgumentLayout::TypeBody
-        };
         self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::ExpandableBody)
-            .then_some(layout)
+            .then_some(CallTypeArgumentLayout::TypeBody)
     }
 
     fn single_type_argument(&self, node: TsTypeParameterInstantiation) -> Option<TsType> {

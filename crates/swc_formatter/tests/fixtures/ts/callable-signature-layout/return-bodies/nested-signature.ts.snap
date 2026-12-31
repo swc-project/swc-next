@@ -6,11 +6,9 @@ type Handler = (id: Id) => (key: Key) => { ok: true } & { value: ResponseBody };
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":43}
 ---------- Output ----------
-type Handler = (
-  id: Id,
-) => (
-  key: Key,
-) => { ok: true } & {
+type Handler = (id: Id) => (key: Key) => {
+  ok: true;
+} & {
   value: ResponseBody;
 };
 

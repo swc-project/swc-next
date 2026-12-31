@@ -38,7 +38,10 @@ cb = vi.fn<
 ---------- Output ----------
 cb = vi.fn<
   (
-    data: { id: number; text: string },
+    data: {
+      id: number;
+      text: string;
+    },
     variables: { text: string },
   ) => void
 >();
@@ -48,7 +51,10 @@ cb = vi.fn<
 ---------- Output ----------
 cb = vi.fn<
   (
-    data: { id: number; text: string },
+    data: {
+      id: number
+      text: string
+    },
     variables: { text: string },
   ) => void
 >()
@@ -56,33 +62,37 @@ cb = vi.fn<
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":60}
 ---------- Output ----------
-cb = vi.fn<
-  (
-    data: { id: number; text: string },
-    variables: { text: string },
-  ) => void
->();
+cb =
+  vi.fn<
+    (
+      data: { id: number; text: string },
+      variables: { text: string },
+    ) => void
+  >();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":60,"semicolons":"as-needed"}
 ---------- Output ----------
-cb = vi.fn<
-  (
-    data: { id: number; text: string },
-    variables: { text: string },
-  ) => void
->()
+cb =
+  vi.fn<
+    (
+      data: { id: number; text: string },
+      variables: { text: string },
+    ) => void
+  >()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-cb = vi.fn<
-  (data: { id: number; text: string }, variables: { text: string }) => void
->();
+cb =
+  vi.fn<
+    (data: { id: number; text: string }, variables: { text: string }) => void
+  >();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-cb = vi.fn<
-  (data: { id: number; text: string }, variables: { text: string }) => void
->()
+cb =
+  vi.fn<
+    (data: { id: number; text: string }, variables: { text: string }) => void
+  >()

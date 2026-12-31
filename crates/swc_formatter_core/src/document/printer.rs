@@ -3,8 +3,8 @@
 use std::{fmt, range::Range};
 
 use super::{
-    AlignText, Condition, ConditionTarget, Doc, FlatSummary, Fragment, Group, GroupRequest,
-    Instruction, indent, instruction::IndentPart, layout::Mode, text::Text,
+    AlignText, Condition, ConditionTarget, Doc, FlatSummary, Fragment, Group, GroupId,
+    GroupRequest, Instruction, indent, instruction::IndentPart, layout::Mode, text::Text,
 };
 use crate::{IndentStyle, LineEnding, PrintOptions};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
@@ -173,6 +173,14 @@ struct PrintPosition<'a, 'pending> {
     has_line_suffix: bool,
 }
 
+struct Trial<'a, 'p> {
+    position: PrintPosition<'a, 'p>,
+    modes: &'p [GroupState],
+    stop: Option<GroupId>,
+    fills: &'p FillStack,
+    entries: &'p [Mode],
+}
+
 /// Live Fill layout decisions and their batch counts share one scope owner.
 /// Continuation probes only borrow `contexts`, whose representation stays small.
 #[derive(Default)]
@@ -264,16 +272,16 @@ impl<'a> Frame<'a> {
 }
 
 /// Owns live group and Fill scopes and the scratch space for probing their continuations.
-struct Layout<'a, const EXTENDED: bool> {
+struct Layout<'a, 'groups, const EXTENDED: bool> {
     probe: Probe<'a, EXTENDED>,
     line_width: usize,
     modes: ArenaVec<'a, GroupState>,
-    group_modes: &'a mut [Option<Mode>],
+    group_modes: &'groups mut [Option<Mode>],
     fills: FillStack,
     entries: Vec<Mode>,
 }
 
-impl<'a, const EXTENDED: bool> Layout<'a, EXTENDED> {
+impl<'a, const EXTENDED: bool> Layout<'a, '_, EXTENDED> {
     fn fits(
         &mut self,
         position: PrintPosition<'a, '_>,
@@ -425,6 +433,7 @@ impl<'a, S: Copy> Cursor<'a, S> {
         remaining: &mut &'a [Instruction<'a>],
         mode: &mut Mode,
         indent: &mut S,
+        floor: usize,
     ) -> Option<&'a Instruction<'a>> {
         loop {
             if let Some(element) = remaining.split_off_first() {
@@ -438,6 +447,9 @@ impl<'a, S: Copy> Cursor<'a, S> {
             {
                 *indent = scope.restore_indent;
                 self.suffix_scopes.pop();
+            }
+            if self.suspended.len() <= floor {
+                return None;
             }
             let parent = self.suspended.pop()?;
             *remaining = parent.remaining;
@@ -519,16 +531,26 @@ impl ConditionTarget {
     }
 }
 
-impl Condition {
+impl GroupId {
+    pub(super) fn measured_break(self, measured: &[Option<Mode>]) -> bool {
+        measured.get(self.index()) == Some(&Some(Mode::Break))
+    }
+}
+
+impl Condition<'_> {
     fn matches(
         self,
         current: Mode,
         groups: &[Option<Mode>],
+        measured: &[Option<Mode>],
         options: PrintOptions,
     ) -> Option<bool> {
         match self {
             Self::Break(target) => target.mode(current, groups).map(|mode| mode == Mode::Break),
             Self::IndentWidth(range) => Some(range.contains(options.indent_width)),
+            Self::MeasuredBreak(ids) => {
+                Some(ids.get().iter().any(|id| id.measured_break(measured)))
+            }
         }
     }
 }
@@ -839,13 +861,22 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
 ) -> Result<PrintResult, CursorError> {
     let mut text = String::new();
     let _ = text.try_reserve_exact(capacity);
+    let groups = group_slots(doc.allocator, doc.group_count as usize);
     if doc.root.rich_indent(options.indent_style) {
         print_impl::<EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
-            doc, options, line_width, target, text,
+            doc, options, line_width, target, text, groups, None,
         )
     } else {
-        print_impl::<EXTENDED, INDENT_SLOTS, SimpleIndent>(doc, options, line_width, target, text)
+        print_impl::<EXTENDED, INDENT_SLOTS, SimpleIndent>(
+            doc, options, line_width, target, text, groups, None,
+        )
     }
+}
+
+fn group_slots(allocator: &Allocator, count: usize) -> &mut [Option<Mode>] {
+    let mut slots = ArenaVec::with_capacity_in(count, allocator);
+    slots.resize(count, None);
+    slots.into_bump_slice_mut()
 }
 
 // Keep the interpreter's register allocation independent of syntax construction.
@@ -856,13 +887,22 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
     line_width: usize,
     target: Target,
     text: String,
+    group_modes: &mut [Option<Mode>],
+    trial: Option<Trial<'a, '_>>,
 ) -> Result<PrintResult, CursorError> {
     let Doc {
-        root,
-        allocator,
-        group_count,
-        ..
+        root, allocator, ..
     } = doc;
+    // Trials always print the initial alternatives. A single traversal also
+    // supplies any nested choices, without recursively starting more trials.
+    let measured =
+        if trial.is_none() && root.summary.0 & super::FragmentSummary::MEASURED_BREAKS != 0 {
+            let count = group_modes.len();
+            let (retained, trial) = group_slots(allocator, count * 2).split_at_mut(count);
+            Measurements { retained, trial }
+        } else {
+            Measurements::default()
+        };
     let elements = root.elements();
     const { assert!(INDENT_SLOTS == EXTENDED as usize) };
     let mut output = Output::<M, INDENT_SLOTS> {
@@ -881,22 +921,18 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
     let mut indent = M::State::default();
     let mut indents = ArenaVec::with_capacity_in(8, allocator);
     let modes = ArenaVec::with_capacity_in(8, allocator);
-    let group_count = group_count as usize;
-    let mut group_modes = ArenaVec::with_capacity_in(group_count, allocator);
-    group_modes.resize(group_count, None);
-    let group_modes = group_modes.into_bump_slice_mut();
     let mut mode = Mode::Break;
     let probe = Probe::<EXTENDED> {
         options,
+        measured,
         modes: Vec::new(),
         frames: Vec::new(),
         fills: Vec::new(),
         entries: Vec::new(),
-        // Source groups have their own instruction. Only independent states
-        // and indentation-dependent breaks need a table of group effects.
-        group_effects: root
-            .requires_group_analysis()
-            .then(|| super::breaks::analyze(elements, options)),
+        group_effects: root.requires_group_analysis().then(|| GroupEffects {
+            values: super::breaks::analyze(elements, options, &[]),
+            complete: true,
+        }),
     };
     let mut remaining = elements;
     let mut cursor = Cursor {
@@ -913,8 +949,24 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
         fills: FillStack::default(),
         entries: Vec::new(),
     };
+    // Fit probes may look through the end of the trial into the host's
+    // continuation. Printing must stop at the end of the candidate itself.
+    let mut floor = 0;
+    if let Some(trial) = &trial {
+        cursor.suspended.extend_from_slice(trial.position.pending);
+        cursor.suspended.push(trial.position.current);
+        floor = cursor.suspended.len();
+        layout.modes.extend_from_slice_copy(trial.modes);
+        layout
+            .fills
+            .contexts
+            .extend_from_slice(&trial.fills.contexts);
+        layout.fills.batches.extend_from_slice(&trial.fills.batches);
+        layout.entries.extend_from_slice(trial.entries);
+    }
     loop {
-        let Some(source_element) = cursor.next(&mut remaining, &mut mode, &mut indent) else {
+        let Some(source_element) = cursor.next(&mut remaining, &mut mode, &mut indent, floor)
+        else {
             if !suffixes.is_empty() {
                 remaining = flush_suffixes(
                     &mut suffixes,
@@ -1060,8 +1112,38 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
                 }
             }
             Instruction::Conditional(conditional) | Instruction::FlatConditional(conditional) => {
-                let Some(selected) = conditional.test.matches(mode, layout.group_modes, options)
-                else {
+                if mode == Mode::Break
+                    && let Condition::MeasuredBreak(ids) = conditional.test
+                    && ids
+                        .get()
+                        .iter()
+                        .any(|id| layout.probe.measured.retained.get(id.index()) == Some(&None))
+                {
+                    let margin = output.model.width(indent, options);
+                    layout.probe.measure_layout::<INDENT_SLOTS, M>(
+                        &doc,
+                        conditional,
+                        ids.get(),
+                        line_width.saturating_sub(margin),
+                        output.view.column.saturating_sub(margin),
+                        Trial {
+                            stop: match ids.get() {
+                                [only] => Some(*only),
+                                _ => None,
+                            },
+                            position: position(),
+                            modes: &layout.modes,
+                            fills: &layout.fills,
+                            entries: &layout.entries,
+                        },
+                    )?;
+                }
+                let Some(selected) = conditional.test.matches(
+                    mode,
+                    layout.group_modes,
+                    layout.probe.measured.retained,
+                    options,
+                ) else {
                     continue;
                 };
                 let fragment = conditional.branch(selected);
@@ -1137,6 +1219,14 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
                 let group_mode = if flat { Mode::Flat } else { Mode::Break };
                 if let Some(id) = id {
                     layout.group_modes[id.index()] = Some(group_mode);
+                    // Once the sole observed body has a mode, its contents
+                    // and the rest of the candidate cannot affect the choice.
+                    if trial.as_ref().is_some_and(|t| t.stop == Some(id)) {
+                        return Ok(PrintResult {
+                            text: output.text,
+                            cursor_range: None,
+                        });
+                    }
                 }
                 layout.modes.push(GroupState { restore_mode: mode });
                 mode = group_mode;
@@ -1301,17 +1391,19 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
         "document must close every indent scope"
     );
     debug_assert!(indents.is_empty(), "document must close every indent scope");
-    debug_assert!(
-        layout.modes.is_empty(),
-        "document must close every group scope"
+    debug_assert_eq!(
+        layout.modes.len(),
+        trial.as_ref().map_or(0, |t| t.modes.len())
     );
-    debug_assert!(
-        layout.fills.is_empty(),
-        "document must close every fill scope"
-    );
-    debug_assert!(
-        layout.entries.is_empty(),
-        "document must close every fill entry"
+    debug_assert!(match trial.as_ref() {
+        Some(t) =>
+            layout.fills.contexts.len() == t.fills.contexts.len()
+                && layout.fills.batches.len() == t.fills.batches.len(),
+        None => layout.fills.is_empty(),
+    });
+    debug_assert_eq!(
+        layout.entries.len(),
+        trial.as_ref().map_or(0, |t| t.entries.len())
     );
     debug_assert!(
         cursor.suffix_scopes.is_empty(),
@@ -1586,11 +1678,19 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
     }
 }
 
+#[derive(Default)]
+struct GroupEffects {
+    values: rustc_hash::FxHashMap<usize, bool>,
+    // In a complete analysis, an unvisited group belongs to an independent
+    // state and does not inherit breaks. A local trial only overrides its branch.
+    complete: bool,
+}
+
 // Use cached effects unless source group states or indentation choices
 // require a graph traversal for this print configuration.
 #[inline(always)]
 fn group_expands(
-    effects: &Option<rustc_hash::FxHashMap<usize, bool>>,
+    effects: &Option<GroupEffects>,
     request: GroupRequest,
     cached: super::BreakEffect,
     source: &Instruction<'_>,
@@ -1598,9 +1698,10 @@ fn group_expands(
     if let Some(effects) = effects {
         matches!(request, GroupRequest::Expanded)
             || effects
+                .values
                 .get(&(source as *const _ as usize))
                 .copied()
-                .unwrap_or(false)
+                .unwrap_or_else(|| !effects.complete && cached.preferred_breaks())
     } else {
         cached.preferred_breaks()
     }
@@ -1684,17 +1785,78 @@ impl ProbeWidth {
     }
 }
 
+/// Each trial also binds ordinary named groups. Only copy the modes that
+/// the enclosing choice watches, so other groups can refit in the new layout.
+#[derive(Default)]
+struct Measurements<'a> {
+    retained: &'a mut [Option<Mode>],
+    trial: &'a mut [Option<Mode>],
+}
+
 #[derive(Default)]
 struct Probe<'a, const EXTENDED: bool> {
     options: PrintOptions,
+    measured: Measurements<'a>,
     modes: Vec<GroupState>,
     frames: Vec<Frame<'a>>,
     fills: Vec<FillContext>,
     entries: Vec<Mode>,
-    group_effects: Option<rustc_hash::FxHashMap<usize, bool>>,
+    group_effects: Option<GroupEffects>,
 }
 
 impl<'a, const EXTENDED: bool> Probe<'a, EXTENDED> {
+    // Measure only this choice. Group IDs are unique within the document,
+    // so an outer trial can supply the results for nested choices as well.
+    #[inline(never)]
+    fn measure_layout<const INDENT_SLOTS: usize, M: IndentModel<'a>>(
+        &mut self,
+        doc: &Doc<'a>,
+        choice: &super::Conditional<'a>,
+        ids: &[GroupId],
+        width: usize,
+        column: usize,
+        trial: Trial<'a, '_>,
+    ) -> Result<(), CursorError> {
+        let scope = Doc {
+            root: choice.no,
+            ..*doc
+        };
+        let target = Target {
+            column,
+            cursors: CursorMode::Ignore,
+        };
+        print_impl::<EXTENDED, INDENT_SLOTS, M>(
+            scope,
+            self.options,
+            width,
+            target,
+            String::new(),
+            self.measured.trial,
+            Some(trial),
+        )?;
+        // Sibling bodies may have different modes. Retain each break before
+        // propagating it through the selected layout.
+        let mut broken = false;
+        for &id in ids {
+            let mode = self.measured.trial[id.index()];
+            self.measured.retained[id.index()] = mode;
+            broken |= mode == Some(Mode::Break);
+        }
+        if broken {
+            let effects =
+                super::breaks::analyze(choice.yes.elements(), self.options, self.measured.retained);
+            if let Some(previous) = &mut self.group_effects {
+                previous.values.extend(effects);
+            } else {
+                self.group_effects = Some(GroupEffects {
+                    values: effects,
+                    complete: false,
+                });
+            }
+        }
+        Ok(())
+    }
+
     fn fits<K: ProbeKind>(
         &mut self,
         request: ProbeRequest<'a, '_, K>,
@@ -1728,6 +1890,7 @@ impl<'a, const EXTENDED: bool> Probe<'a, EXTENDED> {
         }
         let Self {
             options,
+            measured,
             modes,
             frames,
             fills,
@@ -1894,7 +2057,7 @@ impl<'a, const EXTENDED: bool> Probe<'a, EXTENDED> {
                     }
                     let selected = conditional
                         .test
-                        .matches(mode, committed_groups, *options)
+                        .matches(mode, committed_groups, measured.retained, *options)
                         .unwrap_or(false);
                     let fragment = conditional.branch(selected);
                     cursor.enter(

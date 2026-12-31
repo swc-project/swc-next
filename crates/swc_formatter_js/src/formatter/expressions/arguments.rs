@@ -18,7 +18,7 @@ use crate::formatter::lists::{
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError, TrailingCommas,
-    document::{Fragment, Writer},
+    document::{Fragment, GroupId, Writer},
 };
 use callback::TestCallback;
 use swc_next_ecma_ast::{
@@ -366,6 +366,7 @@ impl ChainArgumentFacts {
 pub(super) struct RecordedChainArguments<'ast> {
     pub(super) arguments: FormattedArguments<'ast>,
     pub(super) facts: ChainArgumentFacts,
+    pub(super) type_breaks: &'ast [GroupId],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -373,9 +374,12 @@ pub(super) enum LastArgumentObservation {
     AllBreaks,
     /// No later value in the chain group can supply a competing source layout.
     SourceObject,
+    /// The final call also reports breaks in its type arguments.
+    FinalCall,
 }
 
-struct ChainRecording {
+struct ChainRecording<'ast> {
+    type_breaks: &'ast [GroupId],
     last_argument: LastArgumentObservation,
     facts: ChainArgumentFacts,
 }
@@ -906,12 +910,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<RecordedChainArguments<'ast>, FormatError> {
         let mut recording = last_argument.map(|last_argument| ChainRecording {
             last_argument,
+            type_breaks: &[],
             facts: ChainArgumentFacts::default(),
         });
         let arguments =
             self.format_observed_source_arguments(list, tail, recording.as_mut(), writer)?;
         Ok(RecordedChainArguments {
             arguments,
+            type_breaks: recording
+                .as_ref()
+                .map_or(&[][..], |recording| recording.type_breaks),
             facts: recording.map_or_else(ChainArgumentFacts::default, |recording| recording.facts),
         })
     }
@@ -968,7 +976,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list: &SourceArguments<'ast>,
         template: TemplateLiteral,
         span: Span,
-        recording: Option<&mut ChainRecording>,
+        recording: Option<&mut ChainRecording<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let gap = Span::new(list.delimiters.start + 1, span.start);
@@ -1016,7 +1024,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        recording: Option<&mut ChainRecording>,
+        recording: Option<&mut ChainRecording<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let Some(templates) = &self.embedded_templates else {
@@ -1034,7 +1042,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        recording: Option<&mut ChainRecording>,
+        recording: Option<&mut ChainRecording<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let ast = self.ast;
@@ -1066,13 +1074,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
+        recording: Option<&mut ChainRecording<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<bool, FormatError> {
         let opening = list.delimiters.start;
         let mut has_comments = tail.as_ref().is_some_and(|tail| !tail.comments.is_empty());
         let source_end = if let Some(types) = &list.type_arguments {
             has_comments |= types.has_comments();
-            self.format_expression_type_arguments(types, tail, writer)?;
+            if let Some(recording) = recording
+                && recording.last_argument == LastArgumentObservation::FinalCall
+                && self.options.object_wrap == crate::ObjectWrap::Preserve
+            {
+                let (_, groups) = writer.observe_breaks(|writer| {
+                    self.format_expression_type_arguments(types, tail, writer)
+                })?;
+                recording.type_breaks = groups;
+            } else {
+                self.format_expression_type_arguments(types, tail, writer)?;
+            }
             types.node.span(self.ast).end
         } else {
             tail.as_ref()
@@ -1135,11 +1154,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        mut recording: Option<&mut ChainRecording>,
+        mut recording: Option<&mut ChainRecording<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let ast = self.ast;
-        let has_outside_prefix = self.format_argument_prefix(list, tail, writer)?;
+        let has_outside_prefix =
+            self.format_argument_prefix(list, tail, recording.as_deref_mut(), writer)?;
         let SourceArguments {
             arguments,
             first,
@@ -1290,7 +1310,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             && recording.facts.breaks != ArgumentBreaks::Independent
                         {
                             let facts = &mut recording.facts;
-                            if recording.last_argument == LastArgumentObservation::SourceObject
+                            if recording.last_argument != LastArgumentObservation::AllBreaks
                                 && arguments.peek().is_none()
                                 && facts.breaks == ArgumentBreaks::ByWidth
                             {

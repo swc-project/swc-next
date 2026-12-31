@@ -73,40 +73,44 @@ function f() {
 {"indentStyle":"space","lineWidth":60}
 ---------- Output ----------
 function f() {
-  const cb = vi.fn<
-    (
-      data: { id: number; text: string },
-      variables: { text: string },
-    ) => void
-  >();
+  const cb =
+    vi.fn<
+      (
+        data: { id: number; text: string },
+        variables: { text: string },
+      ) => void
+    >();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":60,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  const cb = vi.fn<
-    (
-      data: { id: number; text: string },
-      variables: { text: string },
-    ) => void
-  >()
+  const cb =
+    vi.fn<
+      (
+        data: { id: number; text: string },
+        variables: { text: string },
+      ) => void
+    >()
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  const cb = vi.fn<
-    (data: { id: number; text: string }, variables: { text: string }) => void
-  >();
+  const cb =
+    vi.fn<
+      (data: { id: number; text: string }, variables: { text: string }) => void
+    >();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  const cb = vi.fn<
-    (data: { id: number; text: string }, variables: { text: string }) => void
-  >()
+  const cb =
+    vi.fn<
+      (data: { id: number; text: string }, variables: { text: string }) => void
+    >()
 }

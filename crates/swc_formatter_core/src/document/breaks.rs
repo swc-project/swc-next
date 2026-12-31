@@ -1,7 +1,7 @@
 //! Propagation facts for documents with independently selected group states.
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{Condition, Group, GroupRequest, Instruction};
+use super::{Condition, Group, GroupRequest, Instruction, layout::Mode};
 use crate::PrintOptions;
 
 type Key = (usize, usize, bool);
@@ -17,6 +17,7 @@ enum Event<'a> {
 pub(super) fn analyze<'a>(
     root: &'a [Instruction<'a>],
     options: PrintOptions,
+    measured: &[Option<Mode>],
 ) -> FxHashMap<usize, bool> {
     let mut groups = FxHashMap::default();
     let mut slices = FxHashMap::default();
@@ -63,6 +64,7 @@ pub(super) fn analyze<'a>(
                 };
                 if let Instruction::StartGroup {
                     request,
+                    id,
                     end_offset,
                     ..
                 } = element
@@ -73,9 +75,13 @@ pub(super) fn analyze<'a>(
                     if let Some(&effect) = groups.get(&key) {
                         *effects.last_mut().unwrap() |= effect;
                     } else {
-                        effects.push(matches!(request, GroupRequest::Expanded));
+                        effects.push(
+                            matches!(request, GroupRequest::Expanded)
+                                || id.is_some_and(|id| id.measured_break(measured)),
+                        );
                         events.push(Event::EndGroup(key));
-                        events.push(Event::Slice(&elements[index + 1..end], false));
+                        // The group key already identifies this inline slice.
+                        events.push(Event::Scan(&elements[index + 1..end], 0, false));
                     }
                     continue;
                 }
@@ -102,6 +108,11 @@ pub(super) fn analyze<'a>(
                             }
                             Condition::IndentWidth(range) => {
                                 let selected = c.branch(range.contains(options.indent_width));
+                                events.push(Event::Slice(selected.elements(), flat));
+                            }
+                            Condition::MeasuredBreak(ids) => {
+                                let selected = c
+                                    .branch(ids.get().iter().any(|id| id.measured_break(measured)));
                                 events.push(Event::Slice(selected.elements(), flat));
                             }
                         }

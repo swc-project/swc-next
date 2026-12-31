@@ -1,5 +1,5 @@
 import { readDocument } from "@swc-next/protocol/document";
-import { builders as b } from "prettier/doc";
+import { builders as b, printer, utils } from "prettier/doc";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const utf8Slice =
@@ -27,7 +27,7 @@ class FillEntry {
 
 // Private ABI v0. Keep the instruction tags in sync with document/encode.rs.
 // Share one variable-length reader per pass across all fragment ranges.
-function referenceReader(view, count, emit, children) {
+function referenceReader(view, count, emit, children, observe) {
   let offset;
   let end;
   const byte = () => {
@@ -44,6 +44,7 @@ function referenceReader(view, count, emit, children) {
     const id = integer();
     if (id >= count) throw invalid();
     children?.push(id);
+    observe?.(id);
     return id;
   };
   const referenceList = () => {
@@ -76,6 +77,18 @@ function referenceReader(view, count, emit, children) {
       case 21:
         emit(op, integer(), reference(), reference());
         break;
+      case 36: {
+        const length = integer();
+        if (!length || length > (end - offset) / 4) throw invalid();
+        const groups = children ? undefined : [];
+        for (let i = 0; i < length; i++) {
+          const id = integer();
+          if (!id) throw invalid();
+          groups?.push(id);
+        }
+        emit(op, groups, reference(), reference());
+        break;
+      }
       case 22: {
         const flags = byte();
         if (flags & ~3) throw invalid();
@@ -157,8 +170,6 @@ function readFragment(view, offset, end, emitFixed, readReference) {
   }
 }
 
-const ignoreInstruction = () => {};
-
 // Keep only the fragment ranges and references during indexing. Once ordered,
 // each fragment can decode straight into its Prettier Doc.
 function indexDocument(buffer) {
@@ -166,6 +177,10 @@ function indexDocument(buffer) {
   const references = [];
   let view;
   let readReference;
+  let tracked = false;
+  const indexReference = (op) => {
+    if (op === 36) tracked = true;
+  };
   const { stringPool, labelData } = readDocument(
     buffer,
     (fragmentView, start, end, count) => {
@@ -176,7 +191,7 @@ function indexDocument(buffer) {
         readReference ??= referenceReader(
           view,
           count,
-          ignoreInstruction,
+          indexReference,
           references,
         );
         readFragment(view, start, end, undefined, readReference);
@@ -190,6 +205,7 @@ function indexDocument(buffer) {
     order: fragments.length === 1 ? [0] : fragmentOrder(fragments, references),
     stringPool,
     labelData,
+    tracked,
   };
 }
 
@@ -199,7 +215,7 @@ export function decodeDoc(buffer, options = {}, labels = []) {
   const { tabWidth = 2, useTabs = false } = options;
   if (!Number.isInteger(tabWidth) || tabWidth < 0 || tabWidth > 64)
     throw new RangeError("Invalid tab width");
-  const { view, fragments, order, stringPool, labelData } =
+  const { view, fragments, order, stringPool, labelData, tracked } =
     indexDocument(buffer);
   const strings = new Map();
   const text = (start, length) => {
@@ -231,13 +247,17 @@ export function decodeDoc(buffer, options = {}, labels = []) {
     if (!Array.isArray(labels) || !Object.hasOwn(labels, id)) throw invalid();
     return labels[id];
   };
-  const docs = build(view, fragments, order, {
-    text,
-    group,
-    tabWidth,
-    useTabs,
-    label,
-  });
+  const context = { text, group, tabWidth, useTabs, label };
+  const trial = tracked ? new LayoutTrial(fragments.length) : undefined;
+  const docs = build(view, fragments, order, context, trial);
+  if (trial) {
+    trial.resolve(docs[0], group, {
+      tabWidth,
+      useTabs,
+      printWidth: options.printWidth ?? 80,
+      endOfLine: "lf",
+    });
+  }
   return { doc: docs[0], labelData, fragments: docs };
 }
 
@@ -330,7 +350,7 @@ function lineDoc(kind) {
 
 // Reuse frames by depth. Only their contents escape into the projected Doc.
 function resetScope(stack, depth, op, first, second) {
-  const frame = (stack[depth] ??= {});
+  const frame = (stack[depth] ??= { positions: undefined });
   frame.op = op;
   frame.first = first;
   frame.second = second;
@@ -344,18 +364,99 @@ function contents(frame) {
   return frame.parts ?? frame.single ?? [];
 }
 
-function build(
-  view,
-  fragments,
-  order,
-  { text, group, tabWidth, useTabs, label },
-) {
+// Keep the enclosing groups and the entire line around each choice. A hard
+// line fixes both the next column and the end of the preceding fit probe.
+// Only documents with measured choices need to track these positions.
+class LayoutTrial {
+  requested = new Set();
+  slots = [];
+
+  constructor(count) {
+    this.fragments = new Uint8Array(count);
+  }
+
+  mark(frame) {
+    const indices = (frame.positions ??= []);
+    indices.push(frame.parts?.length ?? (frame.single === undefined ? 0 : 1));
+  }
+
+  slot(draft, final, ids) {
+    const value = [draft];
+    this.slots.push({ value, final, ids });
+    return value;
+  }
+
+  finish(frame, parent, fragmentId) {
+    const indices = frame.positions;
+    frame.positions = undefined;
+    const doc = contents(frame);
+    if (parent) this.mark(parent);
+    else this.fragments[fragmentId] = 1;
+    if (!frame.parts || frame.op === 11) return doc;
+
+    const parts = [];
+    let end = 0;
+    for (const index of indices) {
+      if (index < end) continue;
+      let start = index;
+      while (start > end && doc[start] !== b.hardline) start--;
+      end = index + 1;
+      while (end < doc.length && doc[end] !== b.hardline) end++;
+      if (end < doc.length) end++;
+      for (let i = start; i < end; i++) parts.push(doc[i]);
+    }
+    return parts.length === doc.length ? doc : this.slot(parts, doc);
+  }
+
+  resolve(root, group, options) {
+    // Prettier propagates breaks in place. Save only the groups in the
+    // projected document, before restoring the omitted parts.
+    const groups = new Map();
+    const remember = (doc) => {
+      if (doc.type !== "group") return;
+      if (groups.has(doc)) return false;
+      groups.set(doc, doc.break);
+    };
+    utils.traverseDoc(root, remember, undefined, true);
+
+    const measured = this.measure(root, group, options);
+    for (const { value, final, ids } of this.slots) {
+      if (ids) {
+        if (!ids.some((id) => measured.has(id))) continue;
+        // The selected alternative can use the same IDs on different groups.
+        utils.traverseDoc(final, remember, undefined, true);
+      }
+      value[0] = final;
+    }
+
+    const retained = new Set(Array.from(measured, group));
+    for (const [doc, forced] of groups) {
+      if (!forced) doc.break = retained.has(doc.id);
+    }
+  }
+
+  measure(root, group, options) {
+    // Prettier keeps its group modes private. Collect just the requested
+    // choices past a line boundary, outside the measured text.
+    const decisions = Array.from(this.requested, (id) =>
+      b.ifBreak(`${id},`, "", { groupId: group(id) }),
+    );
+    const { cursorNodeText } = printer.printDocToString(
+      [root, b.hardlineWithoutBreakParent, b.cursor, decisions, b.cursor],
+      options,
+    );
+    return new Set(cursorNodeText.split(",").filter(Boolean).map(Number));
+  }
+}
+
+function build(view, fragments, order, context, trial) {
+  const { text, group, tabWidth, useTabs, label } = context;
   const docs = new Array(fragments.length);
   // A fragment may expose a single fill entry or a list of entries.
   // Track both by identity so ordinary Doc arrays stay intact.
   const entryDocs = new WeakSet();
   let current;
-  const stack = [{}];
+  const stack = [];
   let depth = 0;
   // Many scopes hold just one Doc. Keep it directly until a second
   // child appears. A fill always needs its array of parts.
@@ -425,7 +526,15 @@ function build(
         append(b.trim);
         break;
       case 28:
-        append(b.cursor);
+        // The measurement reserves both cursors for the group decisions.
+        append(trial ? trial.slot("", b.cursor) : b.cursor);
+        break;
+      case 36:
+        if (entryDocs.has(docs[second]) || entryDocs.has(docs[third]))
+          throw invalid();
+        for (const id of first) trial.requested.add(id);
+        trial.mark(current);
+        append(trial.slot(docs[third], docs[second], first));
         break;
       case 31: {
         if (entryDocs.has(docs[third]) || entryDocs.has(docs[fourth]))
@@ -470,7 +579,9 @@ function build(
           !(first === 4 && [7, 19, 32, 33, 35].includes(frame.op))
         )
           throw invalid();
-        const doc = contents(frame);
+        const doc = frame.positions
+          ? trial.finish(frame, current)
+          : contents(frame);
         switch (frame.op) {
           case 3:
             append(
@@ -575,8 +686,15 @@ function build(
     }
   }
 
+  const observe =
+    trial &&
+    ((id) => {
+      if (trial.fragments[id]) trial.mark(current);
+    });
   const readReference =
-    docs.length === 1 ? undefined : referenceReader(view, docs.length, emit);
+    docs.length === 1
+      ? undefined
+      : referenceReader(view, docs.length, emit, undefined, observe);
 
   // Every fragment starts and ends at the root scope.
   for (const id of order) {
@@ -585,7 +703,9 @@ function build(
     rootHasEntries = false;
     readFragment(view, start, end, emit, readReference);
     if (depth !== 0) throw invalid();
-    const doc = contents(current);
+    const doc = current.positions
+      ? trial.finish(current, null, id)
+      : contents(current);
     if (rootHasEntries) entryDocs.add(doc);
     docs[id] = doc;
   }

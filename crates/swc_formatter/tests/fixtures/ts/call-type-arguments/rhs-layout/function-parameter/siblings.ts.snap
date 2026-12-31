@@ -1,0 +1,81 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function setup() {
+  const onIterableInfiniteSpy = vi.fn<(args: { input: { lastEventId?: number }; other: { lastEventId?: number } }) => void>();
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":37}
+---------- Output ----------
+function setup() {
+  const onIterableInfiniteSpy =
+    vi.fn<
+      (args: {
+        input: {
+          lastEventId?: number;
+        };
+        other: {
+          lastEventId?: number;
+        };
+      }) => void
+    >();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":38}
+---------- Output ----------
+function setup() {
+  const onIterableInfiniteSpy = vi.fn<
+    (args: {
+      input: {
+        lastEventId?: number;
+      };
+      other: {
+        lastEventId?: number;
+      };
+    }) => void
+  >();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":39}
+---------- Output ----------
+function setup() {
+  const onIterableInfiniteSpy = vi.fn<
+    (args: {
+      input: {
+        lastEventId?: number;
+      };
+      other: {
+        lastEventId?: number;
+      };
+    }) => void
+  >();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+function setup() {
+  const onIterableInfiniteSpy =
+    vi.fn<
+      (args: {
+        input: { lastEventId?: number };
+        other: { lastEventId?: number };
+      }) => void
+    >();
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function setup() {
+  const onIterableInfiniteSpy =
+    vi.fn<
+      (args: {
+        input: { lastEventId?: number };
+        other: { lastEventId?: number };
+      }) => void
+    >();
+}

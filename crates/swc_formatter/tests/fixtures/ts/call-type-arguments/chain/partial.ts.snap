@@ -1,0 +1,44 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+expectTypeOf(module.getOptions!).parameter(0).toEqualTypeOf<Partial<{ enabled?: boolean | undefined, timeout?: string | number | undefined }> | undefined>();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+expectTypeOf(module.getOptions!).parameter(0).toEqualTypeOf<
+  | Partial<{
+      enabled?: boolean | undefined;
+      timeout?: string | number | undefined;
+    }>
+  | undefined
+>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100}
+---------- Output ----------
+expectTypeOf(module.getOptions!)
+  .parameter(0)
+  .toEqualTypeOf<
+    Partial<{ enabled?: boolean | undefined; timeout?: string | number | undefined }> | undefined
+  >();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":120}
+---------- Output ----------
+expectTypeOf(module.getOptions!)
+  .parameter(0)
+  .toEqualTypeOf<Partial<{ enabled?: boolean | undefined; timeout?: string | number | undefined }> | undefined>();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"objectWrap":"collapse"}
+---------- Output ----------
+expectTypeOf(module.getOptions!)
+  .parameter(0)
+  .toEqualTypeOf<
+    | Partial<{
+        enabled?: boolean | undefined;
+        timeout?: string | number | undefined;
+      }>
+    | undefined
+  >();

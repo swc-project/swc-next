@@ -160,6 +160,7 @@ impl FragmentSummary {
     // Both bindings and references require renaming on document import.
     const HAS_GROUP_IDS: u16 = 1 << 13;
     const HAS_SUFFIX_BOUNDARY: u16 = 1 << 14;
+    const MEASURED_BREAKS: u16 = 1 << 15;
 
     // Structural transforms visit even the inactive states of a source group.
     const STRUCTURAL: u16 =

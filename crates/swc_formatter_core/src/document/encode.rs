@@ -316,6 +316,13 @@ impl<'a> Encoder<'a> {
                         Condition::IndentWidth(IndentRange { min, max }) => {
                             output.extend([31, min, max])
                         }
+                        Condition::MeasuredBreak(ids) => {
+                            output.push(36);
+                            word(output, ids.get().len());
+                            for &id in ids.get() {
+                                group(output, Some(id));
+                            }
+                        }
                     }
                     let flat = matches!(element, Instruction::FlatConditional(_));
                     word(output, self.reference(conditional.yes.elements(), flat));

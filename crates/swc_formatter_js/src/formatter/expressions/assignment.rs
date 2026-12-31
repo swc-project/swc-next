@@ -19,7 +19,10 @@ use crate::formatter::comments::{
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 use crate::formatter::types::generics::CallTypeArgumentLayout;
-use crate::{FormatError, document::Writer};
+use crate::{
+    FormatError,
+    document::{Writer, record},
+};
 use swc_next_ecma_ast::{
     AssignmentExpression, Comment, CommentKind, Expr, ExprData, GetSpan, MemberExpression,
     PropertyKeyData, Span, UnaryExpression,
@@ -143,13 +146,30 @@ impl RhsLayout {
         right: impl FnOnce(&mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
         if matches!(self, Self::GenericCall) {
-            let (call, result) = writer.record_with_value(right)?;
-            let layout = if call.preferred_breaks() || call.try_flat().is_none() {
-                Self::Fluid
-            } else {
+            let ((call, result), breaks) =
+                writer.observe_breaks(|writer| writer.record_with_value(right))?;
+            if call.preferred_breaks() || call.has_intrinsic_lines() {
+                Self::Fluid.write(writer, separator, |writer| writer.write_fragment(call));
+            } else if breaks.is_empty() {
                 Self::BreakAfterOperator
-            };
-            layout.write(writer, separator, |writer| writer.write_fragment(call));
+                    .write(writer, separator, |writer| writer.write_fragment(call));
+            } else {
+                // Let the entire call move below the operator first. If a type
+                // body still expands, keep that break and re-fit the prefix.
+                let gap = record(writer, separator);
+                let mut candidate = |layout: Self| {
+                    record(writer, |writer| {
+                        layout.write(
+                            writer,
+                            |writer| writer.write_fragment(gap),
+                            |writer| writer.write_fragment(call),
+                        );
+                    })
+                };
+                let continuation = candidate(Self::BreakAfterOperator);
+                let fluid = candidate(Self::Fluid);
+                writer.if_measured_break(breaks, fluid, continuation);
+            }
             Ok(result)
         } else if matches!(self, Self::Fluid) && constraint == LineConstraint::SameLine {
             separator(writer);
@@ -1756,15 +1776,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return match layout {
                 CallTypeArgumentLayout::OwnBreaks => RhsLayout::Fluid,
-                CallTypeArgumentLayout::TypeBody => {
-                    // Once the type body expands on a continuation, it acquires a
-                    // source-preferred break. Keep that continuation on the next pass.
-                    if self.line_breaks(boundary.operator_span.end, boundary.right_start) != 0 {
-                        RhsLayout::BreakAfterOperator
-                    } else {
-                        RhsLayout::GenericCall
-                    }
-                }
+                CallTypeArgumentLayout::TypeBody => RhsLayout::GenericCall,
             };
         }
         let prefix_start = boundary

@@ -5,7 +5,7 @@ pub(super) mod runs;
 use rustc_hash::FxHashSet;
 
 use super::{
-    Fragment, Group, GroupRequest, Instruction as I, Text,
+    Condition, Fragment, Group, GroupRequest, Instruction as I, Text,
     transform::{Operation, children, key},
 };
 
@@ -202,7 +202,9 @@ fn any_in_primary_elements<'a>(elements: &'a [I<'a>], predicate: impl Fn(I<'a>) 
                     }
                     I::Conditional(c) | I::FlatConditional(c) => {
                         let flat = matches!(element, I::FlatConditional(_));
-                        enter(c.yes, flat);
+                        if !matches!(c.test, Condition::MeasuredBreak(_)) {
+                            enter(c.yes, flat);
+                        }
                         enter(c.no, flat);
                     }
                     I::CompactGroup(group) => enter(group.primary(), false),
