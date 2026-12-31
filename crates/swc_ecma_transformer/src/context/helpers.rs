@@ -194,18 +194,27 @@ impl TransformCtx<'_, '_> {
     /// var _swc_helpers = require("@swc-next/helpers");
     /// ```
     pub(crate) fn var_statement(&mut self, binding: BindingIdentifier, init: Expr) -> Stmt {
+        self.binding_statement(VariableKind::Var, binding, Some(init))
+    }
+
+    pub(crate) fn binding_statement(
+        &mut self,
+        kind: VariableKind,
+        binding: BindingIdentifier,
+        init: Option<Expr>,
+    ) -> Stmt {
         let declarator = self.add_node(|ast| {
             ast.variable_declarator(
                 DUMMY_SP,
                 BindingPattern::BindingIdentifier(binding),
                 None,
-                Some(init),
+                init,
                 false,
             )
         });
         let declarators = self.ast.add_sub_range([declarator]);
         Stmt::Declaration(Decl::VariableDeclaration(self.add_node(|ast| {
-            ast.variable_declaration(DUMMY_SP, VariableKind::Var, declarators, false)
+            ast.variable_declaration(DUMMY_SP, kind, declarators, false)
         })))
     }
 }

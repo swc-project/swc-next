@@ -1,7 +1,6 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArrowFunctionBody, BindingIdentifier, BindingPattern, DUMMY_SP, Decl, NodeId, NodeKindData,
-    Stmt, SubRange, VariableKind,
+    BindingIdentifier, BindingPattern, DUMMY_SP, Decl, NodeId, NodeKindData, Stmt, VariableKind,
 };
 
 use crate::context::TransformCtx;
@@ -83,22 +82,7 @@ impl TransformCtx<'_, '_> {
 
         let mut container = self.ast.kind_data(container_id);
         if let NodeKindData::ArrowFunctionExpression(arrow) = container {
-            let arrow_body = arrow.body(self.ast);
-            let body = match arrow_body.as_function_body(self.ast) {
-                Some(body) => body,
-                None => {
-                    let expression = arrow_body
-                        .as_expr(self.ast)
-                        .expect("concise arrow expression");
-                    // scope.push in a concise arrow needs a statement body while
-                    // retaining the expression as the arrow's completion value.
-                    let ret = self.add_node(|ast| ast.return_statement(DUMMY_SP, Some(expression)));
-                    let statements = self.ast.add_sub_range([Stmt::ReturnStatement(ret)]);
-                    self.add_node(|ast| ast.function_body(DUMMY_SP, SubRange::empty(), statements))
-                }
-            };
-            arrow.set_body(self.ast, ArrowFunctionBody::FunctionBody(body));
-            arrow.set_expression(self.ast, false);
+            let body = self.arrow_body(arrow);
             container = NodeKindData::FunctionBody(body);
         }
 

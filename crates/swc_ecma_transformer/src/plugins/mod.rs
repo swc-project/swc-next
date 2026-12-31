@@ -1,3 +1,4 @@
+pub(crate) mod async_functions;
 pub(crate) mod class;
 pub(crate) mod exponentiation;
 pub(crate) mod export_namespace_from;

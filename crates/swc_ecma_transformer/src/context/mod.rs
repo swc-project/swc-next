@@ -6,6 +6,7 @@ mod bindings;
 mod comments;
 mod container;
 mod expression;
+mod function;
 mod helpers;
 mod intern;
 mod semantic;

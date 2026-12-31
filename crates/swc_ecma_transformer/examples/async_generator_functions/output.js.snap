@@ -1,0 +1,22 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import * as _swc_helpers from "@swc-next/helpers";
+export function stream(_arg) {
+  return _swc_helpers._async_generator(function* (items) {
+    yield yield new _swc_helpers._await(first());
+    {
+      const _iterator = _swc_helpers._for_await(items);
+      try {
+        while (_iterator.advance(yield new _swc_helpers._await(_iterator.next()))) {
+          const item = _iterator.value;
+          yield* _swc_helpers._async_generator_delegate(item);
+        }
+      } catch (_error) {
+        _iterator.fail(_error);
+      } finally {
+        if (_iterator.closing()) yield new _swc_helpers._await(_iterator.close());
+      }
+    }
+  }, this, arguments, new.target);
+}

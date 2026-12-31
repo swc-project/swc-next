@@ -2,10 +2,9 @@ use swc_next_ecma_ast::{
     BinaryOperator, BindingPattern, DUMMY_SP, Decl, FormalParameterPattern, FormalParameters,
     NodeKindData, Stmt, VariableKind,
 };
-use swc_next_ecma_semantic::SymbolFlags;
 
 use super::{Lowerer, Rest};
-use crate::context::{Anchor, BoundIdentifier, TransformCtx};
+use crate::context::{Anchor, TransformCtx};
 
 impl Rest {
     pub(crate) fn exit_formal_parameters(
@@ -37,7 +36,7 @@ impl Rest {
             if declarations.is_empty() && !self.contains(pattern) {
                 continue;
             }
-            let temp = parameter(ctx);
+            let temp = ctx.parameter("_param");
             param.set_pattern(
                 ctx.ast,
                 FormalParameterPattern::BindingIdentifier(temp.identifier),
@@ -68,7 +67,7 @@ impl Rest {
             if self.contains(pattern)
                 || (!declarations.is_empty() && !pattern.is_binding_identifier(ctx.ast))
             {
-                let temp = parameter(ctx);
+                let temp = ctx.parameter("_param");
                 rest.set_argument(
                     ctx.ast,
                     FormalParameterPattern::BindingIdentifier(temp.identifier),
@@ -89,13 +88,4 @@ impl Rest {
             );
         }
     }
-}
-
-fn parameter(ctx: &mut TransformCtx<'_, '_>) -> BoundIdentifier {
-    BoundIdentifier::named(
-        ctx,
-        ctx.current_scope(),
-        "_param",
-        SymbolFlags::PARAMETER | SymbolFlags::FUNCTION_SCOPED_VAR,
-    )
 }

@@ -5,6 +5,12 @@ pub const MODULE: &str = "@swc-next/helpers";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Helper {
+    ForAwait,
+    AsyncGeneratorDelegate,
+    AsyncGenerator,
+    Await,
+    SuperReference,
+    Async,
     IterableWithGaps,
     ObjectSpread,
     ObjectSpreadProps,
@@ -16,6 +22,12 @@ pub enum Helper {
 impl Helper {
     pub const fn name(self) -> &'static str {
         match self {
+            Self::ForAwait => "_for_await",
+            Self::AsyncGeneratorDelegate => "_async_generator_delegate",
+            Self::AsyncGenerator => "_async_generator",
+            Self::Await => "_await",
+            Self::SuperReference => "_super_reference",
+            Self::Async => "_async",
             Self::IterableWithGaps => "_iterable_with_gaps",
             Self::ObjectSpread => "_object_spread",
             Self::ObjectSpreadProps => "_object_spread_props",

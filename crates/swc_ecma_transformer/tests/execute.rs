@@ -433,3 +433,268 @@ fn regexp() {
     let output = transform(input, options);
     assert!(output.contains("new RegExp("));
 }
+
+#[test]
+fn async_functions() {
+    let input = "async function f() {} try { new f() } catch (e) { console.log(e.name) }";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+
+    let input = "async function read(x, y = 1, z) { await 0; return [this.id, x, y, z, arguments.length] } read.call({id: 1}, 2).then(v => console.log(read.length, v))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+    assert!(!output.contains("await "));
+
+    let input = "async function bad({x}) { return x } try { bad(null).catch(e => console.log('rejected', e.name)) } catch (e) { console.log('thrown', e.name) }";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+
+    let input = "async function f() { try { await Promise.reject(1) } catch (x) { console.log(x); return await 2 } finally { console.log('end') } } f().then(console.log)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("await "));
+
+    let input = "async function f(input) { const {x, ...rest} = await input; return rest?.y ?? x } f({x:1,y:2}).then(console.log)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+    assert!(!output.contains("??"));
+
+    let input = "const f = async x => await x";
+    let output = transform(input, json!({"target": "es2017"}));
+    assert!(output.contains("async"));
+}
+
+#[test]
+fn async_arrow() {
+    let input = "async function outer(x) { return (async () => [this.id, arguments[0]])() } outer.call({id: 1}, 2).then(console.log, e => console.log(e.name))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+
+    let input = "function f(x) { return async (a, b = 3) => [await a, b, arguments[0], this.v] } const fn = f.call({v: 4}, 1); fn(2).then(v => console.log(fn.length, v))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("await "));
+
+    let input = "function F() { const f = async () => { await 0; return (() => [new.target === F, this instanceof F])() }; f().then(console.log) } new F()";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("await "));
+
+    let input = "class A {} class B extends A { constructor() { const read = async () => { await 0; return this instanceof B }; read().then(console.log); super(); } } new B()";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("await "));
+
+    let input = "const f = async () => { function g(x) { return [this.x, arguments[0]] } return g.call({x: 1}, await 2) }; f().then(console.log)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("await "));
+}
+
+#[test]
+fn async_method() {
+    let input = r#"
+        class A {
+            get value() { console.log("read", this.x); return this.x }
+            set value(v) { console.log("write", v); this.x = v }
+            add(n) { return this.x + n }
+        }
+        class B extends A {
+            async f(key) {
+                this.x = 2;
+                super[key] **= await 2;
+                return super.add(await super.value);
+            }
+        }
+        new B().f("value").then(console.log);"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("await "));
+    assert!(!output.contains("**"));
+
+    let input = "const o = {__proto__: {get() {return this.x}}, x: 4, async f() { return (async () => super.get?.())() }}; o.f().then(console.log)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("?."));
+}
+
+#[test]
+fn async_generators() {
+    let input = r#"
+        async function* stream(x) {
+            try {
+                const v = yield await x;
+                yield Promise.resolve(v);
+                return 3;
+            } finally { await 0; console.log("finished") }
+        }
+        const it = stream(1);
+        Promise.all([it.next(), it.next(2), it.next()]).then(console.log);"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+    assert!(!output.contains("await "));
+
+    let input =
+        "async function* f({x}) { yield x } try { f(null) } catch (e) { console.log(e.name) }";
+    let output = equivalent(input, "es2017");
+    assert!(!output.contains("async function"));
+
+    let input = "async function* f() { try { return Promise.reject(1) } catch (e) { yield e } } f().next().then(console.log, console.log)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+
+    let input = "async function* f() { try { yield Promise.reject(1) } catch (e) { yield e } } f().next().then(console.log)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+
+    let input = r#"
+        async function* inner() { yield 1; return 2 }
+        async function* outer() { yield* [Promise.resolve(0)]; return yield* inner() }
+        const it = outer();
+        Promise.all([it.next(), it.next(), it.next()]).then(console.log);"#;
+    let output = equivalent(input, "es2017");
+    assert!(!output.contains("async function"));
+
+    let input = r#"
+        const pending = Promise.resolve(3);
+        const source = {
+            [Symbol.asyncIterator]() { return this },
+            next() { return Promise.resolve({ value: pending, done: false }) }
+        };
+        async function* stream() { yield* source }
+        stream().next().then(step => console.log(step.value === pending, step.done));"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+
+    let input = r#"
+        async function* f() { try { yield 1; } finally { await 0; console.log("closed") } }
+        async function* g() { yield* f() }
+        const it = g();
+        Promise.all([it.next(), it.return(42), it.next()]).then(console.log);"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("async function"));
+
+    let input = "async function* f() { yield await 1 }";
+    let output = transform(input, json!({"features":{"async-to-generator":true}}));
+    assert!(output.contains("async function*"));
+
+    let input = "async function f() { return await 1 }";
+    let output = transform(
+        input,
+        json!({"features":{"async-generator-functions":true}}),
+    );
+    assert!(output.contains("async function"));
+}
+
+#[test]
+fn for_await() {
+    let input = r#"
+        async function run() {
+            const items = [];
+            outer: inner: for await (const x of [1, Promise.resolve(2), 3]) {
+                if (x === 2) continue outer;
+                items.push(() => x);
+                if (x === 3) break inner;
+            }
+            return items.map(f => f());
+        }
+        run().then(console.log);"#;
+    for target in ["es2015", "es2017"] {
+        let output = equivalent(input, target);
+        assert!(!output.contains("for await"));
+        assert_eq!(output.contains("async function"), target == "es2017");
+    }
+    let output = transform(input, json!({"target":"es2018"}));
+    assert!(output.contains("for await"));
+
+    let input = r#"
+        async function* stream() {
+            for await (const {x, ...rest} of [{x:1,y:2}]) yield rest;
+        }
+        stream().next().then(console.log);"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("for await"));
+    assert!(!output.contains("...rest"));
+
+    let input = "async function run() { let x; for await (x of [1,2]) { let x = 0; console.log(x) } console.log(x) } run()";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("for await"));
+
+    let input = "async function run() { for await (const x of [Promise.resolve(1)]) return x } run().then(console.log)";
+    let output = transform(input, json!({"features":{"async-to-generator": true}}));
+    assert!(!output.contains("for await"));
+    assert_eq!(execute(&output), execute(input));
+}
+
+#[test]
+fn for_await_close() {
+    let input = r#"
+        const log = [];
+        const value = Promise.resolve(1);
+        Object.defineProperty(value, "constructor", { get() { throw "resolve" } });
+        const source = {
+            [Symbol.iterator]() { return this },
+            next() { return { value } },
+            return() { log.push("close"); throw "close" }
+        };
+        async function run() { for await (const x of source) log.push(x) }
+        run().catch(reason => console.log(log, reason));
+        log.push("sync");"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("for await"));
+
+    let input = r#"
+        async function run(exit) {
+            const iter = {
+                [Symbol.asyncIterator]() { return this },
+                next() { return { value: 1 } },
+                return() { console.log("close", exit); return Promise.reject("failure") }
+            };
+            try {
+                for await (const x of iter) {
+                    if (exit === "throw") throw "body";
+                    if (exit === "break") break;
+                    return x;
+                }
+            } catch (e) { console.log(exit, e) }
+        }
+        run("throw").then(() => run("break")).then(() => run("return"));"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("for await"));
+
+    let input = r#"
+        async function run() {
+            const iter = {
+                [Symbol.asyncIterator]() { return this },
+                next() { return { get value() { throw "read" } } },
+                return() { console.log("close"); return {} }
+            };
+            for await (const x of iter) console.log(x);
+        }
+        run().catch(console.log);"#;
+    let output = equivalent(input, "es2017");
+    assert!(!output.contains("for await"));
+
+    let input = r#"
+        async function* inner() { try { yield 1 } finally { console.log("close") } }
+        async function* outer() { for await (const x of inner()) yield x }
+        const it = outer();
+        Promise.all([it.next(), it.return(42)]).then(console.log);"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("for await"));
+}
+
+#[test]
+fn for_await_bindings() {
+    let input = "const x = 1; async function f() { for await (const x of [x]) console.log(x) } f().catch(e => console.log(e.name))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("for await"));
+
+    let input = r#"
+        const x = "outer";
+        async function f() {
+            let read;
+            for await (const {x, ...rest} of (read = () => x, [{x: 1}])) console.log(x);
+            return read();
+        }
+        f().then(console.log, e => console.log(e.name));"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("for await"));
+
+    let input = r#"async function f() { for await (const x of [eval("x")]) console.log(x) } f().catch(e => console.log(e.name))"#;
+    let output = equivalent(input, "es2017");
+    assert!(!output.contains("for await"));
+}

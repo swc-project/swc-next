@@ -328,11 +328,31 @@ impl<'a> TransformCtx<'_, 'a> {
         from: ScopeId,
         to: ScopeId,
     ) {
+        self.move_subtree_with_references(root, from, to, |_, _, _, _| {});
+    }
+
+    pub(crate) fn split_binding_uses(
+        &mut self,
+        from: SymbolId,
+        to: SymbolId,
+        select: impl FnMut(ReferenceId) -> bool,
+    ) {
+        self.state.semantic.split_binding_uses(from, to, select);
+    }
+
+    pub(crate) fn move_subtree_with_references(
+        &mut self,
+        root: impl TraverseWith<'a>,
+        from: ScopeId,
+        to: ScopeId,
+        observe: impl FnMut(&Ast<'a>, &ScopeModel<'a>, ReferenceId, Reference),
+    ) {
         debug_assert!(self.semantic().is_scope_active(from) && self.semantic().is_scope_active(to));
         if from == to {
             return;
         }
         let mut mover = ScopeMover {
+            observe,
             semantic: &mut self.state.semantic,
             from,
             to,
@@ -372,14 +392,17 @@ impl<'a> TransformCtx<'_, 'a> {
     }
 }
 
-struct ScopeMover<'c, 'a> {
+struct ScopeMover<'c, 'a, F> {
+    observe: F,
     semantic: &'c mut ScopeModel<'a>,
     from: ScopeId,
     to: ScopeId,
 }
 
-impl<'a> Traverse<'a> for ScopeMover<'_, 'a> {
-    fn enter_node(&mut self, node: NodeId, _ctx: &mut TraverseCtx<'_, 'a>) {
+impl<'a, F: FnMut(&Ast<'a>, &ScopeModel<'a>, ReferenceId, Reference)> Traverse<'a>
+    for ScopeMover<'_, 'a, F>
+{
+    fn enter_node(&mut self, node: NodeId, ctx: &mut TraverseCtx<'_, 'a>) {
         if let Some(scope) = self.semantic.scope_of(node) {
             // Program scopes keep their fixed outer wrapper.
             if self.semantic.scope(scope).parent == Some(self.from)
@@ -388,11 +411,13 @@ impl<'a> Traverse<'a> for ScopeMover<'_, 'a> {
                 self.semantic.reparent_scope(scope, self.to);
             }
         }
-        if let Some(reference) = self.semantic.reference_of(node)
-            && self.semantic.reference(reference).scope == self.from
-        {
-            self.semantic
-                .move_reference_to_scope(reference, self.from, self.to);
+        if let Some(id) = self.semantic.reference_of(node) {
+            let reference = self.semantic.reference(id);
+            (self.observe)(ctx.ast, self.semantic, id, reference);
+            if reference.scope == self.from {
+                self.semantic
+                    .move_reference_to_scope(id, self.from, self.to);
+            }
         }
     }
 }

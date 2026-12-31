@@ -3,9 +3,9 @@
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentOperator, BindingProperty, BlockStatement, CallExpression,
     CatchClause, ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement,
-    ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan, LogicalOperator, NodeId,
-    NodeKindData, ObjectPattern, ObjectProperty, Program, StaticBlock, Stmt, SwitchCase,
-    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
+    ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan, LogicalOperator,
+    MemberExpression, NodeId, NodeKindData, ObjectPattern, ObjectProperty, Program, StaticBlock,
+    Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
     VariableDeclaration,
 };
 
@@ -13,9 +13,9 @@ use crate::{
     Assumptions, Feature, TransformInput, TransformerOptions, TransformerReturn,
     context::{ContainerOwner, TransformCtx, TransformerState},
     plugins::{
-        class::StaticBlocks, exponentiation, export_namespace_from, logical_assignment,
-        nullish_coalescing, object_rest_spread, optional_catch_binding, optional_chaining, react,
-        regexp, typescript,
+        async_functions::AsyncFunctions, class::StaticBlocks, exponentiation,
+        export_namespace_from, logical_assignment, nullish_coalescing, object_rest_spread,
+        optional_catch_binding, optional_chaining, react, regexp, typescript,
     },
 };
 
@@ -23,6 +23,7 @@ type Context<'c, 'a> = TraverseMutCtx<'c, 'a, TransformerState<'a>>;
 
 pub(crate) struct Driver<'o, 'a> {
     options: &'o TransformerOptions,
+    async_functions: AsyncFunctions,
     static_blocks: StaticBlocks,
     rest: object_rest_spread::Rest,
     react: Option<react::React<'o>>,
@@ -37,6 +38,7 @@ impl<'o, 'a> Driver<'o, 'a> {
     pub(crate) fn new(options: &'o TransformerOptions) -> Self {
         Self {
             options,
+            async_functions: AsyncFunctions::default(),
             static_blocks: StaticBlocks::default(),
             rest: object_rest_spread::Rest::new(options.assumptions),
             react: None,
@@ -204,6 +206,36 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         TraverseAction::Continue
     }
 
+    fn enter_function(
+        &mut self,
+        node: Function,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<Function> {
+        self.async_functions
+            .enter_function(node, self.options, &mut TransformCtx::new(ctx));
+        TraverseAction::Continue
+    }
+
+    fn enter_arrow_function_expression(
+        &mut self,
+        node: ArrowFunctionExpression,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<ArrowFunctionExpression> {
+        self.async_functions
+            .enter_arrow(node, self.options, &mut TransformCtx::new(ctx));
+        TraverseAction::Continue
+    }
+
+    fn exit_member_expression(
+        &mut self,
+        node: MemberExpression,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<MemberExpression> {
+        self.async_functions
+            .exit_member_expression(node, &mut TransformCtx::new(ctx));
+        TraverseAction::Continue
+    }
+
     fn exit_function(
         &mut self,
         node: Function,
@@ -212,6 +244,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).exit_function(node);
         }
+        self.async_functions
+            .exit_function(node, &mut TransformCtx::new(ctx));
         TraverseAction::Continue
     }
 
@@ -285,6 +319,12 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     }
 
     fn exit_stmt(&mut self, node: Stmt, ctx: &mut Context<'_, 'a>) -> TraverseAction<Stmt> {
+        if let Some(replacement) =
+            self.async_functions
+                .exit_stmt(node, self.options, &mut TransformCtx::new(ctx))
+        {
+            return TraverseAction::ReplaceSkip(replacement);
+        }
         if let Some(export) = node.as_export_all_declaration(ctx.ast)
             && self.options.should_lower(Feature::ExportNamespaceFrom)
             && let Some(import) = export_namespace_from::lower(export, &mut TransformCtx::new(ctx))
@@ -394,11 +434,14 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         }
         // Children are complete. Later hooks consume the replacement root
         // directly, including a nullish expression produced by logical assignment.
-        let mut result = node;
+        let mut result = self
+            .async_functions
+            .exit_expr(node, &mut ctx)
+            .unwrap_or(node);
         if self.options.should_lower(Feature::OptionalChaining)
-            && let Some(chain) = optional_chaining::chain(node, &ctx)
+            && let Some(chain) = optional_chaining::chain(result, &ctx)
         {
-            result = optional_chaining::lower(node, chain, self.options.assumptions, &mut ctx);
+            result = optional_chaining::lower(result, chain, self.options.assumptions, &mut ctx);
         }
         if let Some(assignment) = result.as_assignment_expression(ctx.ast)
             && self.options.should_lower(Feature::LogicalAssignment)
@@ -491,6 +534,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ArrowFunctionExpression> {
         TransformCtx::new(ctx).inject_statements_to(node.node_id());
+        self.async_functions
+            .exit_arrow(node, &mut TransformCtx::new(ctx));
         TraverseAction::Continue
     }
 
