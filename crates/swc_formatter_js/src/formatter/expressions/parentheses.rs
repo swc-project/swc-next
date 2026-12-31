@@ -980,6 +980,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .any(|comment| self.is_head_annotation(comment))
     }
 
+    /// Only the comment immediately before the opening parenthesis can make
+    /// this pair a JavaScript type cast. Other annotations still protect grouping.
+    pub(super) fn is_jsdoc_cast_start(&self, start: u32) -> bool {
+        !self.ast.is_ts()
+            && self.has_head_annotations
+            && self
+                .lexical_head_comments(self.split_source_comments_by_end(start).0, start)
+                .next()
+                .is_some_and(|comment| self.is_jsdoc_type_annotation(comment))
+    }
+
     // A single token has no smaller expression that can acquire the comment.
     // Keep the gap on one source line to preserve restricted productions.
     fn can_release_inline_comments(
@@ -2989,6 +3000,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 // A commented pair can use the same layout as generated grammar parentheses.
                 return matches!(kind, RetainedParentheses::Commented)
                     && self.parenthesis_edges_are_uncommented(boundary)
+                    && !self.is_jsdoc_cast_start(boundary.outer.start)
                     && self.annotation_body_has_own_indent(data);
             }
         };

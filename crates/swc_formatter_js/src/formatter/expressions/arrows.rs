@@ -541,6 +541,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 mode == ContentMode::Formatted
                     && first_statement.is_none()
                     && comment.kind == CommentKind::Block
+                    && !matches!(&body, PreparedArrowBody::Expression { content, .. }
+                        if matches!(content.data, ExprData::ParenthesizedExpression(pair)
+                            if self.is_jsdoc_cast_start(pair.span(self.ast).start)))
             })
             .and_then(|comment| {
                 let concise_start = match &body {
