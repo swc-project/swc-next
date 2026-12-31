@@ -1,7 +1,7 @@
 # Test suite
 
 The suite checks SWC Next against Test262, TypeScript, Babel, SWC, and Prettier
-fixtures.
+fixtures, plus the [ECMAScript execution corpus](https://github.com/magic-akari/ecma-exec-conformance).
 
 ## Rust conformance
 
@@ -20,6 +20,47 @@ mangling or lack reference output.
 
 Check for mismatches even when the command succeeds by reviewing the generated
 [snapshots](snapshots).
+
+## JavaScript execution conformance
+
+Run `exec` with the Node.js version from `.node-version` to compare the pinned
+execution corpus against SWC Next output. It exits with a nonzero status on
+differences. Pass a trusted local checkout to try new cases.
+
+```sh
+cargo run --locked -p testsuite --bin exec -- --filter optional-chaining --stage transform --target es2019 --show-output
+cargo run --locked -p testsuite --bin exec -- ../ecma-exec-conformance
+```
+
+Each fixture and each distinct output run in separate Node.js VM contexts.
+The runner checks normal and compact code generation, transformer v1 from
+ESNext through ES2015, and compression and mangling together and separately.
+Formatting uses Prettier defaults and two variations that omit optional
+semicolons or arrow parameter parentheses. The transform stage loads helpers
+from the pinned SWC fixture. To try another SWC checkout, set `SWC_HELPERS_DIR`
+to its `packages/helpers/esm` directory.
+
+A `.mjs` default export or `.cjs` module export can be plain data or a native
+Promise that fulfills with it. Use strings, numbers, booleans, bigints, null,
+undefined, arrays and plain objects with string keys. Keep the data acyclic.
+Observe collections and class instances through their data, e.g. export
+`[...map]` to check iteration order.
+
+The runner uses `util.types.isPromise` to check whether both exports are
+Promises or both are synchronous. It compares the data with
+`util.isDeepStrictEqual`, preserving array holes, missing properties and
+signed zero.
+
+Catch expected exceptions in the fixture and export the observable result.
+Uncaught exceptions, rejections and timeouts fail the check. The runner
+defers TS and JSX and supports only self-contained programs.
+
+Pair each fixture with a sidecar such as `case.mjs.json`. The `sources`,
+`topics` and `features` arrays describe provenance and support `--filter`.
+All selected stages run regardless of topic. Add
+`"variants": [{"classFields": "assign"}]` only when assignment should match
+the native export. Both `assign` and `define` force field lowering for an
+additional transform check.
 
 ## Formatter conformance
 
