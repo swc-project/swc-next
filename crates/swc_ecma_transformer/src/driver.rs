@@ -66,14 +66,18 @@ impl<'o, 'a> Driver<'o, 'a> {
         &mut self,
         mut input: TransformInput<'_, 'a>,
         output_model: bool,
-    ) -> TransformerReturn<'a> {
-        self.react = react::React::new(self.options, &mut input);
-        let jsx_roots = self.react.as_ref().map(react::React::implicit_roots);
+    ) -> TransformerReturn<'a>
+    where
+        'a: 'o,
+    {
+        let (react, mut jsx) = react::React::prepare(self.options, &mut input);
+        let dependencies = jsx.resolve(self.options, &input.semantic);
+        self.react = react;
         self.typescript = self.options.typescript.as_ref().map(|settings| {
             Box::new(typescript::TypeScript::new(
                 settings,
                 &mut input,
-                jsx_roots,
+                dependencies,
                 self.options.decorators,
                 self.options.define.is_some(),
             ))
@@ -96,10 +100,8 @@ impl<'o, 'a> Driver<'o, 'a> {
         // this AST and the context registers new scopes and references.
         let mut ctx = TraverseMutCtx::new(unsafe { ast.ast_mut() }, state);
         // Reserve implicit names before any statement expansion allocates a UID.
-        if let Some(roots) = jsx_roots {
-            for name in roots.into_iter().flatten() {
-                TransformCtx::new(&mut ctx).reserve_name(name);
-            }
+        for name in jsx.roots.into_iter().flatten() {
+            TransformCtx::new(&mut ctx).reserve_name(name);
         }
         if let Some(options) = &self.options.define {
             self.defines = Some(Box::new(Defines::new(
@@ -108,7 +110,8 @@ impl<'o, 'a> Driver<'o, 'a> {
             )));
         }
         let _ = program.traverse_mut_with(self, &mut ctx);
-        let converted = crate::module::convert(self.options, &mut ctx);
+        let converted = crate::module::convert(self.options, &jsx.imports, &mut ctx);
+        jsx.preserve_header(program, ctx.ast);
         TransformCtx::new(&mut ctx).finish();
         let TransformerState {
             mut semantic,

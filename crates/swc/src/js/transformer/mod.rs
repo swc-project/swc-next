@@ -550,6 +550,10 @@ pub enum JsxRuntime {
 )]
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsxConfig {
+    /// Retain JSX syntax while applying explicit React transforms.
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub preserve: Option<bool>,
     /// @default "automatic"
     #[cfg_attr(feature = "bridge", bridge(ts_type = "\"classic\" | \"automatic\""))]
     pub runtime: Option<JsxRuntime>,

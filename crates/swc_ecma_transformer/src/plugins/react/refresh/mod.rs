@@ -1,3 +1,9 @@
+//! `cargo run --example react_refresh`
+//!
+//! ```jsx
+#![doc = include_str!("../../../../examples/react_refresh/input.jsx")]
+//! ```
+
 use super::{ReactRefreshOptions, RuntimeBindings};
 use crate::{TransformInput, context::UidGenerator};
 use signatures::SignatureTransformer;

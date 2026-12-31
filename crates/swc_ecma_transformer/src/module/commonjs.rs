@@ -32,6 +32,7 @@ pub(super) fn emit(module: Module<'_>, program: Program, ctx: &mut TransformCtx<
             output.push(ctx.statement(value));
         }
     }
+    module.bind_factories(&mut output, ctx);
     module.export_dependencies(exports, &mut output, ctx);
     if let Some(name) = module.loader {
         let require = ctx.ident("require");

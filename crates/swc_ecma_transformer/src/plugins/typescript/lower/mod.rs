@@ -1,6 +1,6 @@
 //! File-wide decisions are made against the input bindings. All mutations
 //! borrow the same context as the JavaScript and React hooks.
-use super::analysis::{self, TypeScriptAnalysis};
+use super::analysis::TypeScriptAnalysis;
 use crate::{
     TransformInput,
     context::{StringId, TransformCtx, TransformerState},
@@ -43,7 +43,7 @@ impl<'ast> TypeScript<'ast> {
     pub(crate) fn new(
         settings: &super::TypeScriptOptions,
         input: &mut TransformInput<'_, 'ast>,
-        jsx_roots: Option<[Option<&str>; 2]>,
+        dependencies: FxHashSet<SymbolId>,
         decorators: Option<crate::DecoratorOptions>,
         defines: bool,
     ) -> Self {
@@ -59,8 +59,6 @@ impl<'ast> TypeScript<'ast> {
             ast.clear_attached_comments();
             TypeScriptAnalysis::default()
         } else {
-            let dependencies =
-                analysis::jsx_dependencies(program, ast, &input.semantic, &settings.jsx, jsx_roots);
             TypeScriptAnalysis::analyze(program, ast, &input.semantic, settings, dependencies)
         };
         Self {

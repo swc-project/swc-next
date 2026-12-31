@@ -61,6 +61,7 @@ impl Factory {
                 }
             }
         }
+        module.bind_factories(&mut body, ctx);
         if let Some(exports) = exports {
             module.export_dependencies(exports, &mut body, ctx);
         }

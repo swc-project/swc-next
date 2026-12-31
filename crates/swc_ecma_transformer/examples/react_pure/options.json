@@ -5,6 +5,7 @@
   "transformer": {
     "typescript": false,
     "jsx": {
+      "preserve": true,
       "pure": true
     }
   }

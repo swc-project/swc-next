@@ -269,6 +269,11 @@ fn tsx_composition() {
 #[test]
 fn jsx_runtime_imports() {
     let input = "import React from 'react'; export const view = <div />";
+    let output = tsx(input, json!({"jsx":{"preserve":true,"pure":true}}));
+    assert!(output.contains("import React"));
+    assert!(output.contains("<div"));
+    assert!(!output.contains("jsx-runtime"));
+
     let output = tsx(input, json!({"jsx": {"runtime":"classic"}}));
     assert!(output.contains("import React"));
     assert!(output.contains("React.createElement"));
@@ -291,6 +296,37 @@ fn jsx_runtime_imports() {
     );
     assert!(output.contains("import.meta.h("));
     assert!(!output.contains("import React"));
+}
+
+#[test]
+fn preserved_jsx() {
+    let preserve = json!({"jsx":false, "target":"es2015"});
+    let classic = json!({"jsx":{"runtime":"classic"}});
+    let input = "/** @jsx _ref */\nconst el = <X title={get()?.title} />";
+    let output = tsx(input, preserve.clone());
+    assert!(output.starts_with("/** @jsx _ref */"));
+    assert!(!output.contains("var _ref;"));
+    let lowered = tsx(&output, classic.clone());
+    assert!(lowered.contains("_ref(X,"));
+
+    let input = "/** @jsx h */\n'use client';\nimport { h } from 'ui'; export const el = <div />";
+    let output = tsx(input, preserve);
+    let lowered = tsx(&output, classic.clone());
+    assert!(lowered.contains("import { h }"));
+    assert!(lowered.contains("h(\"div\""));
+
+    let refresh = json!({"jsx":{"preserve":true,"refresh":true,"development":true}});
+    let input = "/** @jsx _s */\nexport function App() { useState(); return <X/> }";
+    let output = tsx(input, refresh);
+    assert!(output.contains("$RefreshSig$()"));
+    assert!(!output.contains("var _s ="));
+    let lowered = tsx(&output, classic);
+    assert!(lowered.contains("_s(X,"));
+
+    let preserve = json!({"jsx":{"preserve":true,"pragma":"h","pragmaFrag":"F"}});
+    let input = "import { h, F } from 'ui'; export const el = <><X /></>";
+    let output = tsx(input, preserve);
+    assert!(output.contains("import { h, F }"));
 }
 
 #[test]
@@ -1459,6 +1495,13 @@ fn commonjs_bindings() {
     );
     assert_eq!(logs, "1 0 8");
 
+    let input = "import {read} from 'dep'; export const value = (read as any)()";
+    let output = tsx(input, json!({"typescript":false, "module":"commonjs"}));
+    let output = tsx(&output, json!({}));
+    let setup = "modules.dep = {read:function(){return this === undefined}}";
+    let check = "console.log(result.value)";
+    assert_eq!(run_commonjs(&output, setup, check), "true");
+
     let input = "import {read} from 'dep'; export const result = read?.()";
     let setup = "let n = 0; modules.dep = { get read() { n++; return function () { return this === undefined } } }";
     let output = commonjs(input);
@@ -1483,6 +1526,39 @@ fn commonjs_bindings() {
         "const c = new result.C(); console.log(result.top() === undefined, c.self === c, c.method() === c)",
     );
     assert_eq!(logs, "true true true");
+}
+
+fn lower_preserved_jsx(input: &str, format: &str) -> String {
+    let output = tsx(input, json!({"jsx":false, "module":format}));
+    tsx(&output, json!({"jsx":{"runtime":"classic"}}))
+}
+
+#[test]
+fn module_jsx() {
+    let input = "/** @jsx h @jsxFrag Frag */\nimport {h, Frag, Panel as P} from 'ui'; export const view = () => <><P><P.Title /></P></>";
+    let setup = "modules.ui = { h(t, p, c) {return t.name + (c || '')}, Frag:{name:'F'}, Panel:{name:'A',Title:{name:'B'}} }";
+    let check = "console.log(result.view()); modules.ui.Panel = {name:'C', Title:{name:'D'}}; console.log(result.view())";
+    for format in ["commonjs", "amd", "umd", "systemjs"] {
+        let output = lower_preserved_jsx(input, format);
+        let run = match format {
+            "commonjs" => run_commonjs,
+            "systemjs" => run_systemjs,
+            _ => run_amd,
+        };
+        assert_eq!(run(&output, setup, check), "FAB\nFCD");
+    }
+
+    let input = "import React from 'react'; import * as ui from 'ui'; export const view = Card => <ui.Row><Card /></ui.Row>";
+    let output = lower_preserved_jsx(input, "commonjs");
+    let setup =
+        "modules.react = {createElement:(t, p, c) => t + (c || '')}; modules.ui = {Row:'outer'}";
+    let check = "console.log(result.view('inner'))";
+    assert_eq!(run_commonjs(&output, setup, check), "outerinner");
+
+    let input = "/** @jsx h */\nimport { h, Card } from 'ui'; export const view = Card => <Card/>";
+    let output = lower_preserved_jsx(input, "commonjs");
+    let setup = "modules.ui = {h:t => t, Card:'imported'}";
+    assert_eq!(run_commonjs(&output, setup, check), "inner");
 }
 
 #[test]

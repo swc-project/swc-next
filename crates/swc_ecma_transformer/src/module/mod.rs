@@ -5,12 +5,13 @@ mod amd;
 mod build;
 mod commonjs;
 mod factory;
+mod jsx;
 mod record;
 mod rewrite;
 mod systemjs;
 mod umd;
 
-use swc_next_ecma_ast::{SourceType, TraverseMutCtx, TraverseMutWith};
+use swc_next_ecma_ast::{SourceType, SymbolId, TraverseMutCtx, TraverseMutWith};
 
 use crate::{
     TransformerOptions,
@@ -48,7 +49,11 @@ pub enum ImportInterop {
 
 type Context<'c, 'a> = TraverseMutCtx<'c, 'a, TransformerState<'a>>;
 
-pub(crate) fn convert<'a>(options: &TransformerOptions, ctx: &mut Context<'_, 'a>) -> bool {
+pub(crate) fn convert<'a>(
+    options: &TransformerOptions,
+    jsx_imports: &[SymbolId],
+    ctx: &mut Context<'_, 'a>,
+) -> bool {
     let format = options.module.format;
     if format == ModuleFormat::Preserve || !ctx.ast.is_module() {
         return false;
@@ -64,7 +69,7 @@ pub(crate) fn convert<'a>(options: &TransformerOptions, ctx: &mut Context<'_, 'a
     }
     let program = ctx.ast.root_program();
     let start = factory::start(program, ctx.ast);
-    let mut module = Module::collect(options, program, &mut TransformCtx::new(ctx));
+    let mut module = Module::collect(options, program, jsx_imports, &mut TransformCtx::new(ctx));
     if format == ModuleFormat::SystemJs {
         module.system = Some(Box::new(systemjs::System::new(
             &module,

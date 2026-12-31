@@ -2,4 +2,4 @@
 source: crates/swc_ecma_transformer/tests/compile.rs
 ---
 import { jsx as _jsx } from "react/jsx-runtime";
-export const view = /* #__PURE__ */ _jsx(Card, { ...props, title: user?.name });
+export const view = _jsx(Card, { ...props, title: user?.name });

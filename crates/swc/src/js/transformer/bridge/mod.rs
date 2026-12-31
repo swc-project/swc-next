@@ -228,6 +228,8 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
                 _ => unreachable!(),
             };
             Some(BoolOr::Options(JsxConfig {
+                #[cfg(feature = "js_transformer_v2")]
+                preserve: None,
                 runtime,
                 development,
                 source_self,

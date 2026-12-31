@@ -37,6 +37,16 @@ impl System<'_> {
                 let assignment = ctx.assign_to(target, source);
                 statements.push(ctx.statement(assignment));
             }
+            // At most two implicit imports, one factory and one fragment.
+            for &(name, import) in &module.factories {
+                if import.request == index {
+                    self.vars.push(name);
+                    let target = ctx.read(name);
+                    let value = module.read(Value::Import(import), ctx);
+                    let assignment = ctx.assign_to(target, value);
+                    statements.push(ctx.statement(assignment));
+                }
+            }
             for export in &reexports[index] {
                 let value = module.read(export.value, ctx);
                 let call = self.publish_one(export.name, value, ctx);

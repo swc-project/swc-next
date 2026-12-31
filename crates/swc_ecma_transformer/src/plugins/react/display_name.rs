@@ -1,3 +1,9 @@
+//! `cargo run --example react_display_name`
+//!
+//! ```jsx
+#![doc = include_str!("../../../examples/react_display_name/input.jsx")]
+//! ```
+
 use std::path::Path;
 
 use swc_next_ecma_ast::{

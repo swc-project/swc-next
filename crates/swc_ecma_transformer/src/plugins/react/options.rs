@@ -13,6 +13,8 @@ pub enum JsxRuntime {
 /// rejected. Lowering object spread syntax belongs to a separate transform.
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct JsxOptions {
+    /// Keep JSX syntax while running explicitly enabled React transforms.
+    pub preserve: bool,
     pub runtime: JsxRuntime,
     pub development: bool,
     /// Opt into development source/self metadata, disabled by default in Babel 8.
@@ -29,6 +31,7 @@ pub struct JsxOptions {
 impl Default for JsxOptions {
     fn default() -> Self {
         Self {
+            preserve: false,
             runtime: JsxRuntime::Automatic,
             development: false,
             source_self: false,

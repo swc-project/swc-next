@@ -29,7 +29,7 @@ impl Rest {
             && !options
                 .jsx
                 .as_ref()
-                .is_some_and(|jsx| jsx.runtime == JsxRuntime::Classic)
+                .is_some_and(|jsx| jsx.preserve || jsx.runtime == JsxRuntime::Classic)
             && !options
                 .decorators
                 .is_some_and(|decorators| decorators.metadata);

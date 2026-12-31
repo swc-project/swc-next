@@ -1,4 +1,4 @@
-use super::super::{JsxOptions, JsxRuntime};
+use super::super::{JsxRuntime, Pragmas};
 use super::{Jsx, build::*};
 use crate::context::{BoundIdentifier, TransformCtx};
 use swc_next_ecma_ast::{DUMMY_SP, Expr, Program, SourceType, Stmt};
@@ -82,24 +82,19 @@ impl RuntimeHelper {
 }
 
 impl<'options> RuntimeBindings<'options> {
-    pub(crate) fn new(options: &'options JsxOptions) -> Self {
+    pub(in crate::plugins::react) fn new(options: &Pragmas<'options>, development: bool) -> Self {
         if options.runtime == JsxRuntime::Classic {
             return Self::Classic(ClassicBindings {
-                pragma: QualifiedName::parse(options.pragma.as_deref(), "React", "createElement"),
-                pragma_frag: QualifiedName::parse(
-                    options.pragma_frag.as_deref(),
-                    "React",
-                    "Fragment",
-                ),
+                pragma: QualifiedName::parse(options.factory, "React", "createElement"),
+                pragma_frag: QualifiedName::parse(options.fragment, "React", "Fragment"),
             });
         }
         Self::Automatic(AutomaticSource {
             import_source: options
-                .import_source
-                .as_deref()
+                .source
                 .filter(|source| !source.is_empty())
                 .unwrap_or("react"),
-            development: options.development,
+            development,
         })
     }
 

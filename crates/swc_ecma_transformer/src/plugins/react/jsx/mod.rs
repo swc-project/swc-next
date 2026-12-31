@@ -39,12 +39,10 @@ impl<'o> Jsx<'o> {
     pub(super) fn new(
         options: &'o JsxOptions,
         bindings: RuntimeBindings<'o>,
+        pure: bool,
         source_path: Option<&'o str>,
         runtime_import_anchor: Option<Stmt>,
     ) -> Self {
-        let pure = options
-            .pure
-            .unwrap_or(options.import_source.is_none() && options.pragma.is_none());
         Self {
             options,
             pure,
@@ -55,10 +53,6 @@ impl<'o> Jsx<'o> {
             filename: None,
             runtime_import_anchor,
         }
-    }
-
-    pub(super) fn implicit_roots(&self) -> [Option<&'o str>; 2] {
-        self.bindings.implicit_roots()
     }
 
     pub(super) fn enter_node(&mut self, node: NodeId, ast: &Ast<'_>) {

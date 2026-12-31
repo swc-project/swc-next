@@ -53,9 +53,22 @@ fn check_isolation(options: &JsTransformApiOptions) {
     // The source extension would otherwise silently enable these on a custom file.
     assert!(config.typescript.is_some() && config.jsx.is_some());
     let flags = config.features.iter().flat_map(|map| map.values());
+    let react = match &config.jsx {
+        Some(BoolOr::Options(jsx)) => {
+            let lower = !jsx.preserve.unwrap_or(false);
+            [
+                lower,
+                jsx.pure.unwrap_or(lower),
+                jsx.display_name.unwrap_or(false),
+                matches!(jsx.refresh, Some(BoolOr::Bool(true) | BoolOr::Options(_))),
+            ]
+        }
+        // A bare true would enable both JSX lowering and pure annotations.
+        Some(BoolOr::Bool(true)) => panic!("select one React transform explicitly"),
+        _ => [false; 4],
+    };
     let language = [
         !matches!(config.typescript, Some(BoolOr::Bool(false))),
-        !matches!(config.jsx, Some(BoolOr::Bool(false))),
         matches!(
             config.decorators,
             Some(BoolOr::Bool(true) | BoolOr::Options(_))
@@ -67,7 +80,15 @@ fn check_isolation(options: &JsTransformApiOptions) {
             Some(BoolOr::Bool(true) | BoolOr::Options(_))
         ),
     ];
-    assert_eq!(flags.copied().chain(language).filter(|&on| on).count(), 1);
+    assert_eq!(
+        flags
+            .copied()
+            .chain(react)
+            .chain(language)
+            .filter(|&on| on)
+            .count(),
+        1
+    );
 }
 
 fn compile_fixture(path: &Path, root: &Path, filename: Option<&str>) {

@@ -1,10 +1,60 @@
-//! File-header JSX pragmas shared by syntax transforms.
+//! Resolve file-header JSX pragmas once, before runtime imports and fresh names.
+use super::JsxRuntime;
+use crate::{TransformInput, TransformerOptions};
 use swc_next_ecma_ast::{Ast, GetSpan, Program};
 
-pub(crate) fn pragmas<'a>(
+pub(super) struct Pragmas<'o> {
+    pub runtime: JsxRuntime,
+    pub factory: Option<&'o str>,
+    pub fragment: Option<&'o str>,
+    pub source: Option<&'o str>,
+    pub end: u32,
+}
+
+impl<'o> Pragmas<'o> {
+    pub fn resolve<'a: 'o>(
+        options: &'o TransformerOptions,
+        input: &TransformInput<'_, 'a>,
+    ) -> Self {
+        let jsx = options.jsx.as_ref();
+        let lowering = jsx.filter(|jsx| !jsx.preserve);
+        let mut result = Self {
+            runtime: lowering.map_or(JsxRuntime::Classic, |jsx| jsx.runtime),
+            factory: jsx.and_then(|jsx| jsx.pragma.as_deref()),
+            fragment: jsx.and_then(|jsx| jsx.pragma_frag.as_deref()),
+            source: jsx.and_then(|jsx| jsx.import_source.as_deref()),
+            end: 0,
+        };
+        if lowering.is_none()
+            && let Some(ts) = &options.typescript
+        {
+            result.factory = ts.jsx.pragma.as_deref().or(result.factory);
+            result.fragment = ts.jsx.pragma_frag.as_deref().or(result.fragment);
+        }
+        let program = input.ctx.root_program();
+        // SAFETY: Only inspect this program's header. Pragma values borrow source bytes.
+        let ast = unsafe { input.ctx.ast() };
+        for (kind, value, end) in pragmas(program, ast) {
+            result.end = end;
+            match kind {
+                PragmaKind::Jsx => result.factory = Some(value),
+                PragmaKind::Fragment => result.fragment = Some(value),
+                PragmaKind::Runtime => match value {
+                    "classic" => result.runtime = JsxRuntime::Classic,
+                    "automatic" => result.runtime = JsxRuntime::Automatic,
+                    _ => {}
+                },
+                PragmaKind::ImportSource => result.source = Some(value),
+            }
+        }
+        result
+    }
+}
+
+fn pragmas<'a>(
     program: Program,
-    ast: &'a Ast<'_>,
-) -> impl Iterator<Item = (PragmaKind, &'a str)> {
+    ast: &Ast<'a>,
+) -> impl Iterator<Item = (PragmaKind, &'a str, u32)> {
     let mut boundary = u32::MAX;
     if let Some(id) = program.directives(ast).iter().next() {
         boundary = boundary.min(ast.get_node_in_sub_range(id).span(ast).start);
@@ -21,20 +71,20 @@ pub(crate) fn pragmas<'a>(
             std::iter::from_fn(move || {
                 let (kind, value, rest) = find_pragma(text)?;
                 text = rest;
-                Some((kind, value))
+                Some((kind, value, comment.span.end))
             })
         })
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum PragmaKind {
+enum PragmaKind {
     Jsx,
     Runtime,
     ImportSource,
     Fragment,
 }
 
-pub(crate) fn find_pragma(mut source: &str) -> Option<(PragmaKind, &str, &str)> {
+fn find_pragma(mut source: &str) -> Option<(PragmaKind, &str, &str)> {
     loop {
         let at = source.find('@')?;
         let boundary = at == 0

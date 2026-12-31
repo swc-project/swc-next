@@ -16,12 +16,10 @@ mod availability;
 mod collector;
 mod constants;
 mod enums;
-mod jsx;
 mod modules;
 mod namespaces;
 
 pub(super) use constants::{EnumMemberValue, TsEnumConstantValue};
-pub(super) use jsx::dependencies as jsx_dependencies;
 
 #[derive(Default)]
 pub(super) struct TypeScriptAnalysis<'ast> {

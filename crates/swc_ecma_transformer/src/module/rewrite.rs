@@ -1,7 +1,7 @@
 use swc_next_ecma_ast::{
     BindingIdentifier, DUMMY_SP, Expr, ExprData, ForStatement, ForStatementLeft, GetSpan,
-    IdentifierReference, ImportExpression, NodeId, NodeKindData, SimpleAssignmentTarget, Stmt,
-    TraverseAction, TraverseMut,
+    IdentifierReference, ImportExpression, JsxElementName, JsxMemberExpressionObject, NodeId,
+    NodeKindData, SimpleAssignmentTarget, Stmt, TraverseAction, TraverseMut,
 };
 
 use super::{
@@ -48,6 +48,34 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Module<'a> {
         {
             node.set_name(ctx.ast, name);
             expand_shorthand(&mut TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_jsx_element_name(
+        &mut self,
+        node: JsxElementName,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<JsxElementName> {
+        if let Some(id) = node.as_jsx_identifier(ctx.ast)
+            && let Some(member) = self.jsx_member(id, &mut TransformCtx::new(ctx))
+        {
+            return TraverseAction::ReplaceSkip(JsxElementName::JsxMemberExpression(member));
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_jsx_member_expression_object(
+        &mut self,
+        node: JsxMemberExpressionObject,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<JsxMemberExpressionObject> {
+        if let Some(id) = node.as_jsx_identifier(ctx.ast)
+            && let Some(member) = self.jsx_member(id, &mut TransformCtx::new(ctx))
+        {
+            return TraverseAction::ReplaceSkip(JsxMemberExpressionObject::JsxMemberExpression(
+                member,
+            ));
         }
         TraverseAction::Continue
     }
@@ -119,7 +147,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Module<'a> {
                 };
                 expand_shorthand(&mut ctx);
                 let read = self.read(Value::Import(import), &mut ctx);
-                if import.property.is_some() && is_callee(node, &ctx) {
+                if import.property.is_some() && ctx.is_callee() {
                     let zero = ctx.ast.expr_numeric_literal(DUMMY_SP, 0., None);
                     let items = ctx.ast.add_sub_range([zero, read]);
                     ctx.ast.expr_sequence_expression(node.span(ctx.ast), items)
@@ -161,21 +189,6 @@ pub(super) fn expand_shorthand(ctx: &mut TransformCtx<'_, '_>) {
         Some(NodeKindData::BindingProperty(prop)) => prop.set_shorthand(ctx.ast, false),
         _ => {}
     }
-}
-
-fn is_callee(node: Expr, ctx: &TransformCtx<'_, '_>) -> bool {
-    let mut current = node.node_id();
-    for parent in ctx.ancestors().skip(1) {
-        match ctx.ast.kind_data(parent) {
-            NodeKindData::CallExpression(call) => return call.callee(ctx.ast).node_id() == current,
-            NodeKindData::TaggedTemplateExpression(tag) => {
-                return tag.tag(ctx.ast).node_id() == current;
-            }
-            NodeKindData::ParenthesizedExpression(_) => current = parent,
-            _ => return false,
-        }
-    }
-    false
 }
 
 // Arrows inherit this. Computed class keys and decorators execute outside

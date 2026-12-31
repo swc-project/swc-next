@@ -111,13 +111,10 @@ impl Transformer {
 
     fn run<'ast>(
         analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
-        mut options: TransformerOptions,
+        options: TransformerOptions,
         output_model: bool,
     ) -> TransformerReturn<'ast> {
-        let mut transformer = TransformInput::new(analyzed);
-        if let Some(jsx) = &mut options.jsx {
-            transformer.jsx_pragmas(jsx);
-        }
+        let transformer = TransformInput::new(analyzed);
         Driver::new(&options).transform(transformer, output_model)
     }
 }

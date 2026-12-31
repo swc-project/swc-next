@@ -299,6 +299,7 @@ impl From<JsxConfig> for JsxOptions {
     fn from(options: JsxConfig) -> Self {
         let defaults = Self::default();
         Self {
+            preserve: options.preserve.unwrap_or(defaults.preserve),
             runtime: options.runtime.map(Into::into).unwrap_or(defaults.runtime),
             development: options.development.unwrap_or(defaults.development),
             source_self: options.source_self.unwrap_or(defaults.source_self),

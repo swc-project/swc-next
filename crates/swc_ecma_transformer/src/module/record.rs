@@ -56,6 +56,7 @@ pub(super) struct Module<'a> {
     pub requests: Vec<Request>,
     indices: FxHashMap<RequestKey<'a>, usize>,
     pub imports: FxHashMap<SymbolId, Import>,
+    pub factories: Vec<(AstUtf8, Import)>,
     pub exports: Vec<Export>,
     pub renamed: FxHashMap<SymbolId, AstUtf8>,
     pub assignment: bool,
@@ -70,6 +71,7 @@ impl<'a> Module<'a> {
     pub fn collect(
         config: &TransformerOptions,
         program: Program,
+        jsx_imports: &[SymbolId],
         ctx: &mut TransformCtx<'_, 'a>,
     ) -> Self {
         let options = config.module;
@@ -79,6 +81,7 @@ impl<'a> Module<'a> {
             requests: Vec::new(),
             indices: FxHashMap::default(),
             imports: FxHashMap::default(),
+            factories: Vec::new(),
             exports: Vec::new(),
             renamed: FxHashMap::default(),
             assignment: false,
@@ -101,7 +104,7 @@ impl<'a> Module<'a> {
         for slot in body.iter() {
             let stmt = ctx.ast.get_node_in_sub_range(slot);
             match ctx.ast.stmt_data(stmt) {
-                StmtData::ImportDeclaration(import) => module.import(import, ctx),
+                StmtData::ImportDeclaration(import) => module.import(import, jsx_imports, ctx),
                 StmtData::ExportAllDeclaration(export) => {
                     let request =
                         module.request(export.source(ctx.ast), export.attributes(ctx.ast), ctx);
@@ -241,7 +244,12 @@ impl<'a> Module<'a> {
         )
     }
 
-    fn import(&mut self, import: ImportDeclaration, ctx: &mut TransformCtx<'_, 'a>) {
+    fn import(
+        &mut self,
+        import: ImportDeclaration,
+        jsx_imports: &[SymbolId],
+        ctx: &mut TransformCtx<'_, 'a>,
+    ) {
         if import.import_kind(ctx.ast) == ImportOrExportKind::Type {
             return;
         }
@@ -268,6 +276,9 @@ impl<'a> Module<'a> {
             };
             let value = self.use_request(request, property, ctx.ast);
             if let Some(symbol) = ctx.semantic().symbol_of(binding.node_id()) {
+                if jsx_imports.contains(&symbol) {
+                    self.factories.push((binding.name(ctx.ast), value));
+                }
                 self.imports.insert(symbol, value);
             }
         }
