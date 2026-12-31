@@ -21,7 +21,7 @@ use crate::{
         explicit_resource_management::Resources,
         exponentiation, export_namespace_from, logical_assignment, nested_rest_binding,
         nullish_coalescing, numeric_separator, object_rest_spread, optional_catch_binding,
-        optional_chaining, polyfill, react, regexp, typescript,
+        optional_chaining, polyfill, react, regexp, template_literal_revision, typescript,
     },
 };
 
@@ -652,6 +652,13 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             .async_functions
             .exit_expr(node, &mut ctx)
             .unwrap_or(node);
+        if let Some(tagged) = result.as_tagged_template_expression(ctx.ast)
+            && self.options.should_lower(Feature::TemplateLiteralRevision)
+            && let Some(lowered) =
+                template_literal_revision::lower(tagged, self.options.assumptions, &mut ctx)
+        {
+            result = lowered;
+        }
         if let Some(chain) = optional_chaining::chain(result, &ctx)
             && (self.classes.access.needs_chain(chain.node_id())
                 || self.options.should_lower(Feature::OptionalChaining))

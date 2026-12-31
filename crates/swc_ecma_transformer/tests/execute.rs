@@ -464,6 +464,41 @@ fn object_rest() {
 }
 
 #[test]
+fn template_literal_revision() {
+    let input = r"function tag(s, x){ console.log(s[0], s[1], s.raw, x, Object.keys(s), Object.isFrozen(s), Object.isFrozen(s.raw)) } tag`\unicode${42}\n`";
+    let output = equivalent(input, "es2017");
+    assert!(!output.contains("tag`"));
+
+    let input = r"const tag = s => s, make = () => () => tag`\x`; console.log(make()() === make()(), tag`\x` === tag`\x`)";
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("_tagged_template"));
+
+    let input = r"const o = { get tag(){ console.log('get'); return function(){ console.log(this === o) } } }; o.tag`a${console.log('arg')}\u{}`";
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("o.tag("));
+
+    let input = r"const o = { tag(){ return this === o } }; console.log((o?.tag)`\8`)";
+    equivalent(input, "es2015");
+
+    let input = r"class A { tag(){ return this } } class B extends A { async f(){ return super.tag`\x` === this } } new B().f().then(console.log)";
+    equivalent(input, "es2015");
+
+    let input = r"console.log(String.raw`\8${1}\\${2}\9`)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("raw`"));
+
+    let input = r"console.log(String.raw`\n`)";
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("raw`"));
+
+    let input =
+        r"function tag(s){ console.log(Object.isFrozen(s), Object.isFrozen(s.raw)) } tag`\x`";
+    let options = json!({"target": "es2017", "assumptions": {"mutableTemplateObject": true}});
+    let output = transform(input, options);
+    assert_eq!(execute(&output).trim(), "false false");
+}
+
+#[test]
 fn nested_rest_binding() {
     let input = "const [x, ...[y, ...[z]]] = new Set([1, 2, 3]); console.log(x, y, z)";
     let output = equivalent(input, "es2015");

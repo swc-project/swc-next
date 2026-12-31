@@ -71,6 +71,7 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         NumericSeparator => "numeric-separator",
         BigInt => "bigint",
         NestedRestBinding => "nested-rest-binding",
+        TemplateLiteralRevision => "template-literal-revision",
         ExplicitResourceManagement => "explicit-resource-management",
         DotAllRegex => "dotall-regex",
         StickyRegex => "sticky-regex",
@@ -146,6 +147,7 @@ fn edition_presets() {
             "async function*",
         );
         check(ObjectRestSpread, 2018, "const o = { ...xs }", "...xs");
+        check(TemplateLiteralRevision, 2018, r"tag`\unicode`", "tag`");
         check(DotAllRegex, 2018, "/./s", "/./s");
         check(LookbehindAssertion, 2018, "/(?<=a)b/", "/(?<=");
         check(NamedCapturingGroupsRegex, 2018, "/(?<x>a)/", "/(?<x>");
@@ -276,6 +278,8 @@ fn skip_lowering() {
     assert!(needs_transform("class C { static {} }", &es2015));
 
     assert!(!needs_transform("call(...args)", &es2015));
+    assert!(!needs_transform(r"tag`\n`", &es2015));
+    assert!(needs_transform(r"tag`\unicode`", &es2015));
     assert!(!needs_transform("const n = 1000", &es2015));
     assert!(needs_transform("const n = 1_000", &es2015));
     assert!(!needs_transform("const xs = [...values]", &es2015));

@@ -92,6 +92,7 @@ fn resolve_env(
                 JsFeature::NumericSeparator
                 | JsFeature::BigInt
                 | JsFeature::NestedRestBinding
+                | JsFeature::TemplateLiteralRevision
                 | JsFeature::ExplicitResourceManagement => {
                     if enabled {
                         return Err(Diagnostic::error(

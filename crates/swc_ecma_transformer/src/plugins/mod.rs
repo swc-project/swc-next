@@ -15,4 +15,5 @@ pub(crate) mod optional_chaining;
 pub(crate) mod polyfill;
 pub(crate) mod react;
 pub(crate) mod regexp;
+pub(crate) mod template_literal_revision;
 pub(crate) mod typescript;

@@ -111,6 +111,7 @@ pub(super) fn to_options(
             JsFeature::NumericSeparator => Feature::NumericSeparator,
             JsFeature::BigInt => Feature::BigInt,
             JsFeature::NestedRestBinding => Feature::NestedRestBinding,
+            JsFeature::TemplateLiteralRevision => Feature::TemplateLiteralRevision,
             JsFeature::ExplicitResourceManagement => Feature::ExplicitResourceManagement,
             JsFeature::DotallRegex => Feature::DotAllRegex,
             JsFeature::StickyRegex => Feature::StickyRegex,

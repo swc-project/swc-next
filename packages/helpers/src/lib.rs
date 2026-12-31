@@ -7,6 +7,7 @@ pub const MODULE: &str = "@swc-next/helpers";
 pub enum Helper {
     Intrinsics,
     Pow,
+    TaggedTemplate,
     ObjectSpreadGroups,
     BindMethod,
     ModuleMeta,
@@ -42,6 +43,7 @@ impl Helper {
         match self {
             Self::Intrinsics => "_intrinsics",
             Self::Pow => "_pow",
+            Self::TaggedTemplate => "_tagged_template",
             Self::ObjectSpreadGroups => "_object_spread_groups",
             Self::BindMethod => "_bind_method",
             Self::ModuleMeta => "_module_meta",

@@ -29,6 +29,7 @@ export { _private_brand } from "./_private_brand.js";
 export { _private_storage } from "./_private_storage.js";
 export { _set_function_name } from "./_set_function_name.js";
 export { _super_reference } from "./_super_reference.js";
+export { _tagged_template } from "./_tagged_template.js";
 export { _to_primitive } from "./_to_primitive.js";
 export { _to_property_key } from "./_to_property_key.js";
 export { _type_of } from "./_type_of.js";

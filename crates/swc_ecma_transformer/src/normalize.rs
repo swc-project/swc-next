@@ -3,7 +3,7 @@ use swc_next_ecma_ast::{
     BinaryOperator, CatchClause, Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement,
     FormalParameters, Function, GetSpan, LogicalOperator, MethodDefinition, NumericLiteral,
     ObjectPattern, ObjectPropertyKind, Program, PropertyDefinition, SequenceExpression, Span,
-    StaticBlock, SubRange, TsInterfaceDeclaration, TsIntersectionType, TsType,
+    StaticBlock, SubRange, TemplateElement, TsInterfaceDeclaration, TsIntersectionType, TsType,
     TsTypeAliasDeclaration, TsTypeData, TsUnionType, VariableDeclaration, VariableKind, VisitMut,
     VisitMutWith,
 };
@@ -384,6 +384,13 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
             self.facts.present.insert(Feature::ObjectRestSpread);
         }
         node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_template_element(&mut self, node: TemplateElement) -> Option<TemplateElement> {
+        if node.is_cooked_undefined(self.ast) {
+            self.facts.present.insert(Feature::TemplateLiteralRevision);
+        }
+        None
     }
 
     fn visit_mut_numeric_literal(&mut self, node: NumericLiteral) -> Option<NumericLiteral> {

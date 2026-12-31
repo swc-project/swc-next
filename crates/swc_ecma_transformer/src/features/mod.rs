@@ -43,6 +43,7 @@ features! {
     NumericSeparator => 2021,
     BigInt => 2020,
     NestedRestBinding => 2016,
+    TemplateLiteralRevision => 2018,
     ExplicitResourceManagement => 2027,
     DotAllRegex => 2018,
     HasIndicesRegex => 2022,

@@ -497,6 +497,9 @@ pub enum JsFeature {
     /// Lower nested patterns in rest bindings.
     #[cfg(feature = "js_transformer_v2")]
     NestedRestBinding,
+    /// Lower tagged templates containing invalid escape sequences.
+    #[cfg(feature = "js_transformer_v2")]
+    TemplateLiteralRevision,
     /// Lower `using` and `await using` declarations.
     #[cfg(feature = "js_transformer_v2")]
     ExplicitResourceManagement,
