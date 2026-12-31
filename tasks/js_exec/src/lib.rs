@@ -4,13 +4,16 @@
 //! bounded pool of persistent Node.js workers with time and memory limits. The
 //! context defines a `console` whose methods record each call as one
 //! deterministic line, so callers can compare the output of two programs.
+//! [`ExportBaseline`] compares module exports directly in V8.
 
+mod exports;
 mod worker;
 
 use std::{io, path::Path, sync::LazyLock, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
+pub use exports::{ExportBaseline, ExportError};
 use worker::WorkerPool;
 
 /// Result of one [`eval_js`] call.
@@ -483,5 +486,193 @@ mod tests {
 
         let result = eval_js(entry, None, "console.log(await 1)", true, TIMEOUT);
         assert_eq!(result, ExecOutcome::Ok("1\n".into()));
+    }
+
+    fn module(source: &str) -> ExportBaseline<'_> {
+        ExportBaseline::new(Path::new("case.mjs"), source, TIMEOUT).unwrap()
+    }
+
+    #[test]
+    fn observations() {
+        let mut original = module("export default [[NaN, -0, , undefined, 2n, Infinity]]");
+
+        let result = original.compare("export default [[0/0, -0, , void 0, 2n, 1/0]]");
+        assert!(result.is_ok());
+
+        let source = "Object.defineProperty(Array.prototype, 'then', { get() { throw 0 } })";
+        let result = original.compare(&format!(
+            "{source}\nexport default [[NaN, -0, , undefined, 2n, Infinity]]"
+        ));
+        assert!(result.is_ok());
+
+        let result = original.compare("export default [[NaN, 0, , undefined, 2n, Infinity]]");
+        assert!(result.is_err());
+
+        let result = original.compare("export default [[NaN, -0, undefined, , 2n, Infinity]]");
+        assert!(result.is_err());
+
+        let result = original.compare("export default [[NaN, -0, , undefined, 2, Infinity]]");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn values() {
+        let mut original = module("export default undefined");
+
+        let result = original.compare("export default void 0");
+        assert!(result.is_ok());
+
+        let result = original.compare("export default null");
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("expected undefined"));
+        assert!(message.contains("actual null"));
+
+        let result = original.compare("export default Promise.resolve(undefined)");
+        assert!(result.unwrap_err().to_string().contains("actual Promise"));
+
+        let result = original.compare("export const named = undefined");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn objects() {
+        let mut original = module("export default { values: [{ n: 2n }], extra: undefined }");
+
+        let result = original.compare("export default { extra: void 0, values: [{ n: 1n + 1n }] }");
+        assert!(result.is_ok());
+
+        let result = original.compare("export default { values: [{ n: 2n }] }");
+        assert!(result.is_err());
+
+        let result = original.compare("export default { values: [{ n: 2 }], extra: undefined }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn common_js_values() {
+        let path = Path::new("case.cjs");
+        let source = "module.exports = Promise.resolve({ n: 7 })";
+        let mut original = ExportBaseline::new(path, source, TIMEOUT).unwrap();
+
+        let result = original.compare("module.exports = (async () => ({ n: await 7 }))()");
+        assert!(result.is_ok());
+
+        let result = original.compare("module.exports = { n: 7 }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn promises() {
+        let mut original = module("export default Promise.resolve([7])");
+
+        let result = original.compare("export default (async () => [await 7])()");
+        assert!(result.is_ok());
+
+        let result =
+            original.compare("class Done extends Promise {}\nexport default Done.resolve([7])");
+        assert!(result.is_ok());
+
+        let result = original.compare("export default [7]");
+        assert!(result.is_err());
+
+        let result = original.compare("export default Promise.resolve([8])");
+        assert!(result.is_err());
+
+        let result = original.compare("export default Promise.reject(new Error())");
+        assert!(result.is_err());
+
+        let result = original.compare("Promise.reject(0);\nexport default Promise.resolve([7])");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn common_js() {
+        let path = Path::new("case.cjs");
+        let source = "module.exports = Promise.resolve([this === exports, arguments.length])";
+        let mut original = ExportBaseline::new(path, source, TIMEOUT).unwrap();
+
+        let result = original.compare("module.exports = Promise.resolve([true, 5])");
+        assert!(result.is_ok());
+
+        let result = original.compare("exports = Promise.resolve([true, 5])");
+        assert!(result.is_err());
+
+        let source = "const h = require('@swc-next/helpers');";
+        let result = original.compare(&format!(
+            "{source}\nmodule.exports = Promise.resolve([h._type_of instanceof Function, 5])"
+        ));
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn realms() {
+        let mut original = module("Array.prototype.x = 1;\nexport default [true]");
+
+        let result = original.compare("export default [!(\"x\" in [])]");
+        assert!(result.is_ok());
+
+        let source = "import { _type_of } from '@swc-next/helpers';";
+        let result = original.compare(&format!(
+            "{source}\n_type_of.x = 1;\nexport default [_type_of instanceof Function]"
+        ));
+        assert!(result.is_ok());
+
+        let result = original.compare(&format!("{source}\nexport default [!(\"x\" in _type_of)]"));
+        assert!(result.is_ok());
+
+        let result = original.compare("import 'node:fs';\nexport default [true]");
+        assert!(matches!(result, Err(ExportError::Program(_))));
+
+        let result =
+            original.compare("import '@swc/helpers/_/_missing_helper';\nexport default [true]");
+        assert!(matches!(result, Err(ExportError::Environment(_))));
+    }
+
+    #[test]
+    fn invalid_exports() {
+        let run = |source| ExportBaseline::new(Path::new("case.mjs"), source, TIMEOUT);
+
+        let result = run("export const x = 1");
+        assert!(result.is_err());
+
+        let result = run("export default { then(resolve) { resolve([7]) } }");
+        assert!(result.is_err());
+
+        let result = run("export default [{ callback() {} }]");
+        assert!(result.is_err());
+
+        let result = run("export default { value: Promise.resolve(1) }");
+        assert!(result.is_err());
+
+        let result = run("export default new Map()");
+        assert!(result.is_err());
+
+        let result = run("export default new Proxy({}, {})");
+        assert!(result.is_err());
+
+        let result = run("export default { get value() { return 1 } }");
+        assert!(result.is_err());
+
+        let result = run("const a = [];\na.push(a);\nexport default a");
+        assert!(result.is_err());
+
+        let result = run("export default Object.defineProperty([], 0, { get() { return 1 } })");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn timeouts() {
+        let path = Path::new("case.mjs");
+        let timeout = Duration::from_millis(100);
+        let mut original = ExportBaseline::new(path, "export default []", timeout).unwrap();
+
+        let result = original.compare("export default new Promise(() => {})");
+        assert!(result.is_err());
+
+        let result = original.compare("for (;;) {}");
+        assert!(result.is_err());
+
+        let result = original.compare("export default []");
+        assert!(result.is_ok());
     }
 }
