@@ -33762,7 +33762,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "flag && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirstCondition && secondCondition && thirdCondition && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst assigned =\n  flag ||\n  (other && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  ));\nconst arrow = () =>\n  first &&\n  second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\n<div>\n  {first && second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  )}\n</div>;\nflag &&\n  (\n    /* operand */ <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\nflag && // line\n  <Box>\n    <Item />\n    <Item />\n  </Box>;\nflag && (\n  <>\n    <Item />\n    <Item />\n  </>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst nested = first && second && third && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst &&\n  (\n    /* prefix */ second && (\n      <Box>\n        <Item />\n        <Item />\n      </Box>\n    )\n  );\nfirst &&\n  second // trailing prefix\n  && <Box>\n    <Item />\n    <Item />\n  </Box>;\n",
+        "swcPlugin": "flag && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirstCondition && secondCondition && thirdCondition && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst assigned =\n  flag ||\n  (other && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  ));\nconst arrow = () =>\n  first &&\n  second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\n<div>\n  {first && second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  )}\n</div>;\nflag && (\n  /* operand */ <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nflag && // line\n  <Box>\n    <Item />\n    <Item />\n  </Box>;\nflag && (\n  <>\n    <Item />\n    <Item />\n  </>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst nested = first && second && third && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst &&\n  (\n    /* prefix */ second && (\n      <Box>\n        <Item />\n        <Item />\n      </Box>\n    )\n  );\nfirst &&\n  second // trailing prefix\n  && <Box>\n    <Item />\n    <Item />\n  </Box>;\n",
         "prettierNative": "flag && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirstCondition && secondCondition && thirdCondition && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst assigned =\n  flag ||\n  (other && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  ));\nconst arrow = () =>\n  first &&\n  second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\n<div>\n  {first && second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  )}\n</div>;\nflag && (\n  /* operand */ <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nflag && ( // line\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nflag && (\n  <>\n    <Item />\n    <Item />\n  </>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst nested = first && second && third && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst && /* prefix */ second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst &&\n  second && ( // trailing prefix\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\n"
       },
       {
@@ -33770,7 +33770,7 @@
           "lineWidth": 35,
           "indentStyle": "space"
         },
-        "swcPlugin": "flag && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirstCondition &&\n  secondCondition &&\n  thirdCondition && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\nconst assigned =\n  flag ||\n  (other && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  ));\nconst arrow = () =>\n  first &&\n  second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\n<div>\n  {first && second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  )}\n</div>;\nflag &&\n  (\n    /* operand */ <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\nflag && // line\n  <Box>\n    <Item />\n    <Item />\n  </Box>;\nflag && (\n  <>\n    <Item />\n    <Item />\n  </>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst nested = first &&\n  second &&\n  third && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\nfirst &&\n  (\n    /* prefix */ second && (\n      <Box>\n        <Item />\n        <Item />\n      </Box>\n    )\n  );\nfirst &&\n  second // trailing prefix\n  && <Box>\n    <Item />\n    <Item />\n  </Box>;\n",
+        "swcPlugin": "flag && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirstCondition &&\n  secondCondition &&\n  thirdCondition && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\nconst assigned =\n  flag ||\n  (other && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  ));\nconst arrow = () =>\n  first &&\n  second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\n<div>\n  {first && second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  )}\n</div>;\nflag && (\n  /* operand */ <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nflag && // line\n  <Box>\n    <Item />\n    <Item />\n  </Box>;\nflag && (\n  <>\n    <Item />\n    <Item />\n  </>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst nested = first &&\n  second &&\n  third && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\nfirst &&\n  (\n    /* prefix */ second && (\n      <Box>\n        <Item />\n        <Item />\n      </Box>\n    )\n  );\nfirst &&\n  second // trailing prefix\n  && <Box>\n    <Item />\n    <Item />\n  </Box>;\n",
         "prettierNative": "flag && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirstCondition &&\n  secondCondition &&\n  thirdCondition && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\nconst assigned =\n  flag ||\n  (other && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  ));\nconst arrow = () =>\n  first &&\n  second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\n<div>\n  {first && second && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  )}\n</div>;\nflag && (\n  /* operand */ <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nflag && ( // line\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nflag && (\n  <>\n    <Item />\n    <Item />\n  </>\n);\nfirst && second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nconst nested = first &&\n  second &&\n  third && (\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\nfirst && /* prefix */ second && (\n  <Box>\n    <Item />\n    <Item />\n  </Box>\n);\nfirst &&\n  second && ( // trailing prefix\n    <Box>\n      <Item />\n      <Item />\n    </Box>\n  );\n"
       },
       {
@@ -33779,46 +33779,8 @@
           "indentStyle": "tab",
           "indentWidth": 4
         },
-        "swcPlugin": "flag && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nfirst && second && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nfirstCondition &&\n\tsecondCondition &&\n\tthirdCondition && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\nconst assigned =\n\tflag ||\n\t(other && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t));\nconst arrow = () =>\n\tfirst &&\n\tsecond && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\n<div>\n\t{first && second && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t)}\n</div>;\nflag &&\n\t(\n\t\t/* operand */ <Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\nflag && // line\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>;\nflag && (\n\t<>\n\t\t<Item />\n\t\t<Item />\n\t</>\n);\nfirst && second && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nconst nested = first &&\n\tsecond &&\n\tthird && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\nfirst &&\n\t(\n\t\t/* prefix */ second && (\n\t\t\t<Box>\n\t\t\t\t<Item />\n\t\t\t\t<Item />\n\t\t\t</Box>\n\t\t)\n\t);\nfirst &&\n\tsecond // trailing prefix\n\t&& <Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>;\n",
+        "swcPlugin": "flag && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nfirst && second && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nfirstCondition &&\n\tsecondCondition &&\n\tthirdCondition && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\nconst assigned =\n\tflag ||\n\t(other && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t));\nconst arrow = () =>\n\tfirst &&\n\tsecond && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\n<div>\n\t{first && second && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t)}\n</div>;\nflag && (\n\t/* operand */ <Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nflag && // line\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>;\nflag && (\n\t<>\n\t\t<Item />\n\t\t<Item />\n\t</>\n);\nfirst && second && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nconst nested = first &&\n\tsecond &&\n\tthird && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\nfirst &&\n\t(\n\t\t/* prefix */ second && (\n\t\t\t<Box>\n\t\t\t\t<Item />\n\t\t\t\t<Item />\n\t\t\t</Box>\n\t\t)\n\t);\nfirst &&\n\tsecond // trailing prefix\n\t&& <Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>;\n",
         "prettierNative": "flag && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nfirst && second && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nfirstCondition &&\n\tsecondCondition &&\n\tthirdCondition && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\nconst assigned =\n\tflag ||\n\t(other && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t));\nconst arrow = () =>\n\tfirst &&\n\tsecond && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\n<div>\n\t{first && second && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t)}\n</div>;\nflag && (\n\t/* operand */ <Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nflag && ( // line\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nflag && (\n\t<>\n\t\t<Item />\n\t\t<Item />\n\t</>\n);\nfirst && second && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nconst nested = first &&\n\tsecond &&\n\tthird && (\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\nfirst && /* prefix */ second && (\n\t<Box>\n\t\t<Item />\n\t\t<Item />\n\t</Box>\n);\nfirst &&\n\tsecond && ( // trailing prefix\n\t\t<Box>\n\t\t\t<Item />\n\t\t\t<Item />\n\t\t</Box>\n\t);\n"
-      }
-    ],
-    "js/jsx/logical-branches/own-line-comment/operand.jsx": [
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "const element =\n  ready &&\n  (\n    // Directly above this element.\n    <Item />\n  );\n",
-        "prettierNative": "const element = ready && (\n  // Directly above this element.\n  <Item />\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const element =\n  ready &&\n  (\n    // Directly above this element.\n    <Item />\n  )\n",
-        "prettierNative": "const element = ready && (\n  // Directly above this element.\n  <Item />\n)\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "const element =\n  ready &&\n  (\n    // Directly above this element.\n    <Item />\n  );\n",
-        "prettierNative": "const element = ready && (\n  // Directly above this element.\n  <Item />\n);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "const element =\n  ready &&\n  (\n    // Directly above this element.\n    <Item />\n  )\n",
-        "prettierNative": "const element = ready && (\n  // Directly above this element.\n  <Item />\n)\n"
       }
     ],
     "js/jsx/logical-branches/own-line-comment/suffix.tsx": [
@@ -33828,7 +33790,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "const element =\n  ready // Initial check.\n  ??\n  (\n    // Directly above this fragment.\n    <>\n      <Item />\n    </>\n  );\n",
+        "swcPlugin": "const element = ready // Initial check.\n?? (\n  // Directly above this fragment.\n  <>\n    <Item />\n  </>\n);\n",
         "prettierNative": "const element = ready ?? ( // Initial check.\n  // Directly above this fragment.\n  <>\n    <Item />\n  </>\n);\n"
       },
       {
@@ -33837,7 +33799,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const element =\n  ready // Initial check.\n  ??\n  (\n    // Directly above this fragment.\n    <>\n      <Item />\n    </>\n  )\n",
+        "swcPlugin": "const element = ready // Initial check.\n?? (\n  // Directly above this fragment.\n  <>\n    <Item />\n  </>\n)\n",
         "prettierNative": "const element = ready ?? ( // Initial check.\n  // Directly above this fragment.\n  <>\n    <Item />\n  </>\n)\n"
       },
       {
@@ -33846,7 +33808,7 @@
           "indentStyle": "space",
           "semicolons": "always"
         },
-        "swcPlugin": "const element =\n  ready // Initial check.\n  ??\n  (\n    // Directly above this fragment.\n    <>\n      <Item />\n    </>\n  );\n",
+        "swcPlugin": "const element = ready // Initial check.\n?? (\n  // Directly above this fragment.\n  <>\n    <Item />\n  </>\n);\n",
         "prettierNative": "const element = ready ?? ( // Initial check.\n  // Directly above this fragment.\n  <>\n    <Item />\n  </>\n);\n"
       },
       {
@@ -33855,7 +33817,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const element =\n  ready // Initial check.\n  ??\n  (\n    // Directly above this fragment.\n    <>\n      <Item />\n    </>\n  )\n",
+        "swcPlugin": "const element = ready // Initial check.\n?? (\n  // Directly above this fragment.\n  <>\n    <Item />\n  </>\n)\n",
         "prettierNative": "const element = ready ?? ( // Initial check.\n  // Directly above this fragment.\n  <>\n    <Item />\n  </>\n)\n"
       }
     ],

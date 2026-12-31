@@ -331,6 +331,7 @@ enum ContinuationOperand {
 
 enum OperandBoundary<'ast> {
     Layout(LogicalOperandLayout),
+    JsxLeading(&'ast [Comment]),
     Source {
         comments_start: u32,
         comments: &'ast [Comment],
@@ -1112,6 +1113,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn logical_operand_layout(&self, data: ExprData) -> LogicalOperandLayout {
         match data {
             ExprData::JsxElement(_) | ExprData::JsxFragment(_) => LogicalOperandLayout::Jsx,
+            // A JSX operand carries its own leading comments inside its pair.
+            // The operator can still share the line with the opening parenthesis.
+            ExprData::ParenthesizedExpression(pair)
+                if self.can_change_grouping(pair.span(self.ast).start)
+                    && matches!(
+                        self.ast.expr_data(pair.expression(self.ast)),
+                        ExprData::JsxElement(_) | ExprData::JsxFragment(_)
+                    ) =>
+            {
+                LogicalOperandLayout::Jsx
+            }
             ExprData::ArrayExpression(array) if !array.elements(self.ast).is_empty() => {
                 LogicalOperandLayout::Inline
             }
@@ -1232,7 +1244,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 next
             };
-            let operand_layout = self.logical_operand_layout(owner.data(self));
+            // The next operator can suppress this JSX operand. Without a
+            // generated pair, its leading comments stay at the boundary.
+            let mode = first.left_mode();
+            let operand_layout = match (self.logical_operand_layout(owner.data(self)), mode) {
+                (LogicalOperandLayout::Jsx, ContentMode::Verbatim) => LogicalOperandLayout::Inline,
+                (layout, _) => layout,
+            };
             let boundary = self.format_binary_operator(
                 entry,
                 &mut owner,
@@ -1246,7 +1264,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     &mut owner,
                     operator,
                     boundary,
-                    ContinuationOperand::LeftOfNext(first.left_mode()),
+                    ContinuationOperand::LeftOfNext(mode),
                     writer,
                 )?
                 .pending;
@@ -1358,7 +1376,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         operand: ContinuationOperand,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let jsx = matches!(boundary, OperandBoundary::Layout(LogicalOperandLayout::Jsx));
+        let jsx = match boundary {
+            OperandBoundary::Layout(LogicalOperandLayout::Jsx) => Some(&[][..]),
+            OperandBoundary::JsxLeading(comments) => Some(comments),
+            _ => None,
+        };
         let indent = matches!(boundary, OperandBoundary::Source { indent: true, .. });
         let write = |writer: &mut Writer<'ast>| {
             let mut mode = self.format_binary_operand_boundary(boundary, writer)?;
@@ -1375,11 +1397,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExpressionContext::at(ExpressionPosition::BinaryOperand { operator, side })
                     .with_content_mode(mode)
                     .with_tail_owner(tail_owner);
-            if jsx && mode == ContentMode::Formatted {
+            if let Some(leading) = jsx
+                && mode == ContentMode::Formatted
+                && !matches!(owner.data(self), ExprData::ParenthesizedExpression(_))
+            {
                 return writer.group(false, |writer| {
                     parentheses_on_break(writer, |writer| {
                         // This pair owns suffixes queued by the operator boundary.
                         writer.line_suffix_boundary();
+                        self.format_comment_run(
+                            leading,
+                            CommentRunLayout::Leading(owner.expression.span(self.ast).start),
+                            writer,
+                        )?;
                         let output = self.format_binary_owned_operand(owner, context, writer)?;
                         self.format_expression_tail(output.pending, writer)
                     })?;
@@ -1475,6 +1505,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         writer.text(operator);
 
+        // A leading run on the JSX operand belongs inside the generated
+        // pair, just as it does when that pair is present in the source.
+        if layout == LogicalOperandLayout::Jsx
+            && entry.suppression.is_none()
+            && mode == ContentMode::Formatted
+            && !matches!(owner.data(self), ExprData::ParenthesizedExpression(_))
+            && let Some((first, rest)) = after.split_first()
+            && self.source_position_starts_line(first.span.start)
+            && self.comment_run_ends_line(*rest.last().unwrap_or(first), right_start)
+            && self.can_change_grouping(right_start)
+        {
+            return Ok(OperandBoundary::JsxLeading(after));
+        }
+
         let separator = if entry.suppression.is_none()
             && self.can_join_inline_child(after, comments_start, right_start)
         {
@@ -1539,7 +1583,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<ContentMode, FormatError> {
         match boundary {
             OperandBoundary::Layout(LogicalOperandLayout::Break) => writer.line(),
-            OperandBoundary::Layout(_) => writer.space(),
+            OperandBoundary::Layout(_) | OperandBoundary::JsxLeading(_) => writer.space(),
             OperandBoundary::Source {
                 comments_start,
                 comments,
