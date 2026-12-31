@@ -1,0 +1,5 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _swc_helpers = require("@swc-next/helpers");
+const value = new _swc_helpers._named_regexp("(a)\\1", "", [1, "x"], "(?<\\u{78}>a)\\k<x>");

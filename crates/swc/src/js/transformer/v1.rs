@@ -95,6 +95,9 @@ fn resolve_env(
                 | JsFeature::NestedRestBinding
                 | JsFeature::TemplateLiteralRevision
                 | JsFeature::ExplicitResourceManagement
+                | JsFeature::NamedCapturingGroupsRegex
+                | JsFeature::UnicodeGroupNamesRegex
+                | JsFeature::DuplicateNamedCapturingGroupsRegex
                 | JsFeature::RegexpModifiers => {
                     if enabled {
                         return Err(Diagnostic::error(

@@ -115,6 +115,11 @@ pub(super) fn to_options(
             JsFeature::TemplateLiteralRevision => Feature::TemplateLiteralRevision,
             JsFeature::ExplicitResourceManagement => Feature::ExplicitResourceManagement,
             JsFeature::DotallRegex => Feature::DotAllRegex,
+            JsFeature::NamedCapturingGroupsRegex => Feature::NamedCapturingGroupsRegex,
+            JsFeature::UnicodeGroupNamesRegex => Feature::UnicodeGroupNamesRegex,
+            JsFeature::DuplicateNamedCapturingGroupsRegex => {
+                Feature::DuplicateNamedCapturingGroupsRegex
+            }
             JsFeature::RegexpModifiers => Feature::RegexpModifiers,
             JsFeature::StickyRegex => Feature::StickyRegex,
             JsFeature::UnicodeRegex => Feature::UnicodeRegex,

@@ -511,6 +511,15 @@ pub enum JsFeature {
     ExplicitResourceManagement,
     /// Rewrite RegExp literals with the `s` flag (`dotall-regex`).
     DotallRegex,
+    /// Lower named captures and their backreferences.
+    #[cfg(feature = "js_transformer_v2")]
+    NamedCapturingGroupsRegex,
+    /// Lower Unicode group names outside Unicode mode.
+    #[cfg(feature = "js_transformer_v2")]
+    UnicodeGroupNamesRegex,
+    /// Lower duplicate group names in disjoint alternatives.
+    #[cfg(feature = "js_transformer_v2")]
+    DuplicateNamedCapturingGroupsRegex,
     /// Lower scoped RegExp flags.
     #[cfg(feature = "js_transformer_v2")]
     RegexpModifiers,

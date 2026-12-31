@@ -10,7 +10,10 @@
 
 use swc_next_ecma_ast::{Ast, RegExpLiteral};
 
-use super::case_fold;
+use super::{
+    captures::{Captures, Output},
+    case_fold,
+};
 
 #[derive(Clone, Copy, Default)]
 struct Flags {
@@ -185,8 +188,14 @@ impl Modifiers {
     }
 
     /// A failed rewrite keeps the original pattern and flags together.
-    pub(super) fn apply(self, regex: RegExpLiteral, lookbehind: bool, ast: &mut Ast<'_>) -> bool {
-        if !self.needed() {
+    pub(super) fn apply(
+        self,
+        regex: RegExpLiteral,
+        lookbehind: bool,
+        captures: Option<&Captures<'_>>,
+        ast: &mut Ast<'_>,
+    ) -> bool {
+        if !self.needed() && captures.is_none() {
             return true;
         }
         if self.unsupported || self.insensitive.mixed() || self.starts.mixed() && !lookbehind {
@@ -200,8 +209,7 @@ impl Modifiers {
 
         let pattern = ast.get_utf8(regex.pattern(ast));
         let flags = ast.get_utf8(regex.flags(ast));
-        let mut output = String::new();
-        let mut copied = 0;
+        let mut output = Output::new(pattern, captures);
         for (offset, change) in self.changes {
             let (start, end, replacement) = match change {
                 // Retain the non-capturing group and any quantifier.
@@ -230,9 +238,11 @@ impl Modifiers {
                     (offset, offset + 1, anchor)
                 }
                 Change::FoldLetter if !global.insensitive => {
-                    output.push_str(&pattern[copied..offset]);
-                    case_fold::letter(&mut output, pattern.as_bytes()[offset], self.unicode);
-                    copied = offset + 1;
+                    case_fold::letter(
+                        output.edit(offset..offset + 1),
+                        pattern.as_bytes()[offset],
+                        self.unicode,
+                    );
                     continue;
                 }
                 Change::FoldClass(ref extra) if !global.insensitive => {
@@ -240,12 +250,9 @@ impl Modifiers {
                 }
                 _ => continue,
             };
-            output.push_str(&pattern[copied..start]);
-            output.push_str(replacement);
-            copied = end;
+            output.edit(start..end).push_str(replacement);
         }
-        if copied != 0 {
-            output.push_str(&pattern[copied..]);
+        if let Some(output) = output.finish() {
             let pattern = ast.add_utf8(&output);
             regex.set_pattern(ast, pattern);
         }

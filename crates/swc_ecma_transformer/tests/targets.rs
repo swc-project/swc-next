@@ -86,13 +86,11 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         StickyRegex => "sticky-regex",
         UnicodeRegex => "unicode-regex",
         UnicodeSetsRegex => "unicode-sets-regex",
+        NamedCapturingGroupsRegex => "named-capturing-groups-regex",
+        UnicodeGroupNamesRegex => "unicode-group-names-regex",
+        DuplicateNamedCapturingGroupsRegex => "duplicate-named-capturing-groups-regex",
         RegexpModifiers => "regexp-modifiers",
-        HasIndicesRegex
-        | LookbehindAssertion
-        | NamedCapturingGroupsRegex
-        | UnicodeGroupNamesRegex
-        | DuplicateNamedCapturingGroupsRegex
-        | UnicodePropertyRegex => return None,
+        HasIndicesRegex | LookbehindAssertion | UnicodePropertyRegex => return None,
     })
 }
 
@@ -123,6 +121,13 @@ fn check_target(name: &str, feature: Feature, input: &str, syntax: &str, native:
     // native to observe the private-in switch in isolation.
     if feature == Feature::PrivateInObject {
         config["features"]["class-properties"] = json!(false);
+    }
+    // Keep named captures native when exercising their more recent extensions.
+    if matches!(
+        feature,
+        Feature::UnicodeGroupNamesRegex | Feature::DuplicateNamedCapturingGroupsRegex
+    ) {
+        config["features"]["named-capturing-groups-regex"] = json!(false);
     }
     config["features"][key] = json!(true);
     assert!(!preserves(config.clone()), "{name} {key}");

@@ -875,8 +875,57 @@ fn regexp_modifiers() {
 }
 
 #[test]
+fn regexp_captures() {
+    let input = r#"const re = /(x)(?<n>a)\k<n>0/; console.log(re.exec("xaa0").groups.n, re.source, re.test("xaa"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("._named_regexp("));
+    assert!(output.contains(r"(?:\\2)0"));
+
+    let input = r#"const m = /(?<__proto__>x)(?<constructor>y)?/d.exec("x"); console.log(Object.getPrototypeOf(m.groups), m.groups.__proto__, "constructor" in m.groups, m.indices.groups.__proto__ === m.indices[1])"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("._named_regexp("));
+
+    let input = r#"console.log("ab".replace(/(?<n>a)|(?<n>b)/g, "$$<n>:$<n>2:$1:$2:$<missing>"))"#;
+    let output = equivalent(input, "es2024");
+    assert!(output.contains("._named_regexp("));
+
+    let input = r#"const re = /^(?:(?<n>a)|(?:(?<n>b)|(?<n>c)))\k<n>+$/; console.log(re.test("aa"), re.test("bbb"), re.exec("cc").groups.n, re.test("ab"))"#;
+    let output = equivalent(input, "es2024");
+    assert!(output.contains(r"(?:\\1\\2\\3)+"));
+
+    let input = r#"console.log("ab".replace(/(?<n>a)(b)/g, (all, a, b, offset, input, groups) => groups.n + offset))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("._named_regexp("));
+
+    let input = r#"console.log(Array.from("AaA".matchAll(/(?<n>a)/gi), m => m.groups.n))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("._named_regexp("));
+
+    let input = r#"console.log(/(?s:(?<n>.))\k<n>/.exec("\n\n").groups.n)"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("._named_regexp("));
+    assert!(!output.contains("(?s"));
+
+    let input = r#"console.log(/(?m:^(?<$>a)\k<$>)$/.exec("\naa").groups.$)"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("._named_regexp("));
+
+    let input = r#"const re = /(?<x>a)(?<x>b)/"#;
+    let output = transform(input, json!({"target":"es2015"}));
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"const re = /(?<x>a)(?:b|(?<x>c))/"#;
+    let output = transform(input, json!({"target":"es2024"}));
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"const re = /(?<x>a)\k<missing>/"#;
+    let output = transform(input, json!({"target":"es2015"}));
+    assert!(output.contains("new RegExp("));
+}
+
+#[test]
 fn regexp() {
-    let input = r#"const RegExp = null, globalThis = {}; console.log(/a(?<x>.)b/s.test("a\nb"))"#;
+    let input = r#"const RegExp = null, globalThis = {}; console.log(/(?<=a).b/s.test("a\nb"))"#;
     let output = equivalent(input, "es2015");
     assert!(output.contains(".RegExp("));
 
@@ -900,15 +949,16 @@ fn regexp() {
     assert!(!output.contains("new RegExp("));
 
     let input = r#"console.log(/(?<x>a)|(?<x>b)/.exec("b").groups.x)"#;
-    let output = transform(input, json!({"target":"es2024"}));
-    assert!(output.contains("new RegExp("));
+    let output = equivalent(input, "es2024");
+    assert!(output.contains("._named_regexp("));
 
     let input = r#"console.log(/(?<x>a)|(?<\u0078>b)/.exec("b").groups.x)"#;
-    let output = transform(input, json!({"target":"es2024"}));
-    assert!(output.contains("new RegExp("));
+    let output = equivalent(input, "es2024");
+    assert!(output.contains("._named_regexp("));
 
     let output = transform(input, json!({"target":"es2025"}));
     assert!(!output.contains("new RegExp("));
+    assert!(!output.contains("._named_regexp("));
 
     let input = r#"const re = /(?<x>a)|(?<\u{79}>b)/u"#;
     let output = transform(input, json!({"target":"es2018"}));
@@ -916,19 +966,19 @@ fn regexp() {
 
     let input = r#"console.log(/(?<\u{78}>a)/.exec("a").groups.x)"#;
     let output = equivalent(input, "es2019");
-    assert!(output.contains("new RegExp("));
+    assert!(output.contains("._named_regexp("));
 
     let input = r#"console.log(/(?<𝒜>a)\k<𝒜>/.test("aa"))"#;
     let output = equivalent(input, "es2018");
-    assert!(output.contains("new RegExp("));
+    assert!(output.contains("._named_regexp("));
 
     let input = r#"console.log(/(?<\uD835\uDC9C>a)/.exec("a").groups.𝒜)"#;
     let output = equivalent(input, "es2019");
-    assert!(output.contains("new RegExp("));
+    assert!(output.contains("._named_regexp("));
 
     let input = r#"console.log(/\k<\u{78}>(?<x>a)/.test("a"))"#;
     let output = equivalent(input, "es2019");
-    assert!(output.contains("new RegExp("));
+    assert!(output.contains("._named_regexp("));
 
     let input = r#"console.log(/(?<\u0078>a)\k<x>/.test("aa"))"#;
     let output = equivalent(input, "es2018");

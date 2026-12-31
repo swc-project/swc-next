@@ -1,6 +1,7 @@
-//! Lower scoped flags and dotAll for matching with the literal's own flags.
-//! `.source` and `.flags` describe the rewritten expression. Other unsupported
-//! syntax uses the constructor and still needs runtime support.
+//! Lower scoped flags, dotAll and named captures in regular expression literals.
+//! Modifier rewrites change `.source` and `.flags`. Named captures use a RegExp
+//! subclass, so a plain `new RegExp(re)` copy loses the group names. Other
+//! unsupported syntax uses the constructor and still needs runtime support.
 //!
 //! `cargo run --example dotall_regex`
 //!
@@ -26,17 +27,14 @@
 #![doc = include_str!("../../examples/unicode_sets_regex/input.js")]
 //! ```
 
+mod captures;
 mod case_fold;
 mod modifiers;
 
+use captures::Captures;
 use modifiers::Modifiers;
 
-use std::borrow::Cow;
-
-use rustc_hash::FxHashSet;
-use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
 use swc_next_ecma_ast::{Argument, Ast, DUMMY_SP, Expr, GetSpan, RegExpLiteral};
-use swc_next_ecma_parser::decode_string_escapes;
 
 use crate::{Feature, FeatureSet, TransformerOptions, context::TransformCtx};
 
@@ -54,7 +52,7 @@ pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
             let flags = ast.get_utf8(regex.flags(ast));
             let pattern = ast.get_utf8(regex.pattern(ast));
             let plan = inspect(pattern, flags, options);
-            plan.constructor || plan.modifiers.needed()
+            plan.constructor || plan.modifiers.needed() || plan.captures.is_some_and(|n| n.needed())
         },
     );
 }
@@ -98,11 +96,29 @@ pub(crate) fn lower(
     ctx: &mut TransformCtx<'_, '_>,
 ) -> Option<Expr> {
     let flags = ctx.ast.get_utf8(regex.flags(ctx.ast));
-    let pattern = ctx.ast.get_utf8(regex.pattern(ctx.ast));
-    let plan = inspect(pattern, flags, options);
-    let lookbehind = !options.should_lower(Feature::LookbehindAssertion);
-    if plan.modifiers.apply(regex, lookbehind, ctx.ast) && !plan.constructor {
+    let original = regex.pattern(ctx.ast);
+    let pattern = ctx.ast.get_utf8(original);
+    let mut plan = inspect(pattern, flags, options);
+    let mut captures = plan.captures.filter(|n| n.needed());
+    if captures.is_none() && !plan.modifiers.needed() && !plan.constructor {
         return None;
+    }
+    let lookbehind = !options.should_lower(Feature::LookbehindAssertion);
+    let source = (!plan.modifiers.needed()).then_some(original);
+    if captures.as_ref().is_some_and(|n| !n.can_lower()) {
+        plan.constructor = true;
+        captures = None;
+    }
+    if plan
+        .modifiers
+        .apply(regex, lookbehind, captures.as_deref(), ctx.ast)
+    {
+        if let Some(names) = captures {
+            return Some(names.construct(regex, source, ctx));
+        }
+        if !plan.constructor {
+            return None;
+        }
     }
     let flags = ctx.ast.get_utf8(regex.flags(ctx.ast));
     let callee = ctx.intrinsic("RegExp");
@@ -116,42 +132,23 @@ pub(crate) fn lower(
     }))
 }
 
-/// Capture names compare by their decoded values. Only Unicode escapes
-/// are valid in a name, and adjacent surrogate escapes form one code point.
-fn capture_name(raw: &str) -> Cow<'_, Wtf8> {
-    if !raw.contains('\\') {
-        return Cow::Borrowed(Wtf8::from_str(raw));
-    }
-    let mut name = Wtf8Buf::with_capacity(raw.len());
-    decode_string_escapes(raw, &mut name);
-    Cow::Owned(name)
-}
-
-// Engines that read group names one code unit at a time already accept
-// a plain BMP escape such as \u0078 in non-Unicode patterns.
-fn requires_unicode_name(name: &[u8]) -> bool {
-    name.iter().any(|&byte| byte >= 0xf0)
-        || memchr::memchr_iter(b'\\', name).any(|pos| {
-            matches!(
-                &name[pos..],
-                [b'\\', b'u', b'{', ..]
-                    | [
-                        b'\\',
-                        b'u',
-                        b'd' | b'D',
-                        b'8' | b'9' | b'a' | b'A' | b'b' | b'B',
-                        ..
-                    ]
-            )
-        })
-}
-
-struct Plan {
+struct Plan<'p> {
+    captures: Option<Box<Captures<'p>>>,
     modifiers: Modifiers,
     constructor: bool,
 }
 
-fn inspect(pattern: &str, flags: &str, options: &TransformerOptions) -> Plan {
+impl Plan<'_> {
+    fn fallback() -> Self {
+        Self {
+            captures: None,
+            modifiers: Modifiers::default(),
+            constructor: true,
+        }
+    }
+}
+
+fn inspect<'p>(pattern: &'p str, flags: &str, options: &TransformerOptions) -> Plan<'p> {
     let mut remove_s = false;
     let mut constructor = false;
     for feature in flag_features(flags).filter(|&feature| options.should_lower(feature)) {
@@ -165,31 +162,37 @@ fn inspect(pattern: &str, flags: &str, options: &TransformerOptions) -> Plan {
     let unicode = sets || flags.contains('u');
     let properties =
         unicode && options.should_lower(Feature::UnicodePropertyRegex) && pattern.contains('\\');
-    // Most patterns have no special groups. Only collect mode-sensitive
-    // atoms when the quick scan finds a possible modifier.
-    let mut candidates = pattern.match_indices("(?").peekable();
-    let groups = candidates.peek().is_some();
-    let strip_groups = options.should_lower(Feature::RegexpModifiers)
-        && candidates.any(|(i, _)| {
-            matches!(
-                pattern.as_bytes()[i + 2..].first(),
-                Some(b'i' | b'm' | b's' | b'-')
-            )
-        });
+    // Allocate capture tracking only for a possible named group. The
+    // detailed scan skips escaped delimiters and character classes.
+    let mut named = false;
+    let mut modifiers = false;
+    let mut lookbehind = false;
+    for (offset, _) in pattern.match_indices("(?") {
+        match &pattern.as_bytes()[offset + 2..] {
+            [b'<', b'=' | b'!', ..] => {
+                lookbehind = options.should_lower(Feature::LookbehindAssertion)
+            }
+            [b'<', ..] => named = true,
+            [b'i' | b'm' | b's' | b'-', ..] => modifiers = true,
+            _ => {}
+        }
+    }
+    let strip_groups = modifiers && options.should_lower(Feature::RegexpModifiers);
     let mut plan = Plan {
+        captures: if named {
+            Captures::new(options, unicode)
+        } else {
+            None
+        },
         modifiers: Modifiers::new(flags, remove_s, strip_groups),
         constructor,
     };
-    if !remove_s && !groups && !properties {
+    if !remove_s && !strip_groups && !lookbehind && !properties && plan.captures.is_none() {
         return plan;
     }
 
-    let check_names = !unicode && options.should_lower(Feature::UnicodeGroupNamesRegex);
-    let duplicates = options.should_lower(Feature::DuplicateNamedCapturingGroupsRegex);
-    let mut names = FxHashSet::default();
-    let mut has_named_group = false;
-    let mut reference_start = None;
-    let mut unicode_reference = false;
+    let mut references = false;
+    let mut groups = false;
     let mut depth = 0_u32;
     let mut class_start = 0;
     let mut bytes = pattern.as_bytes();
@@ -203,14 +206,24 @@ fn inspect(pattern: &str, flags: &str, options: &TransformerOptions) -> Plan {
                 }
                 if depth == 0 {
                     plan.modifiers.atom(offset, head);
-                    if check_names && bytes.starts_with(b"k<") {
-                        reference_start = Some(offset + 3);
+                    // A reference is one atom. Its name can contain "$", which
+                    // must never become an anchor during modifier lowering.
+                    if named && let [b'k', b'<', rest @ ..] = bytes {
+                        let Some(end) = memchr::memchr(b'>', rest) else {
+                            return Plan::fallback();
+                        };
+                        references = true;
+                        if let Some(names) = &mut plan.captures {
+                            names.reference(offset, &pattern[offset + 3..offset + 3 + end]);
+                        }
+                        bytes = &rest[end + 1..];
+                        continue;
                     }
                 }
+                if named && bytes.starts_with(b"k") {
+                    return Plan::fallback();
+                }
                 bytes = bytes.get(1..).unwrap_or_default();
-            }
-            b'>' if let Some(start) = reference_start.take() => {
-                unicode_reference |= requires_unicode_name(&pattern.as_bytes()[start..offset]);
             }
             b'[' if depth == 0 || sets => {
                 if depth == 0 {
@@ -228,27 +241,26 @@ fn inspect(pattern: &str, flags: &str, options: &TransformerOptions) -> Plan {
             _ if depth != 0 => {}
             b'(' => {
                 plan.modifiers.open();
+                if let Some(names) = &mut plan.captures {
+                    names.open(offset, !bytes.starts_with(b"?"));
+                }
                 match bytes {
                     [b'?', b'<', b'=' | b'!', ..] => {
                         plan.constructor |= options.should_lower(Feature::LookbehindAssertion);
                     }
                     [b'?', b'<', rest @ ..] => {
                         let Some(end) = memchr::memchr(b'>', rest) else {
-                            break;
+                            return Plan::fallback();
                         };
-                        has_named_group = true;
-                        let start = offset + 3;
-                        plan.constructor |= options
-                            .should_lower(Feature::NamedCapturingGroupsRegex)
-                            || check_names && requires_unicode_name(&rest[..end])
-                            || duplicates
-                                && !names.insert(capture_name(&pattern[start..start + end]));
+                        groups = true;
+                        if let Some(names) = &mut plan.captures {
+                            names.group(offset, &pattern[offset + 3..offset + 3 + end]);
+                        }
                         bytes = &rest[end + 1..];
                     }
                     [b'?', b'i' | b'm' | b's' | b'-', ..] => {
                         let Some(end) = bytes.iter().take(6).position(|&b| b == b':') else {
-                            plan.constructor = true;
-                            break;
+                            return Plan::fallback();
                         };
                         plan.modifiers.set(offset, &bytes[1..end]);
                         bytes = &bytes[end + 1..];
@@ -256,12 +268,19 @@ fn inspect(pattern: &str, flags: &str, options: &TransformerOptions) -> Plan {
                     _ => {}
                 }
             }
-            b')' => plan.modifiers.close(),
+            b')' => {
+                plan.modifiers.close();
+                if let Some(names) = &mut plan.captures {
+                    names.close();
+                }
+            }
+            b'|' if let Some(names) = &mut plan.captures => names.alternative(offset),
             _ => plan.modifiers.atom(offset, head),
         }
     }
-    // A reference may precede its group. Without any named capture, \k
-    // in a non-Unicode pattern is just an identity escape.
-    plan.constructor |= has_named_group && unicode_reference;
+    // Without a named capture, a non-Unicode \k is an identity escape.
+    if references && !groups && plan.modifiers.needed() {
+        return Plan::fallback();
+    }
     plan
 }

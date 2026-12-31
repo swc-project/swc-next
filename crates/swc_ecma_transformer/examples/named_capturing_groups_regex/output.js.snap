@@ -1,0 +1,5 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _swc_helpers = require("@swc-next/helpers");
+const pair = new _swc_helpers._named_regexp("(\\w+)-\\1", "", [1, "word"], "(?<word>\\w+)-\\k<word>");
