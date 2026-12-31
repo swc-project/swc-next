@@ -1206,6 +1206,7 @@ pub struct Parser<'a, C: ParserConfig = NoTokenParserConfig> {
     scratch_a: ScratchBuffer,
     scratch_b: ScratchBuffer,
     scratch_decorators: ScratchBuffer,
+    scratch_param_suffixes: Vec<CoverParameterSuffix>,
     cover: CoverState,
     diagnostics: ParserDiagnostics,
     scratch_string: Wtf8Buf,
@@ -1371,6 +1372,9 @@ struct TypeArgumentLookahead {
     scanned_angles: FxHashSet<u32>,
     /// Normal-goal delimiter proofs are independent of parser context.
     unclosed_angles: FxHashSet<u32>,
+    /// Reusable stacks to avoid per-call heap allocations during TSX/TS lookahead.
+    open_angles: Vec<u32>,
+    groups: Vec<(Token, usize)>,
 }
 
 impl TypeArgumentLookahead {
@@ -1388,12 +1392,13 @@ impl TypeArgumentLookahead {
         if self.scanned_angles.contains(&start.start()) {
             return true;
         }
-        let mut open_angles = vec![start.start()];
+        self.open_angles.clear();
+        self.open_angles.push(start.start());
         if start.tag() == TokenTag::LeftShift {
-            open_angles.push(start.start() + 1);
+            self.open_angles.push(start.start() + 1);
         }
         // Each group fences its inner angles off from enclosing closers.
-        let mut groups: Vec<(Token, usize)> = Vec::new();
+        self.groups.clear();
         for token in peek.by_ref() {
             let tag = token.tag();
             // These need expression grammar to select the lexical goal.
@@ -1401,15 +1406,15 @@ impl TypeArgumentLookahead {
                 tag,
                 TokenTag::Slash | TokenTag::SlashAssign | TokenTag::TemplateHead
             ) {
-                return self.inconclusive(&open_angles);
+                return self.inconclusive_current();
             }
             if is_angle_open(tag) {
-                open_angles.push(token.start());
+                self.open_angles.push(token.start());
                 if tag == TokenTag::LeftShift {
-                    open_angles.push(token.start() + 1);
+                    self.open_angles.push(token.start() + 1);
                 }
-                if jsx && !groups.is_empty() {
-                    return self.inconclusive(&open_angles);
+                if jsx && !self.groups.is_empty() {
+                    return self.inconclusive_current();
                 }
                 continue;
             }
@@ -1417,15 +1422,15 @@ impl TypeArgumentLookahead {
                 tag,
                 TokenTag::LeftParen | TokenTag::LeftBracket | TokenTag::LeftBrace
             ) {
-                groups.push((token, open_angles.len()));
+                self.groups.push((token, self.open_angles.len()));
                 continue;
             }
             if matches!(
                 tag,
                 TokenTag::RightParen | TokenTag::RightBracket | TokenTag::RightBrace
             ) {
-                let Some((open, angle_start)) = groups.pop() else {
-                    return self.reject_unclosed(&open_angles);
+                let Some((open, angle_start)) = self.groups.pop() else {
+                    return self.reject_unclosed_current();
                 };
                 let matches = matches!(
                     (open.tag(), tag),
@@ -1434,21 +1439,23 @@ impl TypeArgumentLookahead {
                         | (TokenTag::LeftBrace, TokenTag::RightBrace)
                 );
                 if !matches {
-                    return self.inconclusive(&open_angles);
+                    return self.inconclusive_current();
                 }
-                self.reject_unclosed(&open_angles[angle_start..]);
-                open_angles.truncate(angle_start);
+                self.unclosed_angles
+                    .extend(self.open_angles[angle_start..].iter().copied());
+                self.open_angles.truncate(angle_start);
                 continue;
             }
             if tag == TokenTag::Eof {
-                return self.reject_unclosed(&open_angles);
+                return self.reject_unclosed_current();
             }
-            let angle_start = groups.last().map_or(0, |(_, start)| *start);
+            let angle_start = self.groups.last().map_or(0, |(_, start)| *start);
             match tag {
                 TokenTag::Semicolon => {
-                    self.reject_unclosed(&open_angles[angle_start..]);
-                    open_angles.truncate(angle_start);
-                    if groups.is_empty() {
+                    self.unclosed_angles
+                        .extend(self.open_angles[angle_start..].iter().copied());
+                    self.open_angles.truncate(angle_start);
+                    if self.groups.is_empty() {
                         return false;
                     }
                 }
@@ -1458,8 +1465,8 @@ impl TypeArgumentLookahead {
                         TokenTag::UnsignedRightShift | TokenTag::UnsignedRightShiftAssign => 3,
                         _ => 1,
                     };
-                    let remaining = angle_start.max(open_angles.len().saturating_sub(closed));
-                    for position in open_angles.drain(remaining..) {
+                    let remaining = angle_start.max(self.open_angles.len().saturating_sub(closed));
+                    for position in self.open_angles.drain(remaining..) {
                         self.scanned_angles.insert(position);
                     }
                     if remaining == 0 {
@@ -1470,22 +1477,22 @@ impl TypeArgumentLookahead {
             }
         }
         // Lexical errors belong to the actual parser.
-        self.inconclusive(&open_angles)
+        self.inconclusive_current()
     }
 
     fn cannot_close(&self, position: u32) -> bool {
         self.unclosed_angles.contains(&position)
     }
 
-    fn reject_unclosed(&mut self, open_angles: &[u32]) -> bool {
-        self.unclosed_angles.extend(open_angles.iter().copied());
+    fn reject_unclosed_current(&mut self) -> bool {
+        self.unclosed_angles.extend(self.open_angles.iter().copied());
         false
     }
 
-    fn inconclusive(&mut self, open_angles: &[u32]) -> bool {
+    fn inconclusive_current(&mut self) -> bool {
         // Scanned positions avoid repeated lookahead; an unclosed proof always
         // takes precedence if a later scan can resolve an ambiguous region.
-        self.scanned_angles.extend(open_angles.iter().copied());
+        self.scanned_angles.extend(self.open_angles.iter().copied());
         true
     }
 }
@@ -1544,6 +1551,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             scratch_decorators: ScratchBuffer::default(),
             scratch_a: ScratchBuffer::default(),
             scratch_b: ScratchBuffer::default(),
+            scratch_param_suffixes: Vec::new(),
             scratch_string: Wtf8Buf::new(),
             export_specifier_tags: Vec::new(),
             context: Context::default(),
@@ -11310,82 +11318,101 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.with_resolved_cover(|parser| {
             let typed = can_be_arrow && parser.lang.is_typescript();
             let diagnostics_len = parser.diagnostics.len();
-            let mut suffixes = Vec::new();
-            let mut parse_cover = |parser: &mut Self| {
-                if typed {
-                    parser.parse_parenthesized_cover_inner::<true>(&mut suffixes)
-                } else {
-                    parser.parse_parenthesized_cover()
-                }
-            };
-            let (cover, await_identifier) = if async_cover.is_some() {
-                let outer_await = parser.await_identifier_in_async_head.take();
-                let cover = parser.with_scope(
-                    parser.boundary_context | BoundaryContext::ASYNC_ARROW_HEAD,
-                    parse_cover,
-                );
-                let identifier =
-                    mem::replace(&mut parser.await_identifier_in_async_head, outer_await);
-                (cover?, identifier)
+            let mut suffixes = if typed {
+                let mut v = mem::take(&mut parser.scratch_param_suffixes);
+                v.clear();
+                v
             } else {
-                (parse_cover(parser)?, None)
+                Vec::new()
             };
-            let is_async = async_cover.is_some();
-            let finish_head = |parser: &mut Self| {
-                if let Some(async_cover) = async_cover {
-                    if async_cover.escaped {
-                        parser.report_escaped_keyword(async_cover.identifier.span(&parser.ast));
+            let result = (|| {
+                let mut parse_cover = |parser: &mut Self| {
+                    if typed {
+                        parser.parse_parenthesized_cover_inner::<true>(&mut suffixes)
+                    } else {
+                        parser.parse_parenthesized_cover()
                     }
-                    if let Some(span) = await_identifier {
-                        parser.report_reserved_await(span, "an identifier");
-                    }
-                }
-                let parameters = parser.convert_to_formal_parameters(cover, &suffixes)?;
-                let return_type = if typed && parser.current_token.tag() == TokenTag::Colon {
-                    Some(parser.parse_return_type_annotation()?)
-                } else {
-                    None
                 };
-                (parser.current_token.tag() == TokenTag::Arrow).then_some(ArrowHeadResult {
-                    parameters,
-                    type_parameters: None,
-                    return_type,
-                })
-            };
-            if can_be_arrow && parser.current_token.tag() == TokenTag::Arrow {
-                let head = finish_head(parser)?;
-                return parser.build_arrow_function(start, head.parameters, is_async, None, None);
-            }
-            // An enclosing conditional may own the colon. The cover is shared
-            // with the fallback, so only the return type and body can rewind.
-            if typed
-                && parser.current_token.tag() == TokenTag::Colon
-                && (parser.ts_context.allow_arrow_return_type()
-                    || parser.diagnostics.is_clean_since(diagnostics_len))
-                && let Some(arrow) = parser.try_parse_arrow(is_async, start, finish_head)?
-            {
-                return Some(arrow);
-            }
-            if !suffixes.is_empty() {
-                parser.report_expected(
-                    parser.current_token.span(),
-                    "Expected '=>' in arrow function",
-                    ReportOptions::default(),
-                );
-                return None;
-            }
-            if let Some(async_cover) = async_cover {
-                if parser
-                    .boundary_context
-                    .contains(BoundaryContext::ASYNC_ARROW_HEAD)
-                    && parser.await_identifier_in_async_head.is_none()
-                {
-                    parser.await_identifier_in_async_head = await_identifier;
+                let (cover, await_identifier) = if async_cover.is_some() {
+                    let outer_await = parser.await_identifier_in_async_head.take();
+                    let cover = parser.with_scope(
+                        parser.boundary_context | BoundaryContext::ASYNC_ARROW_HEAD,
+                        parse_cover,
+                    );
+                    let identifier =
+                        mem::replace(&mut parser.await_identifier_in_async_head, outer_await);
+                    (cover?, identifier)
+                } else {
+                    (parse_cover(parser)?, None)
+                };
+                let is_async = async_cover.is_some();
+                let finish_head = |parser: &mut Self| {
+                    if let Some(async_cover) = async_cover {
+                        if async_cover.escaped {
+                            parser.report_escaped_keyword(async_cover.identifier.span(&parser.ast));
+                        }
+                        if let Some(span) = await_identifier {
+                            parser.report_reserved_await(span, "an identifier");
+                        }
+                    }
+                    let parameters = parser.convert_to_formal_parameters(cover, &suffixes)?;
+                    let return_type = if typed && parser.current_token.tag() == TokenTag::Colon {
+                        Some(parser.parse_return_type_annotation()?)
+                    } else {
+                        None
+                    };
+                    (parser.current_token.tag() == TokenTag::Arrow).then_some(ArrowHeadResult {
+                        parameters,
+                        type_parameters: None,
+                        return_type,
+                    })
+                };
+                if can_be_arrow && parser.current_token.tag() == TokenTag::Arrow {
+                    let head = finish_head(parser)?;
+                    return parser.build_arrow_function(
+                        start,
+                        head.parameters,
+                        is_async,
+                        None,
+                        None,
+                    );
                 }
-                parser.cover_to_call_expression(cover, async_cover.identifier)
-            } else {
-                parser.cover_to_parenthesized_expression(cover)
+                // An enclosing conditional may own the colon. The cover is shared
+                // with the fallback, so only the return type and body can rewind.
+                if typed
+                    && parser.current_token.tag() == TokenTag::Colon
+                    && (parser.ts_context.allow_arrow_return_type()
+                        || parser.diagnostics.is_clean_since(diagnostics_len))
+                    && let Some(arrow) = parser.try_parse_arrow(is_async, start, finish_head)?
+                {
+                    return Some(arrow);
+                }
+                if !suffixes.is_empty() {
+                    parser.report_expected(
+                        parser.current_token.span(),
+                        "Expected '=>' in arrow function",
+                        ReportOptions::default(),
+                    );
+                    return None;
+                }
+                if let Some(async_cover) = async_cover {
+                    if parser
+                        .boundary_context
+                        .contains(BoundaryContext::ASYNC_ARROW_HEAD)
+                        && parser.await_identifier_in_async_head.is_none()
+                    {
+                        parser.await_identifier_in_async_head = await_identifier;
+                    }
+                    parser.cover_to_call_expression(cover, async_cover.identifier)
+                } else {
+                    parser.cover_to_parenthesized_expression(cover)
+                }
+            })();
+            if typed && suffixes.capacity() > parser.scratch_param_suffixes.capacity() {
+                suffixes.clear();
+                parser.scratch_param_suffixes = suffixes;
             }
+            result
         })
     }
 
