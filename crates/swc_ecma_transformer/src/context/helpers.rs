@@ -180,7 +180,11 @@ impl TransformCtx<'_, '_> {
     /// Wrap an existing callee and ordered arguments in a normal call expression,
     /// growing its identity indexes. The callee and
     /// arguments must already have their semantic information registered.
-    pub(crate) fn call<const N: usize>(&mut self, callee: Expr, arguments: [Argument; N]) -> Expr {
+    pub(crate) fn call(
+        &mut self,
+        callee: Expr,
+        arguments: impl IntoIterator<Item = Argument>,
+    ) -> Expr {
         let arguments = self.ast.add_sub_range(arguments);
         Expr::CallExpression(
             self.add_node(|ast| ast.call_expression(DUMMY_SP, callee, None, arguments, false)),

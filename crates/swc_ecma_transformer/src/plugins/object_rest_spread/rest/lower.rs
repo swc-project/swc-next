@@ -174,6 +174,15 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
             if rest.is_some() {
                 let key = self.excluded_key(property);
                 excluded.push(Some(Argument::Expr(key)));
+                if self.rest.prune_unused && self.unused(property) {
+                    let mut suffix = remaining.split_off(index - start);
+                    if !remaining.is_empty() {
+                        self.object_group(object, start, remaining, source);
+                    }
+                    start = index + 1;
+                    remaining = suffix.split_off(1);
+                    continue;
+                }
             }
             let value = property.value(self.ctx.ast);
             if !self.rest.contains(value) {
@@ -195,6 +204,26 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
             let value = source.read(self.ctx);
             self.copy_rest(rest.argument(self.ctx.ast), value, excluded);
         }
+    }
+
+    /// Only a plain local binding can be dropped. Keys, defaults,
+    /// assignment targets and externally visible bindings still have effects.
+    fn unused(&self, property: BindingProperty) -> bool {
+        let ctx = &*self.ctx;
+        if property.computed(ctx.ast) || self.output.kind().is_none() {
+            return false;
+        }
+        let Some(id) = property.value(ctx.ast).as_binding_identifier(ctx.ast) else {
+            return false;
+        };
+        let model = ctx.semantic();
+        let Some(symbol) = model.symbol_of(id.node_id()) else {
+            return false;
+        };
+        model.uses(symbol).is_empty()
+            && !model.symbol_flags(symbol).contains(SymbolFlags::EXPORTED)
+            && (ctx.ast.is_module() || model.scope_of_symbol(symbol) != ctx.program_scope())
+            && model.declaration_ids(symbol).nth(1).is_none()
     }
 
     fn object_group(

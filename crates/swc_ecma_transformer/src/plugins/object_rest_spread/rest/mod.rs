@@ -7,7 +7,7 @@ use swc_next_ecma_ast::{
     ObjectPattern, SimpleAssignmentTarget, VariableDeclaration,
 };
 
-use crate::{Assumptions, context::TransformCtx};
+use crate::{Assumptions, JsxRuntime, TransformerOptions, context::TransformCtx};
 use lower::Lowerer;
 
 mod lower;
@@ -17,19 +17,43 @@ mod statements;
 pub(crate) struct Rest {
     patterns: FxHashSet<NodeId>,
     no_symbols: bool,
+    prune_unused: bool,
 }
 
 impl Rest {
-    pub(crate) fn new(assumptions: Assumptions) -> Self {
+    pub(crate) fn new(options: &TransformerOptions) -> Self {
+        // References introduced later by a define, JSX factory or emitted
+        // type metadata are not visible in the input reference lists.
+        let prune_unused = options.assumptions.contains(Assumptions::PURE_GETTERS)
+            && options.define.is_none()
+            && !options
+                .jsx
+                .as_ref()
+                .is_some_and(|jsx| jsx.runtime == JsxRuntime::Classic)
+            && !options
+                .decorators
+                .is_some_and(|decorators| decorators.metadata);
         Self {
             patterns: FxHashSet::default(),
-            no_symbols: assumptions.contains(Assumptions::OBJECT_REST_NO_SYMBOLS),
+            no_symbols: options
+                .assumptions
+                .contains(Assumptions::OBJECT_REST_NO_SYMBOLS),
+            prune_unused,
         }
     }
 
     pub(crate) fn exit_object_pattern(&mut self, node: ObjectPattern, ctx: &TransformCtx<'_, '_>) {
         if node.rest(ctx.ast).is_none() {
             return;
+        }
+        // A direct eval may name any visible binding. Check once, and only
+        // in files with object rest and the corresponding assumption.
+        if self.prune_unused && self.patterns.is_empty() {
+            self.prune_unused = !ctx
+                .semantic()
+                .reference_names()
+                .iter()
+                .any(|&name| ctx.ast.get_utf8(name) == "eval");
         }
         for id in ctx.ancestors() {
             match ctx.ast.kind_data(id) {

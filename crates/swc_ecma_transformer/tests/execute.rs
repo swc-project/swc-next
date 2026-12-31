@@ -202,8 +202,24 @@ fn object_spread() {
     assert!(!output.contains("..."));
 
     let options = json!({"target": "es2017", "assumptions": {"setSpreadProperties": true}});
-    let output = transform("const obj = { ...a, ...b }", options);
+    let output = transform("const obj = { ...a, ...b }", options.clone());
     assert!(output.contains("Object.assign("));
+
+    let input = "const o = { ...{}, get x() { console.log(1); return 2 } }; console.log(Object.getOwnPropertyDescriptor(o, 'x').value)";
+    let output = transform(input, options);
+    assert_eq!(execute(&output), "1\n2\n");
+
+    let input = "let n = 0; const a = {get a() {return ++n}}; const o = {...a, ...a, n, get x() {return n}}; n++; console.log(o.a, o.n, o.x)";
+    let pure = json!({"target":"es2015", "assumptions":{"pureGetters":true}});
+    let output = transform(input, pure);
+    assert_eq!(execute(&output), "2 0 3\n");
+
+    let input = "const a = {x:1}; const b = {...a, y:a.x++}; console.log(b.x, b.y)";
+    let loose =
+        json!({"target":"es2015", "assumptions":{"setSpreadProperties":true,"pureGetters":true}});
+    let output = transform(input, loose);
+    assert_eq!(output.matches("Object.assign(").count(), 1);
+    assert_eq!(execute(&output), "2 1\n");
 }
 
 #[test]
@@ -309,6 +325,19 @@ fn object_rest() {
     let input = "export const {x, ...rest} = {x: 1, y: 2}; console.log(x, rest)";
     let output = equivalent(input, "es2015");
     assert!(output.contains("export { x, rest }"));
+
+    let pure = json!({"target":"es2015", "assumptions":{"pureGetters":true}});
+    let input = "const {drop, keep, ...rest} = {get drop(){throw 0}, keep:1, x:2}; console.log(keep, rest.x, 'drop' in rest)";
+    let output = transform(input, pure.clone());
+    assert_eq!(execute(&output), "1 2 false\n");
+
+    let input = "const {x, ...rest} = {x:42}; console.log(eval('x'))";
+    let output = transform(input, pure.clone());
+    assert_eq!(execute(&output), "42\n");
+
+    let input = "export const {x, ...rest} = {x:42};";
+    let output = transform(input, pure);
+    assert_eq!(execute(&output), "");
 }
 
 #[test]

@@ -52,7 +52,7 @@ impl<'o, 'a> Driver<'o, 'a> {
                 .polyfill
                 .as_ref()
                 .and_then(polyfill::PolyfillOptions::usage),
-            rest: object_rest_spread::Rest::new(options.assumptions),
+            rest: object_rest_spread::Rest::new(options),
             react: None,
             typescript: None,
             #[cfg(test)]
@@ -613,13 +613,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         }
         if let Some(object) = result.as_object_expression(ctx.ast)
             && self.options.should_lower(Feature::ObjectRestSpread)
-            && let Some(lowered) = object_rest_spread::spread(
-                object,
-                self.options
-                    .assumptions
-                    .contains(Assumptions::SET_SPREAD_PROPERTIES),
-                &mut ctx,
-            )
+            && let Some(lowered) =
+                object_rest_spread::spread(object, self.options.assumptions, &mut ctx)
         {
             result = lowered;
         }
