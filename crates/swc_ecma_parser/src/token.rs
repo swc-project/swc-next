@@ -83,7 +83,7 @@ const PREC_OVERLAP: u32 = 0b11111;
 const NUMERIC_LITERAL_FLAGS: u32 = flags!(IS_NUMERIC_LITERAL);
 
 #[repr(u32)]
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub enum TokenTag {
     NumericLiteral = 39 | NUMERIC_LITERAL_FLAGS,
     HexLiteral = 40 | NUMERIC_LITERAL_FLAGS,
@@ -871,7 +871,104 @@ const _: () = {
     assert!(assign_count == AssignmentOperator::NullishAssign as usize + 1);
 };
 
+
+/// Dense `u8` token discriminants matching [`TokenTag::id`] for jump-table
+/// switches without 32-bit flag constants.
+#[allow(non_upper_case_globals)]
+pub(crate) mod tag_id {
+    use super::TokenTag;
+    pub(crate) const Abstract: u8 = TokenTag::Abstract.id();
+    pub(crate) const Arrow: u8 = TokenTag::Arrow.id();
+    pub(crate) const As: u8 = TokenTag::As.id();
+    pub(crate) const Async: u8 = TokenTag::Async.id();
+    pub(crate) const At: u8 = TokenTag::At.id();
+    pub(crate) const Await: u8 = TokenTag::Await.id();
+    pub(crate) const BitwiseNot: u8 = TokenTag::BitwiseNot.id();
+    pub(crate) const Break: u8 = TokenTag::Break.id();
+    pub(crate) const Class: u8 = TokenTag::Class.id();
+    pub(crate) const Comma: u8 = TokenTag::Comma.id();
+    pub(crate) const Const: u8 = TokenTag::Const.id();
+    pub(crate) const Continue: u8 = TokenTag::Continue.id();
+    pub(crate) const Debugger: u8 = TokenTag::Debugger.id();
+    pub(crate) const Declare: u8 = TokenTag::Declare.id();
+    pub(crate) const Decrement: u8 = TokenTag::Decrement.id();
+    pub(crate) const Delete: u8 = TokenTag::Delete.id();
+    pub(crate) const Do: u8 = TokenTag::Do.id();
+    pub(crate) const Dot: u8 = TokenTag::Dot.id();
+    pub(crate) const Enum: u8 = TokenTag::Enum.id();
+    pub(crate) const Export: u8 = TokenTag::Export.id();
+    pub(crate) const False: u8 = TokenTag::False.id();
+    pub(crate) const For: u8 = TokenTag::For.id();
+    pub(crate) const Function: u8 = TokenTag::Function.id();
+    pub(crate) const Global: u8 = TokenTag::Global.id();
+    pub(crate) const Identifier: u8 = TokenTag::Identifier.id();
+    pub(crate) const If: u8 = TokenTag::If.id();
+    pub(crate) const Import: u8 = TokenTag::Import.id();
+    pub(crate) const Increment: u8 = TokenTag::Increment.id();
+    pub(crate) const Interface: u8 = TokenTag::Interface.id();
+    pub(crate) const LeftBrace: u8 = TokenTag::LeftBrace.id();
+    pub(crate) const LeftBracket: u8 = TokenTag::LeftBracket.id();
+    pub(crate) const LeftParen: u8 = TokenTag::LeftParen.id();
+    pub(crate) const LeftShift: u8 = TokenTag::LeftShift.id();
+    pub(crate) const LessThan: u8 = TokenTag::LessThan.id();
+    pub(crate) const Let: u8 = TokenTag::Let.id();
+    pub(crate) const LogicalNot: u8 = TokenTag::LogicalNot.id();
+    pub(crate) const Minus: u8 = TokenTag::Minus.id();
+    pub(crate) const Module: u8 = TokenTag::Module.id();
+    pub(crate) const Namespace: u8 = TokenTag::Namespace.id();
+    pub(crate) const New: u8 = TokenTag::New.id();
+    pub(crate) const NoSubstitutionTemplate: u8 = TokenTag::NoSubstitutionTemplate.id();
+    pub(crate) const NullLiteral: u8 = TokenTag::NullLiteral.id();
+    pub(crate) const OptionalChaining: u8 = TokenTag::OptionalChaining.id();
+    pub(crate) const Plus: u8 = TokenTag::Plus.id();
+    pub(crate) const PrivateIdentifier: u8 = TokenTag::PrivateIdentifier.id();
+    pub(crate) const Question: u8 = TokenTag::Question.id();
+    pub(crate) const Return: u8 = TokenTag::Return.id();
+    pub(crate) const Satisfies: u8 = TokenTag::Satisfies.id();
+    pub(crate) const Semicolon: u8 = TokenTag::Semicolon.id();
+    pub(crate) const Slash: u8 = TokenTag::Slash.id();
+    pub(crate) const SlashAssign: u8 = TokenTag::SlashAssign.id();
+    pub(crate) const StringLiteral: u8 = TokenTag::StringLiteral.id();
+    pub(crate) const Super: u8 = TokenTag::Super.id();
+    pub(crate) const Switch: u8 = TokenTag::Switch.id();
+    pub(crate) const TemplateHead: u8 = TokenTag::TemplateHead.id();
+    pub(crate) const This: u8 = TokenTag::This.id();
+    pub(crate) const Throw: u8 = TokenTag::Throw.id();
+    pub(crate) const True: u8 = TokenTag::True.id();
+    pub(crate) const Try: u8 = TokenTag::Try.id();
+    pub(crate) const Type: u8 = TokenTag::Type.id();
+    pub(crate) const Typeof: u8 = TokenTag::Typeof.id();
+    pub(crate) const Using: u8 = TokenTag::Using.id();
+    pub(crate) const Var: u8 = TokenTag::Var.id();
+    pub(crate) const Void: u8 = TokenTag::Void.id();
+    pub(crate) const While: u8 = TokenTag::While.id();
+    pub(crate) const With: u8 = TokenTag::With.id();
+    pub(crate) const Yield: u8 = TokenTag::Yield.id();
+}
+
+impl PartialEq for TokenTag {
+    #[inline(always)]
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
+}
+
+impl std::hash::Hash for TokenTag {
+    #[inline(always)]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.id().hash(state);
+    }
+}
+
 impl TokenTag {
+    /// Dense 1-based identifier in `1..=159` stored in the low byte of every
+    /// [`TokenTag`] discriminant. Comparing or switching on `id()` avoids
+    /// materializing 32-bit flag constants and enables dense jump tables.
+    #[inline(always)]
+    pub(crate) const fn id(self) -> u8 {
+        self as u32 as u8
+    }
+
     #[inline]
     pub fn raw(self) -> u32 {
         self as u32
