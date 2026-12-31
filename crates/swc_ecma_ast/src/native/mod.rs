@@ -59,25 +59,26 @@ const _: () = {
 ///   edge reachable from the root (including across unwinds).
 /// - Handles invalidated by replacement or truncation are never reused, even if
 ///   their indices are reallocated.
+#[repr(C)]
 pub struct Ast<'a, B = brand::Brand<'static>> {
+    /// Flattening AST nodes (hot in parser).
+    pub(crate) nodes: NodeData<'a>,
+
+    /// Flattening AST fields (hot in parser).
+    pub(crate) extra_data: ArenaIndexVec<'a, ExtraDataId, ExtraDataUnit>,
+
+    /// Source-backed and decoded AST strings.
+    pub(crate) strings: StringPool<'a>,
+
     allocator: &'a Allocator,
+
+    attached_comments: ArenaVec<'a, Comment>,
 
     pub(crate) root: Option<NodeId>,
 
     pub(crate) source_type: SourceType,
 
     pub(crate) lang: Lang,
-
-    attached_comments: ArenaVec<'a, Comment>,
-
-    /// Flattening AST nodes.
-    pub(crate) nodes: NodeData<'a>,
-
-    /// Flattening AST fields.
-    pub(crate) extra_data: ArenaIndexVec<'a, ExtraDataId, ExtraDataUnit>,
-
-    /// Source-backed and decoded AST strings.
-    pub(crate) strings: StringPool<'a>,
 
     _brand: PhantomData<fn(B) -> B>,
 }
@@ -496,14 +497,6 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
             ExtraDataId::from_raw(new_len),
         )
     }
-
-    #[cold]
-    #[inline(never)]
-    fn reserve_extra_data_cold(&mut self, additional: usize) -> u32 {
-        self.extra_data.reserve(additional);
-        debug_assert!(self.extra_data.len() + additional <= u32::MAX as usize);
-        (self.extra_data.len() + additional) as u32
-    }
 }
 
 #[doc(hidden)]
@@ -567,9 +560,22 @@ impl<B> Ast<'_, B> {
     /// Append pre-encoded extra data and return its starting index.
     #[inline]
     pub(crate) fn add_extra_data_slice(&mut self, data: &[ExtraDataUnit]) -> ExtraDataId {
-        let start = self.next_extra_data_id();
-        self.extra_data.extend_from_slice_copy(data);
-        start
+        let len = data.len();
+        let old_len = self.extra_data.len();
+        let new_len = if len > self.extra_data.capacity() - old_len {
+            self.reserve_extra_data_cold(len)
+        } else {
+            (old_len + len) as u32
+        };
+        // SAFETY: Capacity for `old_len + len` elements was ensured above,
+        // `data` cannot overlap the mutably borrowed `extra_data` buffer, and
+        // `old_len <= new_len <= u32::MAX == ExtraDataId::MAX`.
+        unsafe {
+            let dst = self.extra_data.as_mut_ptr().add(old_len);
+            std::ptr::copy_nonoverlapping(data.as_ptr(), dst, len);
+            self.extra_data.set_len(new_len as usize);
+            ExtraDataId::from_usize_unchecked(old_len)
+        }
     }
 
     #[cold]
@@ -609,6 +615,14 @@ impl<B> Ast<'_, B> {
                 },
             );
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn reserve_extra_data_cold(&mut self, additional: usize) -> u32 {
+        self.extra_data.reserve(additional);
+        debug_assert!(self.extra_data.len() + additional <= u32::MAX as usize);
+        (self.extra_data.len() + additional) as u32
     }
 
     #[inline]
