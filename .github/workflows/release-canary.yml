@@ -1,0 +1,388 @@
+name: Release Canary
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to publish (or all)
+        required: true
+        type: choice
+        options:
+          - all
+          - core
+          - formatter
+          - formatter-prettier-plugin
+          - generator
+          - helpers
+          - loader
+          - minifier
+          - parser
+          - protocol
+          - transformer
+          - types
+          - walker
+        default: all
+      ref:
+        description: Git ref to publish (branch, tag, commit, or refs/pull/<number>/head; defaults to workflow ref)
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan canary release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+      checkout_ref: ${{ steps.plan.outputs.checkout_ref }}
+      packages: ${{ steps.plan.outputs.packages }}
+      native_packages: ${{ steps.plan.outputs.native_packages }}
+      wasm_packages: ${{ steps.plan.outputs.wasm_packages }}
+      has_native: ${{ steps.plan.outputs.has_native }}
+      has_wasm: ${{ steps.plan.outputs.has_wasm }}
+      needs_helpers_build: ${{ steps.plan.outputs.needs_helpers_build }}
+      needs_walker_build: ${{ steps.plan.outputs.needs_walker_build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Compute canary release plan
+        id: plan
+        env:
+          PACKAGE: ${{ inputs.package }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          args=(plan --package "$PACKAGE" --github-output "$GITHUB_OUTPUT")
+          if [ -n "$INPUT_REF" ]; then
+            args+=(--ref "$INPUT_REF")
+          fi
+          plan_json="$(node .github/scripts/release/canary.mjs "${args[@]}")"
+          echo "$plan_json"
+
+          PLAN_JSON="$plan_json" node -e '
+            const fs = require("node:fs");
+            const plan = JSON.parse(process.env.PLAN_JSON);
+            const lines = [
+              "### Canary Release Plan",
+              "",
+              `- **Version**: \`${plan.version}\``,
+              `- **Dist-tag**: \`canary\``,
+              `- **Commit**: \`${plan.sha}\``,
+              `- **Packages**:`,
+              ...plan.published.map((pkg) => `  - \`${pkg.name}@${plan.version}\``),
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
+          '
+
+  build_npm:
+    name: Build ${{ matrix.target }}
+    if: needs.plan.outputs.has_native == 'true'
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            extra_args: ""
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            extra_args: ""
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            extra_args: --use-napi-cross
+            target_cc: /usr/bin/clang
+            llvm_target: aarch64
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            extra_args: --cross-compile
+          # Use the Ubuntu 22.04 cross sysroot to build against glibc 2.35.
+          - os: ubuntu-22.04
+            target: armv7-unknown-linux-gnueabihf
+            extra_args: ""
+            gnu_cross_prefix: arm-linux-gnueabihf
+          - os: ubuntu-latest
+            target: powerpc64le-unknown-linux-gnu
+            extra_args: --use-napi-cross
+            target_cc: /usr/bin/clang
+            llvm_target: ppc64le
+          - os: ubuntu-latest
+            target: riscv64gc-unknown-linux-gnu
+            extra_args: ""
+            gnu_cross_prefix: riscv64-linux-gnu
+          - os: ubuntu-latest
+            target: riscv64gc-unknown-linux-musl
+            extra_args: --cross-compile
+          - os: ubuntu-latest
+            target: s390x-unknown-linux-gnu
+            extra_args: --use-napi-cross
+            target_cc: /usr/bin/clang
+            llvm_target: systemz
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            extra_args: --use-napi-cross
+            target_cc: /usr/bin/clang
+            llvm_target: x86-64
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            extra_args: --cross-compile
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            extra_args: ""
+          - os: windows-latest
+            target: i686-pc-windows-msvc
+            extra_args: ""
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            extra_args: ""
+    steps:
+      - name: Enable long paths
+        if: runner.os == 'Windows'
+        run: git config --system core.longpaths true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.checkout_ref }}
+
+      # NAPI's bundled cross-toolchain linker emits `linker_messages` warnings on
+      # `aarch64-unknown-linux-gnu`, which Cargo's `build.warnings = "deny"` rejects.
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2v1
+        with:
+          target: ${{ matrix.target }}
+          build-warnings: warn
+
+      - name: Set up Zig
+        if: contains(matrix.target, 'musl')
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.14.1
+
+      # NAPI's bundled GCC does not support mimalloc's date-time warning flag.
+      # https://github.com/swc-project/swc-next/pull/1409
+      - name: Set up Clang for GNU cross builds
+        if: matrix.target_cc != ''
+        shell: bash
+        env:
+          TARGET_CC: ${{ matrix.target_cc }}
+          LLVM_TARGET: ${{ matrix.llvm_target }}
+        run: |
+          if ! command -v "$TARGET_CC" >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --yes clang
+          fi
+          "$TARGET_CC" --version
+          "$TARGET_CC" --print-targets | grep --word-regexp "$LLVM_TARGET" || {
+            echo "::error::Clang does not support the $LLVM_TARGET target"
+            exit 1
+          }
+          echo "TARGET_CC=$TARGET_CC" >> "$GITHUB_ENV"
+
+      - name: Set up GNU cross compiler
+        if: matrix.gnu_cross_prefix != ''
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          GNU_CROSS_PREFIX: ${{ matrix.gnu_cross_prefix }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes "gcc-$GNU_CROSS_PREFIX" "g++-$GNU_CROSS_PREFIX"
+          target_key="${BUILD_TARGET//-/_}"
+          {
+            echo "CARGO_TARGET_${target_key^^}_LINKER=$GNU_CROSS_PREFIX-gcc"
+            echo "CC_$target_key=$GNU_CROSS_PREFIX-gcc"
+            echo "CXX_$target_key=$GNU_CROSS_PREFIX-g++"
+            echo "AR_$target_key=$GNU_CROSS_PREFIX-ar"
+          } >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install Node.js dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build native bindings
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          EXTRA_ARGS: ${{ matrix.extra_args }}
+          NATIVE_PACKAGES: ${{ needs.plan.outputs.native_packages }}
+        run: |
+          for package_dir in $NATIVE_PACKAGES; do
+            pnpm --filter "./$package_dir" build --release --target "$BUILD_TARGET" $EXTRA_ARGS
+          done
+
+      - name: Upload native bindings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: error
+          name: bindings-${{ matrix.target }}
+          path: npm/*/dist/*.node
+
+  build_wasm:
+    name: Build wasm32-unknown-unknown
+    if: needs.plan.outputs.has_wasm == 'true'
+    needs: plan
+    runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_WARNINGS: deny
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.checkout_ref }}
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2v1
+        with:
+          rustflags: "" # Use the workspace's target-specific flags.
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install Node.js dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set canary version
+        env:
+          CANARY_VERSION: ${{ needs.plan.outputs.version }}
+          PACKAGE: ${{ inputs.package }}
+        run: node .github/scripts/release/canary.mjs write-version --version "$CANARY_VERSION" --package "$PACKAGE"
+
+      - name: Build WebAssembly bindings
+        env:
+          WASM_PACKAGES: ${{ needs.plan.outputs.wasm_packages }}
+        run: |
+          for package_dir in $WASM_PACKAGES; do
+            pnpm --filter "./$package_dir" build:wasm --profile wasm-release
+          done
+
+      - name: Upload WebAssembly bindings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: error
+          name: bindings-wasm32-unknown-unknown
+          path: |
+            npm/*/dist/*.wasm
+            npm/*/dist/*.bridge.mjs
+            npm/*/dist/*.node.mjs
+            npm/*/dist/*.browser.mjs
+            npm/*/dist/*.module.mjs
+            npm/*/dist/*.runtime.mjs
+
+  release_npm:
+    name: Release canary NPM packages
+    if: >-
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      (needs.plan.outputs.has_native != 'true' || needs.build_npm.result == 'success') &&
+      (needs.plan.outputs.has_wasm != 'true' || needs.build_wasm.result == 'success')
+    needs:
+      - plan
+      - build_npm
+      - build_wasm
+    runs-on: ubuntu-latest
+    environment: npm
+    env:
+      # Package assembly adds unpublished bindings to the workspace manifests.
+      pnpm_config_verify_deps_before_run: "false"
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.checkout_ref }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Install Node.js dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download binding artifacts
+        if: needs.plan.outputs.has_native == 'true' || needs.plan.outputs.has_wasm == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      - name: Set canary version
+        env:
+          CANARY_VERSION: ${{ needs.plan.outputs.version }}
+          PACKAGE: ${{ inputs.package }}
+        run: node .github/scripts/release/canary.mjs write-version --version "$CANARY_VERSION" --package "$PACKAGE"
+
+      - name: Build JavaScript APIs
+        env:
+          NEEDS_HELPERS_BUILD: ${{ needs.plan.outputs.needs_helpers_build }}
+          NEEDS_WALKER_BUILD: ${{ needs.plan.outputs.needs_walker_build }}
+          NATIVE_PACKAGES: ${{ needs.plan.outputs.native_packages }}
+        run: |
+          if [ "$NEEDS_HELPERS_BUILD" = "true" ]; then
+            pnpm build:helpers
+          fi
+          if [ "$NEEDS_WALKER_BUILD" = "true" ]; then
+            pnpm --filter @swc-next/walker build:js
+          fi
+          for package_dir in $NATIVE_PACKAGES; do
+            pnpm --filter "./$package_dir" build:js
+          done
+
+      - name: Assemble NPM packages
+        if: needs.plan.outputs.has_native == 'true' || needs.plan.outputs.has_wasm == 'true'
+        env:
+          NATIVE_PACKAGES: ${{ needs.plan.outputs.native_packages }}
+          WASM_PACKAGES: ${{ needs.plan.outputs.wasm_packages }}
+        run: |
+          napi_cli="./node_modules/.bin/napi"
+          for package_dir in $NATIVE_PACKAGES; do
+            component="${package_dir##*/}"
+            package_json="$package_dir/package.json"
+            npm_dir="release-dir/$component"
+            "$napi_cli" create-npm-dirs --package-json-path "$package_json" --npm-dir "$npm_dir"
+            "$napi_cli" artifacts --package-json-path "$package_json" --output-dir artifacts --npm-dir "$npm_dir"
+            "$napi_cli" pre-publish --package-json-path "$package_json" --npm-dir "$npm_dir" --tag-style npm --no-gh-release --skip-optional-publish
+          done
+
+          wasm_cli="scripts/wasm-package/cli.mjs"
+          for package_dir in $WASM_PACKAGES; do
+            component="${package_dir##*/}"
+            package_json="$package_dir/package.json"
+            npm_dir="release-dir/$component"
+            node "$wasm_cli" create-npm-dirs --package-json-path "$package_json" --npm-dir "$npm_dir"
+            node "$wasm_cli" artifacts --package-json-path "$package_json" --output-dir artifacts --npm-dir "$npm_dir"
+            node "$wasm_cli" pre-publish --package-json-path "$package_json" --npm-dir "$npm_dir" --tag-style npm --no-gh-release --skip-optional-publish
+          done
+
+      - name: Publish canary NPM packages
+        env:
+          PACKAGES: ${{ needs.plan.outputs.packages }}
+        run: node .github/scripts/release/publish-npm.mjs release-dir --packages "$PACKAGES" --tag canary --ignore-scripts
