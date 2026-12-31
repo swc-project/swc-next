@@ -29,10 +29,18 @@ export function buildModuleRecord(program, rawDynamicImports, rawImportMetas) {
 
   const finalImports = imports ?? EMPTY;
   const finalExports = exports ?? EMPTY;
-  const dynamicImports =
-    rawDynamicImports === undefined || rawDynamicImports.length === 0
-      ? EMPTY
-      : rawDynamicImports;
+  let dynamicImports;
+  if (rawDynamicImports === undefined || rawDynamicImports.length === 0) {
+    dynamicImports = EMPTY;
+  } else {
+    dynamicImports = rawDynamicImports;
+    for (let i = 1; i < dynamicImports.length; i++) {
+      if (dynamicImports[i - 1].start > dynamicImports[i].start) {
+        dynamicImports.sort((a, b) => a.start - b.start);
+        break;
+      }
+    }
+  }
   const importMetas =
     rawImportMetas === undefined || rawImportMetas.length === 0
       ? EMPTY

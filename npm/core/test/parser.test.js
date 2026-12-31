@@ -1132,6 +1132,25 @@ test("parseSync module distinguishes hasModuleSyntax and links AST nodes with se
     assert.equal(emptyExport.module.hasModuleSyntax, true);
     assert.equal(emptyExport.module.exports.length, 1);
 
+    // Nested dynamic imports preserve source order (outer before inner).
+    const nestedDyn = parse(
+      'import(import("./inner"));\nimport("./outer", { with: import("./opt") });',
+      { lang: "js", sourceType: "module" },
+    );
+    assert.equal(nestedDyn.module.dynamicImports.length, 4);
+    assert.deepEqual(
+      nestedDyn.module.dynamicImports.map((node) => node.source.type),
+      ["ImportExpression", "Literal", "Literal", "Literal"],
+    );
+    assert.equal(nestedDyn.module.dynamicImports[1].source.value, "./inner");
+    assert.equal(nestedDyn.module.dynamicImports[2].source.value, "./outer");
+    assert.equal(nestedDyn.module.dynamicImports[3].source.value, "./opt");
+    for (let i = 1; i < nestedDyn.module.dynamicImports.length; i++) {
+      assert.ok(
+        nestedDyn.module.dynamicImports[i - 1].start < nestedDyn.module.dynamicImports[i].start,
+      );
+    }
+
     // Works seamlessly with `semantic: true` in O(1) via shared AST nodes.
     const withSem = parse(
       'import { createFn as fn } from "pkg";\nconst v = fn(() => import("./x"));\nexport { v };',
