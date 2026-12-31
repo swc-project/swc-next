@@ -210,6 +210,32 @@ macro_rules! multi_index_vec {
 
             #[inline]
             #[allow(dead_code)]
+            $vis fn row(&self, id: $idx) -> ( $( &$fty, )* ) {
+                let idx = self.checked_idx(id);
+                // SAFETY: `checked_idx` proved this element initialized.
+                unsafe { ( $( &*self.$fname.as_ptr().add(idx), )* ) }
+            }
+
+            #[inline]
+            #[allow(dead_code)]
+            $vis fn set_row(&mut self, id: $idx, $( $fname: $fty ),*) {
+                let idx = self.checked_idx(id);
+                // Snapshot every field pointer before writing so LLVM does not
+                // assume a field write aliases `self` and reload subsequent pointers.
+                $(
+                    let $fname = (self.$fname.as_ptr(), $fname);
+                )*
+                // SAFETY: `checked_idx` proved `idx < len <= cap`, and every field
+                // pointer is aligned and valid for `cap` elements.
+                unsafe {
+                    $(
+                        $fname.0.add(idx).write($fname.1);
+                    )*
+                }
+            }
+
+            #[inline]
+            #[allow(dead_code)]
             $vis fn as_slices(&self) -> ( $( &[$fty], )* ) {
                 let len = self.len as usize;
                 // SAFETY: Every field pointer is non-null, properly aligned,
@@ -362,6 +388,9 @@ mod tests {
         assert_eq!(*data.first(id), 1);
         assert_eq!(*data.second(id), 4);
         assert_eq!(*data.third(id), 3);
+
+        data.set_row(id, 10, 20, 30);
+        assert_eq!(data.row(id), (&10, &20, &30));
     }
 
     #[test]

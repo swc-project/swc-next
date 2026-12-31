@@ -330,14 +330,8 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
     /// used to access node-specific data after the replacement.
     #[inline]
     pub unsafe fn set_data(&mut self, old: NodeId, new: NodeId) {
-        let span = *self.nodes.span(new);
-        let kind = *self.nodes.kind(new);
-        let flags = *self.nodes.flags(new);
-        let data = *self.nodes.data(new);
-        *self.nodes.span_mut(old) = span;
-        *self.nodes.kind_mut(old) = kind;
-        *self.nodes.flags_mut(old) = flags;
-        *self.nodes.data_mut(old) = data;
+        let (&span, &kind, &flags, &data) = self.nodes.row(new);
+        self.nodes.set_row(old, span, kind, flags, data);
     }
 
     /// Replace `old` with a newly built `new` node, discard the temporary node,
