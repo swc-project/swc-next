@@ -1,8 +1,7 @@
 use super::build::runtime_expression;
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, Ast, AstUtf8, CallExpression, Class, DUMMY_SP, Expr, ExprData,
-    Function, GetSpan, IdentifierReference, NodeId, NodeKindData, PropertyKey, ScopeId, SymbolId,
-    Visit, VisitWith,
+    Ast, AstUtf8, CallExpression, DUMMY_SP, Expr, ExprData, GetSpan, IdentifierReference, NodeId,
+    PropertyKey, ScopeId, SymbolId, VariableDeclarator,
 };
 
 use swc_next_ecma_semantic::{Semantic, scope::ScopeKind};
@@ -69,7 +68,6 @@ pub(super) struct HookCollector<'ast_ref, 'ast> {
     ast: &'ast_ref Ast<'ast>,
     semantic: &'ast_ref Semantic<'ast>,
     boundary: NodeId,
-    path: Vec<NodeId>,
     key: String,
     force_reset: bool,
     custom_hooks: Vec<CustomHook>,
@@ -93,7 +91,6 @@ impl<'ast_ref, 'ast> HookCollector<'ast_ref, 'ast> {
             ast,
             semantic,
             boundary,
-            path: Vec::with_capacity(32),
             key: String::new(),
             force_reset: false,
             custom_hooks: Vec::new(),
@@ -130,7 +127,11 @@ impl<'ast_ref, 'ast> HookCollector<'ast_ref, 'ast> {
         false
     }
 
-    fn collect_call(&mut self, call: CallExpression, parent: Option<NodeId>) {
+    pub(super) fn collect_call(
+        &mut self,
+        call: CallExpression,
+        declarator: Option<VariableDeclarator>,
+    ) {
         let Some((hook_name, custom_hook)) = hook_callee(call.callee(self.ast), self.ast) else {
             return;
         };
@@ -158,8 +159,7 @@ impl<'ast_ref, 'ast> HookCollector<'ast_ref, 'ast> {
         }
         self.key.push_str(hook_name);
         self.key.push('{');
-        if let Some(parent) = parent
-            && let NodeKindData::VariableDeclarator(declarator) = self.ast.kind_data(parent)
+        if let Some(declarator) = declarator
             && declarator
                 .init(self.ast)
                 .is_some_and(|init| init.node_id() == call.node_id())
@@ -186,35 +186,6 @@ impl<'ast_ref, 'ast> HookCollector<'ast_ref, 'ast> {
             self.key.push(')');
         }
         self.key.push('}');
-    }
-}
-
-impl<'ast> Visit<'ast> for HookCollector<'_, 'ast> {
-    fn ast(&self) -> &Ast<'ast> {
-        self.ast
-    }
-
-    fn enter_node(&mut self, node: NodeKindData) {
-        self.path.push(node.node_id());
-    }
-
-    fn leave_node(&mut self, node: NodeKindData) {
-        let current = self.path.pop();
-        debug_assert_eq!(current, Some(node.node_id()));
-    }
-
-    fn visit_function(&mut self, _function: Function) {}
-
-    fn visit_arrow_function_expression(&mut self, _arrow: ArrowFunctionExpression) {}
-
-    fn visit_class(&mut self, _class: Class) {}
-
-    fn visit_call_expression(&mut self, call: CallExpression) {
-        let parent = self.path.last().copied();
-        self.enter_node(NodeKindData::CallExpression(call));
-        call.visit_children_with(self);
-        self.leave_node(NodeKindData::CallExpression(call));
-        self.collect_call(call, parent);
     }
 }
 

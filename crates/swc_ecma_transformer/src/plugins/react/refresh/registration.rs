@@ -2,11 +2,10 @@ use super::{super::ReactRefreshOptions, build::*};
 use crate::context::{StringInterner, UidGenerator};
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
-    Argument, Ast, AstUtf8, CallExpression, DUMMY_SP, Decl, DeclData,
-    ExportDefaultDeclarationKindData, Expr, ExprData, GetSpan, JsxElementName, JsxElementNameData,
-    JsxMemberExpressionObjectData, JsxOpeningElement, NodeId, Program, Stmt, StmtData, SymbolId,
-    TsModuleBodyData, TsModuleDeclaration, TsModuleNameData, TsQualifiedName,
-    TsQualifiedNameLeftData, VariableDeclaration, VariableKind, Visit, VisitWith,
+    Argument, Ast, AstUtf8, DUMMY_SP, Decl, DeclData, ExportDefaultDeclarationKindData, Expr,
+    ExprData, GetSpan, Program, Stmt, StmtData, SubRange, SymbolId, TsModuleBodyData,
+    TsModuleDeclaration, TsModuleNameData, TsQualifiedName, TsQualifiedNameLeftData,
+    VariableDeclaration, VariableKind,
 };
 
 use swc_next_ecma_semantic::Semantic;
@@ -23,8 +22,8 @@ pub(super) fn transform<'a>(
     options: &ReactRefreshOptions,
     interner: &mut StringInterner<'a>,
     uid: &mut UidGenerator,
+    used_in_jsx: FxHashSet<SymbolId>,
 ) {
-    let used_in_jsx = UsedInJsx::collect(program, ast, semantic);
     let mut refresh = ReactRefresh {
         ast,
         options,
@@ -35,98 +34,8 @@ pub(super) fn transform<'a>(
         semantic,
         persistent_prefix: None,
     };
-    refresh.transform_program(program);
-}
-
-struct UsedInJsx<'visit, 'ast> {
-    ast: &'visit Ast<'ast>,
-    semantic: &'visit Semantic<'ast>,
-    symbols: FxHashSet<SymbolId>,
-}
-
-impl<'visit, 'ast> UsedInJsx<'visit, 'ast> {
-    fn collect(
-        program: Program,
-        ast: &'visit Ast<'ast>,
-        semantic: &'visit Semantic<'ast>,
-    ) -> FxHashSet<SymbolId> {
-        let mut collector = Self {
-            ast,
-            semantic,
-            symbols: FxHashSet::default(),
-        };
-        program.visit_with(&mut collector);
-        collector.symbols
-    }
-
-    fn add_reference(&mut self, node: NodeId) {
-        let symbol = self
-            .semantic
-            .reference_of(node)
-            .and_then(|reference| self.semantic.reference(reference).symbol);
-        if let Some(symbol) = symbol {
-            self.symbols.insert(symbol);
-        }
-    }
-
-    fn jsx_name_root(&self, name: JsxElementName) -> Option<NodeId> {
-        match self.ast.jsx_element_name_data(name) {
-            JsxElementNameData::JsxIdentifier(identifier) => Some(identifier.node_id()),
-            JsxElementNameData::JsxMemberExpression(member) => {
-                let mut object = member.object(self.ast);
-                loop {
-                    match self.ast.jsx_member_expression_object_data(object) {
-                        JsxMemberExpressionObjectData::JsxIdentifier(identifier) => {
-                            return Some(identifier.node_id());
-                        }
-                        JsxMemberExpressionObjectData::JsxMemberExpression(member) => {
-                            object = member.object(self.ast);
-                        }
-                    }
-                }
-            }
-            JsxElementNameData::JsxNamespacedName(_) => None,
-        }
-    }
-}
-
-impl<'ast> Visit<'ast> for UsedInJsx<'_, 'ast> {
-    fn ast(&self) -> &Ast<'ast> {
-        self.ast
-    }
-
-    fn visit_jsx_opening_element(&mut self, opening: JsxOpeningElement) {
-        if let Some(root) = self.jsx_name_root(opening.name(self.ast)) {
-            self.add_reference(root);
-        }
-        opening.visit_children_with(self);
-    }
-
-    fn visit_call_expression(&mut self, call: CallExpression) {
-        let callee_name = match self
-            .ast
-            .expr_data(runtime_expression(call.callee(self.ast), self.ast))
-        {
-            ExprData::IdentifierReference(identifier) => {
-                Some(self.ast.get_utf8(identifier.name(self.ast)))
-            }
-            ExprData::MemberExpression(member) => member
-                .property(self.ast)
-                .as_identifier_name(self.ast)
-                .map(|identifier| self.ast.get_utf8(identifier.name(self.ast))),
-            _ => None,
-        };
-        let jsx_like = callee_name
-            .is_some_and(|name| matches!(name, "createElement" | "jsx" | "jsxs" | "jsxDEV"));
-        if jsx_like
-            && let Some(argument) = call.arguments(self.ast).iter().next()
-            && let Some(expression) = self.ast.get_node_in_sub_range(argument).as_expr(self.ast)
-            && let ExprData::IdentifierReference(identifier) =
-                self.ast.expr_data(runtime_expression(expression, self.ast))
-        {
-            self.add_reference(identifier.node_id());
-        }
-        call.visit_children_with(self);
+    if let Some(body) = refresh.transform_body(program.body(refresh.ast)) {
+        program.set_body(refresh.ast, body);
     }
 }
 
@@ -142,29 +51,44 @@ struct ReactRefresh<'visit, 'ast> {
 }
 
 impl<'ast> ReactRefresh<'_, 'ast> {
-    fn transform_program(&mut self, program: Program) {
-        let existing = program.body(self.ast);
-        let mut body = Vec::with_capacity(existing.len() * 2 + 2);
-        for id in existing.iter() {
+    /// Keep the original range until a component actually adds a statement.
+    /// A nested namespace queues its registrations at program scope.
+    fn transform_body(&mut self, existing: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
+        let mut body = Vec::new();
+        for (index, id) in existing.iter().enumerate() {
             let statement = self.ast.get_node_in_sub_range(id);
             let trailing = self.process_statement(statement);
-            body.push(statement);
-            if let Some(trailing) = trailing {
-                body.push(trailing);
+            if body.is_empty() {
+                if trailing.is_none() {
+                    continue;
+                }
+                body.reserve(existing.len() * 2 + 2);
+                body.extend(
+                    existing
+                        .iter()
+                        .take(index)
+                        .map(|id| self.ast.get_node_in_sub_range(id)),
+                );
             }
+            body.push(statement);
+            body.extend(trailing);
         }
-        self.append_registrations(&mut body);
-        let body = self.ast.add_sub_range(body);
-        program.set_body(self.ast, body);
+        if self.persistent_prefix.is_none() && !self.registrations.is_empty() {
+            if body.is_empty() {
+                body.extend(existing.iter().map(|id| self.ast.get_node_in_sub_range(id)));
+            }
+            self.append_registrations(&mut body);
+        }
+        (!body.is_empty()).then(|| self.ast.add_sub_range(body))
     }
 
     fn process_statement(&mut self, statement: Stmt) -> Option<Stmt> {
         match self.ast.stmt_data(statement) {
-            StmtData::Declaration(declaration) => self.process_declaration(declaration),
+            StmtData::Declaration(declaration) => self.process_declaration(declaration, false),
             StmtData::ExportNamedDeclaration(export) => export
                 .declaration(self.ast)
-                .and_then(|declaration| self.process_declaration(declaration)),
-            StmtData::ExportDefaultDeclaration(export) => {
+                .and_then(|declaration| self.process_declaration(declaration, true)),
+            StmtData::ExportDefaultDeclaration(export) if self.persistent_prefix.is_none() => {
                 match self
                     .ast
                     .export_default_declaration_kind_data(export.declaration(self.ast))
@@ -200,7 +124,7 @@ impl<'ast> ReactRefresh<'_, 'ast> {
         }
     }
 
-    fn process_declaration(&mut self, declaration: Decl) -> Option<Stmt> {
+    fn process_declaration(&mut self, declaration: Decl, exported: bool) -> Option<Stmt> {
         match self.ast.decl_data(declaration) {
             DeclData::Function(function) => {
                 let id = function.id(self.ast)?;
@@ -212,16 +136,18 @@ impl<'ast> ReactRefresh<'_, 'ast> {
                 Some(self.registration_assignment(id.name(self.ast), persistent_id))
             }
             DeclData::VariableDeclaration(variable) => self.process_variable(variable),
-            DeclData::TsModuleDeclaration(module) => {
-                self.process_namespace(module, self.persistent_prefix.is_none());
+            DeclData::TsModuleDeclaration(module)
+                if exported || self.persistent_prefix.is_none() =>
+            {
+                self.process_namespace(module);
                 None
             }
             _ => None,
         }
     }
 
-    fn process_namespace(&mut self, module: TsModuleDeclaration, enabled: bool) {
-        if !enabled || module.declare(self.ast) {
+    fn process_namespace(&mut self, module: TsModuleDeclaration) {
+        if module.declare(self.ast) {
             return;
         }
         let Some(name) = self.namespace_name(module) else {
@@ -231,53 +157,16 @@ impl<'ast> ReactRefresh<'_, 'ast> {
         let Some(body) = module.body(self.ast) else {
             return;
         };
+        let previous = self.persistent_prefix.replace(prefix);
         match self.ast.ts_module_body_data(body) {
-            TsModuleBodyData::TsModuleDeclaration(module) => {
-                let previous = self.persistent_prefix.replace(prefix);
-                self.process_namespace(module, true);
-                self.persistent_prefix = previous;
-            }
+            TsModuleBodyData::TsModuleDeclaration(module) => self.process_namespace(module),
             TsModuleBodyData::TsModuleBlock(block) => {
-                let existing = block.body(self.ast);
-                let previous = self.persistent_prefix.replace(prefix);
-                let mut transformed = Vec::with_capacity(existing.len() * 2);
-                for id in existing.iter() {
-                    let statement = self.ast.get_node_in_sub_range(id);
-                    let trailing = match self.ast.stmt_data(statement) {
-                        StmtData::Declaration(declaration) => {
-                            if let DeclData::TsModuleDeclaration(module) =
-                                self.ast.decl_data(declaration)
-                            {
-                                self.process_namespace(module, false);
-                                None
-                            } else {
-                                self.process_declaration(declaration)
-                            }
-                        }
-                        StmtData::ExportNamedDeclaration(export) => {
-                            export.declaration(self.ast).and_then(|declaration| {
-                                if let DeclData::TsModuleDeclaration(module) =
-                                    self.ast.decl_data(declaration)
-                                {
-                                    self.process_namespace(module, true);
-                                    None
-                                } else {
-                                    self.process_declaration(declaration)
-                                }
-                            })
-                        }
-                        _ => None,
-                    };
-                    transformed.push(statement);
-                    if let Some(trailing) = trailing {
-                        transformed.push(trailing);
-                    }
+                if let Some(body) = self.transform_body(block.body(self.ast)) {
+                    block.set_body(self.ast, body);
                 }
-                self.persistent_prefix = previous;
-                let transformed = self.ast.add_sub_range(transformed);
-                block.set_body(self.ast, transformed);
             }
         }
+        self.persistent_prefix = previous;
     }
 
     fn namespace_name(&mut self, module: TsModuleDeclaration) -> Option<AstUtf8> {
@@ -340,25 +229,14 @@ impl<'ast> ReactRefresh<'_, 'ast> {
         if is_require_like(init, self.ast) {
             return None;
         }
-        let likely_component = matches!(
-            self.ast.expr_data(runtime_expression(init, self.ast)),
-            ExprData::Function(_)
-                | ExprData::ArrowFunctionExpression(_)
-                | ExprData::TaggedTemplateExpression(_)
-                | ExprData::CallExpression(_)
-        );
-        let used_in_jsx = self
-            .semantic
-            .symbol_of(binding.node_id())
-            .is_some_and(|symbol| self.used_in_jsx.contains(&symbol));
-        let used_component_factory = used_in_jsx
-            && matches!(
-                self.ast.expr_data(runtime_expression(init, self.ast)),
-                ExprData::TaggedTemplateExpression(_) | ExprData::CallExpression(_)
-            );
-        if !likely_component && !used_component_factory {
-            return None;
-        }
+        let used_component_factory = match self.ast.expr_data(runtime_expression(init, self.ast)) {
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => false,
+            ExprData::TaggedTemplateExpression(_) | ExprData::CallExpression(_) => self
+                .semantic
+                .symbol_of(binding.node_id())
+                .is_some_and(|symbol| self.used_in_jsx.contains(&symbol)),
+            _ => return None,
+        };
         let persistent_id = self.component_id(binding.name(self.ast));
         let (replacement, found) = self.replace_inner_components(persistent_id, init, true);
         if !found && !used_component_factory {
@@ -462,9 +340,6 @@ impl<'ast> ReactRefresh<'_, 'ast> {
     }
 
     fn append_registrations(&mut self, body: &mut Vec<Stmt>) {
-        if self.registrations.is_empty() {
-            return;
-        }
         let mut declarators = Vec::with_capacity(self.registrations.len());
         for registration in &self.registrations {
             let id = self

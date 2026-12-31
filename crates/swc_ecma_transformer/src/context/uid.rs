@@ -1,5 +1,6 @@
-use swc_next_allocator::IndexVec;
-use swc_next_ecma_ast::{Ast, AstUtf8, AstWtf8};
+use swc_next_allocator::{IndexSlice, IndexVec};
+use swc_next_ecma_ast::{Ast, AstUtf8, AstWtf8, NodeKindData, ReferenceId, SymbolId};
+use swc_next_ecma_semantic::DeclarationIterator;
 
 use super::{StringId, StringInterner};
 
@@ -13,42 +14,40 @@ pub(crate) struct UidGenerator {
 }
 
 impl UidGenerator {
-    pub(crate) fn new() -> Self {
-        Self {
-            next_suffix: IndexVec::new(),
+    pub(crate) fn from_source<'a>(
+        ast: &Ast<'a>,
+        interner: &mut StringInterner<'a>,
+        symbols: &IndexSlice<SymbolId, [AstWtf8]>,
+        declarations: DeclarationIterator<'_>,
+        references: &IndexSlice<ReferenceId, [AstUtf8]>,
+    ) -> Self {
+        let mut names = Self::default();
+        for &name in symbols {
+            names.observe_id(interner.intern_wtf8(ast, name));
         }
+        // Merged TypeScript declarations can have different source names
+        // while sharing a canonical symbol, notably default exports.
+        for entry in declarations {
+            if let NodeKindData::BindingIdentifier(identifier) =
+                ast.kind_data(entry.declaration.node)
+            {
+                names.observe_id(interner.intern_utf8(ast, identifier.name(ast)));
+            }
+        }
+        for &name in references {
+            names.observe_id(interner.intern_utf8(ast, name));
+        }
+        names
     }
 
     #[inline]
-    pub(crate) fn observe_id(&mut self, id: StringId) {
+    fn observe_id(&mut self, id: StringId) {
         if id.index() >= self.next_suffix.len() {
             self.next_suffix.resize(id.index() + 1, 0);
         }
         if self.next_suffix[id] == 0 {
             self.next_suffix[id] = 1;
         }
-    }
-
-    #[inline]
-    pub(crate) fn observe_utf8<'a>(
-        &mut self,
-        ast: &Ast<'a>,
-        interner: &mut StringInterner<'a>,
-        handle: AstUtf8,
-    ) {
-        let id = interner.intern_utf8(ast, handle);
-        self.observe_id(id);
-    }
-
-    #[inline]
-    pub(crate) fn observe_wtf8<'a>(
-        &mut self,
-        ast: &Ast<'a>,
-        interner: &mut StringInterner<'a>,
-        handle: AstWtf8,
-    ) {
-        let id = interner.intern_wtf8(ast, handle);
-        self.observe_id(id);
     }
 
     #[inline]

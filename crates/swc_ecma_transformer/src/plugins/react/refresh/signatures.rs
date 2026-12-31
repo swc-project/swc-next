@@ -2,17 +2,16 @@ use super::{
     super::ReactRefreshOptions,
     build::*,
     digest::sha1_base64,
-    hooks::{CustomHook, HookCollector, HookSignature},
+    hooks::{CustomHook, HookSignature},
 };
 use crate::context::{StringInterner, UidGenerator};
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentOperator, Ast, AstUtf8,
     DUMMY_SP, Decl, Expr, ExprData, Function, FunctionBody, FunctionType, GetSpan, IfStatement,
     NodeId, ObjectProperty, PropertyKind, Stmt, StmtData, SubRange, SwitchCase,
-    VariableDeclaration, VariableKind, VisitMut, VisitMutWith, VisitWith,
+    VariableDeclaration, VariableKind, VisitMut, VisitMutWith,
 };
-
-use swc_next_ecma_semantic::Semantic;
 
 struct Signature {
     binding: AstUtf8,
@@ -34,11 +33,11 @@ struct SignatureFrame {
 
 pub(super) struct SignatureTransformer<'visit, 'ast> {
     ast: &'visit mut Ast<'ast>,
-    semantic: &'visit Semantic<'ast>,
+    signatures: FxHashMap<NodeId, HookSignature>,
     options: &'visit ReactRefreshOptions,
     force_reset: bool,
     interner: &'visit mut StringInterner<'ast>,
-    uid: UidGenerator,
+    uid: &'visit mut UidGenerator,
     frame: SignatureFrame,
     in_statement_list: bool,
     statement_declaration: Option<VariableDeclaration>,
@@ -50,10 +49,10 @@ pub(super) struct SignatureTransformer<'visit, 'ast> {
 impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
     pub(super) fn new(
         ast: &'visit mut Ast<'ast>,
-        semantic: &'visit Semantic<'ast>,
+        signatures: FxHashMap<NodeId, HookSignature>,
         options: &'visit ReactRefreshOptions,
         interner: &'visit mut StringInterner<'ast>,
-        uid: UidGenerator,
+        uid: &'visit mut UidGenerator,
     ) -> Self {
         let force_reset = ast.comments().iter().any(|comment| {
             ast.get_utf8(comment.value(ast.source().as_bytes()))
@@ -61,7 +60,7 @@ impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
         });
         Self {
             ast,
-            semantic,
+            signatures,
             options,
             force_reset,
             interner,
@@ -77,13 +76,6 @@ impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
 
     pub(super) fn program_signature_declaration(&self) -> Option<Stmt> {
         self.program_signature_declaration
-    }
-
-    fn collect_hooks(&self, body: ArrowFunctionBody, boundary: NodeId) -> Option<HookSignature> {
-        // Read source spans and semantic references before child transforms replace them.
-        let mut collector = HookCollector::new(self.ast, self.semantic, boundary);
-        body.visit_with(&mut collector);
-        collector.into_signature()
     }
 
     fn transform_function_body(&mut self, body: FunctionBody, hooks: HookSignature) -> Signature {
@@ -357,6 +349,8 @@ impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
 }
 
 impl<'ast> VisitMut<'ast> for SignatureTransformer<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -423,10 +417,7 @@ impl<'ast> VisitMut<'ast> for SignatureTransformer<'_, 'ast> {
 
     fn visit_mut_function(&mut self, function: Function) -> Option<Function> {
         let hooks = if function.function_type(self.ast) == FunctionType::FunctionDeclaration {
-            self.collect_hooks(
-                ArrowFunctionBody::FunctionBody(function.body(self.ast)),
-                function.node_id(),
-            )
+            self.signatures.remove(&function.node_id())
         } else {
             None
         };
@@ -460,10 +451,7 @@ impl<'ast> VisitMut<'ast> for SignatureTransformer<'_, 'ast> {
             ExprData::Function(function)
                 if function.function_type(self.ast) == FunctionType::FunctionExpression =>
             {
-                let hooks = self.collect_hooks(
-                    ArrowFunctionBody::FunctionBody(function.body(self.ast)),
-                    function.node_id(),
-                );
+                let hooks = self.signatures.remove(&function.node_id());
                 expression.visit_mut_children_with(self);
                 self.last_signature = None;
                 let signature = self.transform_function_body(function.body(self.ast), hooks?);
@@ -475,7 +463,7 @@ impl<'ast> VisitMut<'ast> for SignatureTransformer<'_, 'ast> {
                 }
             }
             ExprData::ArrowFunctionExpression(arrow) => {
-                let hooks = self.collect_hooks(arrow.body(self.ast), arrow.node_id());
+                let hooks = self.signatures.remove(&arrow.node_id());
                 expression.visit_mut_children_with(self);
                 self.last_signature = None;
                 let signature = self.transform_arrow(arrow, hooks?)?;

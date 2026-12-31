@@ -178,6 +178,7 @@ struct TransformInput<'ctx, 'a> {
     ctx: &'ctx mut AstCtx<'a>,
     semantic: Semantic<'a>,
     interner: context::StringInterner<'a>,
+    used_names: Option<context::UidGenerator>,
     #[cfg(test)]
     reanalyses: usize,
 }
@@ -192,6 +193,7 @@ impl<'ctx, 'a> TransformInput<'ctx, 'a> {
             ctx,
             semantic,
             interner,
+            used_names: None,
             #[cfg(test)]
             reanalyses: 0,
         }

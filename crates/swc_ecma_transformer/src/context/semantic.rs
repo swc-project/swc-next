@@ -8,8 +8,8 @@
 
 use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentTarget, Ast, AstUtf8, BindingIdentifier, DUMMY_SP, Expr,
-    IdentifierReference, NodeId, NodeKindData, ReferenceId, ScopeId, SimpleAssignmentTarget, Span,
-    SymbolId, Traverse, TraverseCtx, TraverseWith,
+    IdentifierReference, NodeId, ReferenceId, ScopeId, SimpleAssignmentTarget, Span, SymbolId,
+    Traverse, TraverseCtx, TraverseWith,
 };
 use swc_next_ecma_semantic::{
     Reference, ReferenceFlags, ScopeModel, SymbolFlags,
@@ -167,23 +167,13 @@ impl<'a> TransformCtx<'_, 'a> {
         let interner = &mut self.state.interner;
         let semantic = &self.state.semantic;
         let names = self.state.used_names.get_or_insert_with(|| {
-            let mut names = UidGenerator::new();
-            for &name in semantic.symbol_names() {
-                names.observe_wtf8(ast, interner, name);
-            }
-            // Merged TypeScript declarations can have different source names
-            // while sharing a canonical symbol, notably default exports.
-            for entry in semantic.iter_declarations() {
-                if let NodeKindData::BindingIdentifier(identifier) =
-                    ast.kind_data(entry.declaration.node)
-                {
-                    names.observe_utf8(ast, interner, identifier.name(ast));
-                }
-            }
-            for &name in semantic.reference_names() {
-                names.observe_utf8(ast, interner, name);
-            }
-            names
+            UidGenerator::from_source(
+                ast,
+                interner,
+                semantic.symbol_names(),
+                semantic.iter_declarations(),
+                semantic.reference_names(),
+            )
         });
         (names, ast, interner)
     }

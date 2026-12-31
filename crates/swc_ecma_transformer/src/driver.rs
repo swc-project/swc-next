@@ -105,10 +105,11 @@ impl<'o, 'a> Driver<'o, 'a> {
             ctx: ast,
             semantic,
             interner,
+            used_names,
             ..
         } = input;
         let program = ast.root_program();
-        let mut state = TransformerState::new(semantic, interner);
+        let mut state = TransformerState::new(semantic, interner, used_names);
         state.convert_modules =
             ast.is_module() && self.options.module.format != crate::ModuleFormat::Preserve;
         // SAFETY: The input owns the analyzed tree. All handles come from
@@ -895,6 +896,21 @@ mod tests {
             ..Default::default()
         };
         let input = "const view = <Card {...props} title={user?.name as string} />";
+        let seen = visits(input, &options);
+        assert_eq!(seen.len(), seen.iter().collect::<FxHashSet<_>>().len());
+    }
+
+    #[test]
+    fn refresh() {
+        let options = TransformerOptions {
+            typescript: Some(Default::default()),
+            jsx: Some(crate::JsxOptions {
+                refresh: Some(Default::default()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let input = "function render(value: string) { return <span>{value}</span> }";
         let seen = visits(input, &options);
         assert_eq!(seen.len(), seen.iter().collect::<FxHashSet<_>>().len());
     }

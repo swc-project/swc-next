@@ -84,7 +84,11 @@ impl<'a> TransformerState<'a> {
         }
     }
 
-    pub(crate) fn new(semantic: Semantic<'a>, interner: StringInterner<'a>) -> Self {
+    pub(crate) fn new(
+        semantic: Semantic<'a>,
+        interner: StringInterner<'a>,
+        used_names: Option<UidGenerator>,
+    ) -> Self {
         let (semantic, typescript) = ScopeModel::with_typescript(semantic);
         Self {
             typescript,
@@ -100,7 +104,7 @@ impl<'a> TransformerState<'a> {
             container: Default::default(),
             comments: Default::default(),
             interner,
-            used_names: None,
+            used_names,
         }
     }
 }
