@@ -828,6 +828,69 @@ fn for_await_bindings() {
     assert!(!output.contains("for await"));
 }
 
+#[test]
+fn explicit_resource_management() {
+    let input = "function run() { using a = { [Symbol.dispose]() { console.log('a') } }, b = { [Symbol.dispose]() { console.log('b') } }; return 'done' } console.log(run())";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("using a"));
+
+    let input = "function run() { try { using a = { [Symbol.dispose]() { throw 'cleanup' } }; using b = 1 } catch (e) { console.log(e.name, e.error, e.suppressed.name) } } run()";
+    equivalent(input, "es2026");
+
+    let input = "function run() { using C = class { static [Symbol.dispose]() { console.log(this.name) } }; console.log(C.name) } run()";
+    equivalent(input, "es2015");
+
+    let input = "class C { static { using f = { [Symbol.dispose]() { console.log('done') } }; console.log('body') } }";
+    equivalent(input, "es2015");
+
+    let input = "const read = () => handle.value; using handle = { value: 1, [Symbol.dispose]() { console.log('closed') } }; export const value = read(); console.log(value)";
+    equivalent(input, "es2015");
+
+    let input = "using resource = { value: 1, [Symbol.dispose]() { console.log('closed') } }; export default class { static { console.log(this.name, resource.value) } }";
+    equivalent(input, "es2015");
+}
+
+#[test]
+fn async_disposal() {
+    let input = "async function run() { await using f = await Promise.resolve({ [Symbol.asyncDispose]() { console.log('closed') } }); return 'done' } run().then(console.log)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("await using"));
+
+    let input = "async function run() { try { using a = { [Symbol.dispose]() { throw 'first' } }; await using b = { [Symbol.asyncDispose]() { return Promise.reject('second') } }; throw 1 } catch (e) { console.log(e.name, e.error, e.suppressed.error, e.suppressed.suppressed) } } run()";
+    equivalent(input, "es2015");
+
+    let input = "async function run() { await using a = { [Symbol.dispose]() { console.log('close'); return { then() { console.log('then') } } } } } run().then(() => console.log('done'))";
+    equivalent(input, "es2017");
+
+    let input = "async function* items() { await using a = { async [Symbol.asyncDispose]() { console.log('closed') } }; yield 1 } (async () => { for await (const item of items()) { console.log(item); break } })()";
+    equivalent(input, "es2015");
+
+    let input = "async function run() { await using f = { [Symbol.dispose]() { console.log('closed') } } } run()";
+    let output = transform(input, json!({"features":{"async-to-generator":true}}));
+    assert_eq!(execute(&output).trim(), "closed");
+
+    let input = "await using handle = { value: 1, async [Symbol.asyncDispose]() { this.value++ } }; export { handle }";
+    let output = systemjs(input);
+    assert_eq!(
+        run_systemjs(&output, "", "console.log(result.handle.value)"),
+        "2"
+    );
+}
+
+#[test]
+fn loop_disposal() {
+    let input = "for (using r of [1, 2].map(x => ({ x, [Symbol.dispose]() { console.log(this.x) } }))) { console.log(r.x); if (r.x === 1) continue; break }";
+    equivalent(input, "es2015");
+
+    let input = "async function run() { for await (await using r of [{ [Symbol.asyncDispose]() { console.log('closed') } }]) { console.log('open') } } run()";
+    equivalent(input, "es2015");
+
+    // A classic loop has one resource for the entire loop, even across a labelled continue.
+    let input = "let i = 0; outer: for (using r = { [Symbol.dispose]() { console.log('closed') } }; i < 2; i++) { console.log(i); continue outer }";
+    let output = transform(input, json!({"target":"es2015"}));
+    assert_eq!(execute(&output).trim(), "0\n1\nclosed");
+}
+
 fn check_brands(source: &str) -> String {
     let output = transform(
         source,

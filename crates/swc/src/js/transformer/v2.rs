@@ -108,6 +108,7 @@ pub(super) fn to_options(
                 Feature::ClassFields
             }
             JsFeature::PrivatePropertyInObject => Feature::PrivateInObject,
+            JsFeature::ExplicitResourceManagement => Feature::ExplicitResourceManagement,
             JsFeature::DotallRegex => Feature::DotAllRegex,
             JsFeature::StickyRegex => Feature::StickyRegex,
             JsFeature::UnicodeRegex => Feature::UnicodeRegex,

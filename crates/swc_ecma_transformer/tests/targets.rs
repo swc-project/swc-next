@@ -36,6 +36,12 @@ fn target_support() {
     let unknown = FeatureSet::from_engines([("ie", "11")]).unwrap();
     assert_eq!(unknown, FeatureSet::empty());
 
+    let node = FeatureSet::from_engines([("node", "25")]).unwrap();
+    assert!(node.contains(Feature::ExplicitResourceManagement));
+
+    let mixed = FeatureSet::from_engines([("node", "25"), ("chrome", "140")]).unwrap();
+    assert!(!mixed.contains(Feature::ExplicitResourceManagement));
+
     let mut options = TransformerOptions::default();
     options.features.set(Feature::OptionalCatchBinding, true);
     assert!(options.should_lower(Feature::OptionalCatchBinding));
@@ -62,6 +68,7 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         ClassFields | PrivateMethods => "class-properties",
         StaticBlocks => "class-static-block",
         PrivateInObject => "private-property-in-object",
+        ExplicitResourceManagement => "explicit-resource-management",
         DotAllRegex => "dotall-regex",
         StickyRegex => "sticky-regex",
         UnicodeRegex => "unicode-regex",
@@ -173,6 +180,13 @@ fn edition_presets() {
             "/(?<x>",
         );
         check(RegexpModifiers, 2025, "/(?i:x)/", "/(?i:");
+
+        check(
+            ExplicitResourceManagement,
+            2027,
+            "function f() { using file = open(); }",
+            "using file",
+        );
 
         assert_eq!(covered, FeatureSet::all());
     }
@@ -320,6 +334,10 @@ fn asynchronous_modules() {
         );
         assert_eq!(output.diagnostics.len(), 1);
         assert!(output.code.contains("export "));
+        assert!(!output.code.contains("exports"));
+
+        let output = transform("export {}; await using file = open()", options.clone());
+        assert_eq!(output.diagnostics.len(), 1);
         assert!(!output.code.contains("exports"));
 
         let output = transform("export const f = async () => await load()", options);

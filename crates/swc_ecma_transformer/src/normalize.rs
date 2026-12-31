@@ -3,8 +3,8 @@ use swc_next_ecma_ast::{
     Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement, Function, GetSpan,
     LogicalOperator, MethodDefinition, ObjectPattern, ObjectPropertyKind, Program,
     PropertyDefinition, SequenceExpression, Span, StaticBlock, SubRange, TsInterfaceDeclaration,
-    TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData, TsUnionType, VisitMut,
-    VisitMutWith,
+    TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData, TsUnionType,
+    VariableDeclaration, VariableKind, VisitMut, VisitMutWith,
 };
 
 use crate::{Feature, FeatureSet, TransformerOptions, context::CommentState};
@@ -337,6 +337,21 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
     ) -> Option<ArrowFunctionExpression> {
         if node.r#async(self.ast) {
             self.facts.present.insert(Feature::AsyncFunctions);
+        }
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_variable_declaration(
+        &mut self,
+        node: VariableDeclaration,
+    ) -> Option<VariableDeclaration> {
+        if matches!(
+            node.kind(self.ast),
+            VariableKind::Using | VariableKind::AwaitUsing
+        ) {
+            self.facts
+                .present
+                .insert(Feature::ExplicitResourceManagement);
         }
         node.visit_mut_children_with(self)
     }

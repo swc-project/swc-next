@@ -1,6 +1,7 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    BindingIdentifier, BindingPattern, DUMMY_SP, Decl, NodeId, NodeKindData, Stmt, VariableKind,
+    BindingIdentifier, BindingPattern, DUMMY_SP, Decl, NodeId, NodeKindData, Stmt, SubRange,
+    VariableKind,
 };
 
 use crate::context::TransformCtx;
@@ -86,15 +87,7 @@ impl TransformCtx<'_, '_> {
             container = NodeKindData::FunctionBody(body);
         }
 
-        let body = match container {
-            NodeKindData::Program(node) => node.body(self.ast),
-            NodeKindData::FunctionBody(node) => node.body(self.ast),
-            NodeKindData::BlockStatement(node) => node.body(self.ast),
-            NodeKindData::StaticBlock(node) => node.body(self.ast),
-            NodeKindData::SwitchCase(node) => node.consequent(self.ast),
-            NodeKindData::TsModuleBlock(node) => node.body(self.ast),
-            _ => panic!("statement injection requires a statement container"),
-        };
+        let body = self.statements(container);
         let mut first = Vec::new();
         let mut before: FxHashMap<NodeId, Vec<Stmt>> = FxHashMap::default();
         let mut after: FxHashMap<NodeId, Vec<Stmt>> = FxHashMap::default();
@@ -148,6 +141,22 @@ impl TransformCtx<'_, '_> {
             "statement injection anchor must belong to its container"
         );
         let body = self.ast.add_sub_range(statements);
+        self.set_statements(container, body);
+    }
+
+    pub(crate) fn statements(&self, container: NodeKindData) -> SubRange<Stmt> {
+        match container {
+            NodeKindData::Program(node) => node.body(self.ast),
+            NodeKindData::FunctionBody(node) => node.body(self.ast),
+            NodeKindData::BlockStatement(node) => node.body(self.ast),
+            NodeKindData::StaticBlock(node) => node.body(self.ast),
+            NodeKindData::SwitchCase(node) => node.consequent(self.ast),
+            NodeKindData::TsModuleBlock(node) => node.body(self.ast),
+            _ => panic!("statement injection requires a statement container"),
+        }
+    }
+
+    pub(crate) fn set_statements(&mut self, container: NodeKindData, body: SubRange<Stmt>) {
         match container {
             NodeKindData::Program(node) => node.set_body(self.ast, body),
             NodeKindData::FunctionBody(node) => node.set_body(self.ast, body),

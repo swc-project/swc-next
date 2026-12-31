@@ -16,6 +16,7 @@ use crate::{
         async_functions::AsyncFunctions,
         class::{Classes, Output as ClassOutput},
         define::Defines,
+        explicit_resource_management::Resources,
         exponentiation, export_namespace_from, logical_assignment, nullish_coalescing,
         object_rest_spread, optional_catch_binding, optional_chaining, polyfill, react, regexp,
         typescript,
@@ -32,6 +33,7 @@ pub(crate) struct Driver<'o, 'a> {
     defines: Option<Box<Defines<'o>>>,
     polyfills: Option<polyfill::Usage>,
     rest: object_rest_spread::Rest,
+    resources: Resources,
     react: Option<react::React<'o>>,
     typescript: Option<Box<typescript::TypeScript<'a>>>,
     #[cfg(test)]
@@ -53,6 +55,7 @@ impl<'o, 'a> Driver<'o, 'a> {
                 .as_ref()
                 .and_then(polyfill::PolyfillOptions::usage),
             rest: object_rest_spread::Rest::new(options),
+            resources: Resources::default(),
             react: None,
             typescript: None,
             #[cfg(test)]
@@ -60,6 +63,13 @@ impl<'o, 'a> Driver<'o, 'a> {
             #[cfg(test)]
             reanalyses: 0,
         }
+    }
+
+    fn finish_body(&mut self, owner: NodeId, ctx: &mut Context<'_, 'a>) {
+        let mut ctx = TransformCtx::new(ctx);
+        ctx.inject_statements_to(owner);
+        self.resources
+            .exit_body(owner, &self.async_functions, &mut ctx);
     }
 
     pub(crate) fn transform(
@@ -118,7 +128,7 @@ impl<'o, 'a> Driver<'o, 'a> {
             diagnostics,
             ..
         } = ctx.state;
-        if converted && output_model {
+        if output_model && (converted || self.resources.changed()) {
             let (_, rebuilt) = swc_next_ecma_semantic::analyze(&*ast, Default::default())
                 .semantic
                 .into_parts();
@@ -195,6 +205,12 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: VariableDeclaration,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<VariableDeclaration> {
+        self.resources.declaration(
+            node,
+            self.options,
+            &self.async_functions,
+            &mut TransformCtx::new(ctx),
+        );
         if self.options.should_lower(Feature::ObjectRestSpread) {
             self.rest
                 .exit_variable_declaration(node, &mut TransformCtx::new(ctx));
@@ -243,6 +259,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if node.r#await(ctx.ast) {
             TransformCtx::new(ctx).observe_await(node);
         }
+        self.resources
+            .exit_loop(node, &self.async_functions, &mut TransformCtx::new(ctx));
         if self.options.should_lower(Feature::ObjectRestSpread)
             && let Some((left, body)) = self.rest.exit_loop(
                 node.left(ctx.ast),
@@ -426,6 +444,12 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     }
 
     fn exit_stmt(&mut self, node: Stmt, ctx: &mut Context<'_, 'a>) -> TraverseAction<Stmt> {
+        if let Some(statement) =
+            self.resources
+                .exit_statement(node, &self.async_functions, &mut TransformCtx::new(ctx))
+        {
+            return TraverseAction::ReplaceSkip(statement);
+        }
         if let Some(decl) = self.default_class.take() {
             debug_assert!(node.as_export_default_declaration(ctx.ast).is_some());
             return TraverseAction::ReplaceSkip(Stmt::Declaration(decl));
@@ -653,6 +677,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).exit_program(node);
         }
+        self.resources
+            .exit_program(node, &self.async_functions, &mut TransformCtx::new(ctx));
         if let Some(options) = &self.options.polyfill {
             polyfill::finish(
                 options,
@@ -669,7 +695,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: FunctionBody,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<FunctionBody> {
-        TransformCtx::new(ctx).inject_statements_to(node.node_id());
+        self.finish_body(node.node_id(), ctx);
         TraverseAction::Continue
     }
 
@@ -689,7 +715,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: BlockStatement,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<BlockStatement> {
-        TransformCtx::new(ctx).inject_statements_to(node.node_id());
+        self.finish_body(node.node_id(), ctx);
         TraverseAction::Continue
     }
 
@@ -698,7 +724,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: StaticBlock,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<StaticBlock> {
-        TransformCtx::new(ctx).inject_statements_to(node.node_id());
+        self.finish_body(node.node_id(), ctx);
         TraverseAction::Continue
     }
 
@@ -716,7 +742,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: TsModuleBlock,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<TsModuleBlock> {
-        TransformCtx::new(ctx).inject_statements_to(node.node_id());
+        self.finish_body(node.node_id(), ctx);
         TraverseAction::Continue
     }
 }

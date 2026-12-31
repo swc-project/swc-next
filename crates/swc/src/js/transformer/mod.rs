@@ -487,6 +487,9 @@ pub enum JsFeature {
     ClassProperties,
     /// Lower private-brand checks (`private-property-in-object`).
     PrivatePropertyInObject,
+    /// Lower `using` and `await using` declarations.
+    #[cfg(feature = "js_transformer_v2")]
+    ExplicitResourceManagement,
     /// Rewrite RegExp literals with the `s` flag (`dotall-regex`).
     DotallRegex,
     // NamedCapturingGroupsRegex,

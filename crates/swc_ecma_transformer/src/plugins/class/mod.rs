@@ -18,9 +18,10 @@ use swc_next_ecma_ast::{
 use crate::{Feature, TransformerOptions, context::TransformCtx};
 pub(crate) use access::PrivateAccess;
 use fields::Fields;
-pub(crate) use output::Output;
+pub(crate) use output::{Output, inner_name};
 use private_in::NativeBrands;
 use static_block::StaticBlocks;
+pub(crate) use static_block::anonymous_function_or_class;
 
 enum Members<'a> {
     Native(NativeBrands<'a>),

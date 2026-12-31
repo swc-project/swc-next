@@ -572,7 +572,7 @@ fn inferred_property_key_name(
     })
 }
 
-pub(super) fn anonymous_function_or_class(value: Expr, ast: &Ast<'_>) -> bool {
+pub(crate) fn anonymous_function_or_class(value: Expr, ast: &Ast<'_>) -> bool {
     match ast.kind_data(value.node_id()) {
         NodeKindData::Function(function) => function.id(ast).is_none(),
         NodeKindData::ArrowFunctionExpression(_) => true,

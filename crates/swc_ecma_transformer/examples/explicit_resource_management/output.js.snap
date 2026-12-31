@@ -1,0 +1,19 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _swc_helpers = require("@swc-next/helpers");
+async function read(path) {
+  const _using = _swc_helpers._using_ctx();
+  try {
+    const file = _using.use(await open(path), true);
+    return file.read();
+  } catch (_error) {
+    _using.fail(_error);
+  } finally {
+    while (_using.dispose()) try {
+      await _using.value;
+    } catch (_error2) {
+      _using.fail(_error2);
+    }
+  }
+}

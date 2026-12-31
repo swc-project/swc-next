@@ -93,7 +93,7 @@ impl Output {
     }
 }
 
-fn inner_name(class: Class, outer: BindingIdentifier, ctx: &mut TransformCtx<'_, '_>) {
+pub(crate) fn inner_name(class: Class, outer: BindingIdentifier, ctx: &mut TransformCtx<'_, '_>) {
     let name = outer.name(ctx.ast);
     let scope = ctx.current_scope();
     let inner = ctx.ast.binding_identifier(DUMMY_SP, name);

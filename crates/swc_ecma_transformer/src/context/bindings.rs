@@ -64,6 +64,20 @@ impl TransformCtx<'_, '_> {
         export: ExportNamedDeclaration,
         decl: VariableDeclaration,
     ) {
+        self.variable_export_specifiers(export, decl);
+        self.inject_statement(
+            self.ast.root_program().node_id(),
+            Stmt::Declaration(Decl::VariableDeclaration(decl)),
+            Anchor::Before(Stmt::ExportNamedDeclaration(export)),
+        );
+    }
+
+    /// Detach the declaration when its initializer needs a new statement list.
+    pub(crate) fn variable_export_specifiers(
+        &mut self,
+        export: ExportNamedDeclaration,
+        decl: VariableDeclaration,
+    ) {
         let mut specifiers = Vec::new();
         for slot in decl.declarators(self.ast).iter() {
             let declarator = self.ast.get_node_in_sub_range(slot);
@@ -77,10 +91,5 @@ impl TransformCtx<'_, '_> {
         let specifiers = self.ast.add_sub_range(specifiers);
         export.set_specifiers(self.ast, specifiers);
         export.set_declaration(self.ast, None);
-        self.inject_statement(
-            self.ast.root_program().node_id(),
-            Stmt::Declaration(Decl::VariableDeclaration(decl)),
-            Anchor::Before(Stmt::ExportNamedDeclaration(export)),
-        );
     }
 }

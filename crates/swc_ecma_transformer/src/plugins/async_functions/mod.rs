@@ -142,6 +142,15 @@ impl AsyncFunctions {
         }
     }
 
+    pub(crate) fn lowering(&self) -> bool {
+        self.mode() != Mode::Native
+    }
+
+    /// Suspend a generated operation in the current async environment.
+    pub(crate) fn suspend(&self, value: Expr, ctx: &mut TransformCtx<'_, '_>) -> Expr {
+        self.mode().suspend(value, swc_next_ecma_ast::DUMMY_SP, ctx)
+    }
+
     pub(crate) fn exit_stmt(
         &mut self,
         node: Stmt,
