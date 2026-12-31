@@ -1,13 +1,12 @@
 use super::text;
 use super::{Jsx, LoweringContext, build::*, runtime::RuntimeHelper};
 use crate::context::TransformCtx;
-use swc_next_ecma_ast::GetSpan;
 use swc_next_ecma_ast::{
-    Argument, Ast, CommentKind, DUMMY_SP, Diagnostic, Expr, ExprData, JsxAttributeItem,
+    Argument, Ast, CommentKind, DUMMY_SP, Diagnostic, Expr, ExprData, GetSpan, JsxAttributeItem,
     JsxAttributeItemData, JsxAttributeNameData, JsxAttributeValueData, JsxChild, JsxChildData,
     JsxElement, JsxElementName, JsxElementNameData, JsxExpressionData, JsxFragment,
-    JsxMemberExpression, JsxMemberExpressionObjectData, ObjectPropertyKind, PropertyKey,
-    PropertyKind, Span, SubRange,
+    JsxMemberExpression, JsxMemberExpressionObjectData, MethodDefinitionKind, NodeKindData,
+    ObjectPropertyKind, PropertyKey, PropertyKind, Span, SubRange,
 };
 
 impl Jsx<'_> {
@@ -16,6 +15,10 @@ impl Jsx<'_> {
         expression: Expr,
         ctx: &mut TransformCtx<'_, '_>,
     ) -> Option<Expr> {
+        // Direct JSX children and attributes share this receiver. Expressions
+        // in braces re-enter the driver with their own enclosing scopes.
+        self.can_add_self =
+            self.options.development && self.options.source_self && can_add_self(ctx);
         match ctx.ast.expr_data(expression) {
             ExprData::JsxElement(element) => Some(self.lower_element(element, ctx)),
             ExprData::JsxFragment(fragment) => Some(self.lower_fragment(fragment, ctx)),
@@ -25,12 +28,6 @@ impl Jsx<'_> {
 
     fn lower_element(&mut self, element: JsxElement, ctx: &mut TransformCtx<'_, '_>) -> Expr {
         let span = element.span(ctx.ast);
-        let can_add_self = self.options.development
-            && self.options.source_self
-            && self
-                .self_context
-                .as_ref()
-                .is_some_and(|context| context.can_add_self());
         let opening = element.opening_element(ctx.ast);
         let name = self.lower_element_name(opening.name(ctx.ast), ctx);
         let attributes = opening.attributes(ctx.ast);
@@ -40,7 +37,6 @@ impl Jsx<'_> {
         let context = LoweringContext {
             opening_end: opening.span(ctx.ast).end,
             automatic_fallback,
-            can_add_self,
         };
         self.lower_jsx(span, Some(name), attributes, children, context, ctx)
     }
@@ -55,7 +51,6 @@ impl Jsx<'_> {
             LoweringContext {
                 opening_end: span.start,
                 automatic_fallback: false,
-                can_add_self: false,
             },
             ctx,
         )
@@ -158,7 +153,7 @@ impl Jsx<'_> {
         }
 
         if classic {
-            if inject_self && context.can_add_self {
+            if inject_self && self.can_add_self {
                 let value = ctx.ast.expr_this_expression(DUMMY_SP);
                 properties.push(object_property(ctx.ast, "__self", value, DUMMY_SP));
             }
@@ -224,7 +219,7 @@ impl Jsx<'_> {
                 let source = self.source_object(span.start, ctx);
                 arguments.push(Argument::Expr(source));
             }
-            if inject_self && context.can_add_self {
+            if inject_self && self.can_add_self {
                 if !inject_source {
                     arguments.push(Argument::Expr(void_zero(ctx.ast)));
                 }
@@ -435,6 +430,22 @@ impl Jsx<'_> {
         }
         false
     }
+}
+
+// Reading `this` in a derived constructor can throw before `super()`.
+// Arrows inherit the constructor's receiver, ordinary functions do not.
+fn can_add_self(ctx: &TransformCtx<'_, '_>) -> bool {
+    let mut path = ctx.receiver_path();
+    if let Some(NodeKindData::Function(function)) = path.next()
+        && let Some(NodeKindData::MethodDefinition(method)) = path.next()
+        && method.value(ctx.ast) == function
+        && method.kind(ctx.ast) == MethodDefinitionKind::Constructor
+        && let Some(NodeKindData::ClassBody(_)) = path.next()
+        && let Some(NodeKindData::Class(class)) = path.next()
+    {
+        return class.super_class(ctx.ast).is_none();
+    }
+    true
 }
 
 fn has_attribute(attributes: SubRange<JsxAttributeItem>, name: &str, ast: &Ast<'_>) -> bool {

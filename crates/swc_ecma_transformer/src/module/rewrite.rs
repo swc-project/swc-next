@@ -155,7 +155,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Module<'a> {
                     read
                 }
             }
-            ExprData::ThisExpression(_) if module_this(&ctx) => ctx.undefined(),
+            ExprData::ThisExpression(_) if ctx.receiver_path().next().is_none() => ctx.undefined(),
             ExprData::ImportExpression(import)
                 if import.sync(ctx.ast)
                     || !self.options.preserve_dynamic_import
@@ -189,26 +189,6 @@ pub(super) fn expand_shorthand(ctx: &mut TransformCtx<'_, '_>) {
         Some(NodeKindData::BindingProperty(prop)) => prop.set_shorthand(ctx.ast, false),
         _ => {}
     }
-}
-
-// Arrows inherit this. Computed class keys and decorators execute outside
-// the method or field initializer, even when surrounded by a class body.
-fn module_this(ctx: &TransformCtx<'_, '_>) -> bool {
-    let mut path = ctx.ancestors();
-    let mut child = path.next();
-    for parent in path {
-        match ctx.ast.kind_data(parent) {
-            NodeKindData::Function(_) | NodeKindData::StaticBlock(_) => return false,
-            NodeKindData::PropertyDefinition(field)
-                if field.value(ctx.ast).map(|v| v.node_id()) == child =>
-            {
-                return false;
-            }
-            _ => {}
-        }
-        child = Some(parent);
-    }
-    true
 }
 
 impl<'a> Module<'a> {

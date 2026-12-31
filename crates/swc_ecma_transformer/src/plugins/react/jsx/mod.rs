@@ -7,16 +7,15 @@
 #![doc = include_str!("../../../../examples/jsx/input.jsx")]
 //! ```
 
-use self::{self_context::JsxSelfContext, source::SourceLocations};
+use self::source::SourceLocations;
 use super::JsxOptions;
 use crate::context::{BoundIdentifier, TransformCtx};
 pub(crate) use runtime::RuntimeBindings;
-use swc_next_ecma_ast::{Ast, Lang, NodeId, Program, Stmt};
+use swc_next_ecma_ast::{Lang, Program, Stmt};
 
 mod build;
 mod elements;
 mod runtime;
-mod self_context;
 mod source;
 mod text;
 
@@ -24,14 +23,13 @@ mod text;
 struct LoweringContext {
     opening_end: u32,
     automatic_fallback: bool,
-    can_add_self: bool,
 }
 
 pub(super) struct Jsx<'o> {
     options: &'o JsxOptions,
     pure: bool,
     bindings: RuntimeBindings<'o>,
-    self_context: Option<JsxSelfContext>,
+    can_add_self: bool,
     source_locations: SourceLocations,
     source_path: &'o str,
     filename: Option<BoundIdentifier>,
@@ -50,7 +48,7 @@ impl<'o> Jsx<'o> {
             options,
             pure,
             bindings,
-            self_context: (options.development && options.source_self).then(JsxSelfContext::new),
+            can_add_self: false,
             source_locations: SourceLocations::default(),
             source_path: source_path.unwrap_or_default(),
             filename: None,
@@ -58,24 +56,7 @@ impl<'o> Jsx<'o> {
         }
     }
 
-    pub(super) fn enter_node(&mut self, node: NodeId, ast: &Ast<'_>) {
-        if let Some(context) = &mut self.self_context {
-            context.enter_node(ast.kind_data(node), ast);
-        }
-    }
-
-    pub(super) fn exit_node(&mut self, node: NodeId) {
-        if let Some(context) = &mut self.self_context {
-            context.leave_node(node);
-        }
-    }
-
     pub(super) fn finish_program(&mut self, program: Program, ctx: &mut TransformCtx<'_, '_>) {
-        debug_assert!(
-            self.self_context
-                .as_ref()
-                .is_none_or(JsxSelfContext::is_empty)
-        );
         self.insert_program_bindings(program, ctx);
         let lang = match ctx.ast.lang() {
             Lang::Jsx => Lang::Js,

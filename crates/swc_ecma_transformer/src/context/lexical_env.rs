@@ -1,6 +1,46 @@
+use super::TransformCtx;
 use swc_next_ecma_ast::{
-    Class, ClassElementData, FormalParameterItemData, FormalParameters, VisitMut, VisitMutWith,
+    Class, ClassElementData, FormalParameterItemData, FormalParameters, NodeId, NodeKindData,
+    VisitMut, VisitMutWith,
 };
+
+impl TransformCtx<'_, '_> {
+    /// Mark class elements that establish their own receiver. Heritage,
+    /// decorators and computed keys still use the enclosing receiver.
+    fn lexical_ancestors(&self) -> impl Iterator<Item = (NodeKindData, bool)> + '_ {
+        let mut child = None;
+        self.ancestors().map(move |id| {
+            let node = self.ast.kind_data(id);
+            let initializer = match node {
+                NodeKindData::StaticBlock(_) => true,
+                NodeKindData::PropertyDefinition(field) => field
+                    .value(self.ast)
+                    .is_some_and(|value| Some(value.node_id()) == child),
+                _ => false,
+            };
+            child = Some(id);
+            (node, initializer)
+        })
+    }
+
+    /// Start at the function or class initializer that owns `this`.
+    /// Arrows inherit the receiver, and a module-level `this` has no owner.
+    pub(crate) fn receiver_path(&self) -> impl Iterator<Item = NodeKindData> + '_ {
+        self.lexical_ancestors()
+            .skip_while(|(node, initializer)| {
+                !initializer && !matches!(node, NodeKindData::Function(_))
+            })
+            .map(|(node, _)| node)
+    }
+
+    /// An async wrapper may own an arrow. Stop at an intervening initializer
+    /// even when the wrapper is still on the function stack.
+    pub(crate) fn in_lexical_environment(&self, owner: NodeId) -> bool {
+        self.lexical_ancestors()
+            .take_while(|(_, initializer)| !initializer)
+            .any(|(node, _)| node.node_id() == owner)
+    }
+}
 
 /// Visit expressions evaluated in the enclosing lexical function environment.
 /// Includes decorators, including parameter decorators, but excludes parameter

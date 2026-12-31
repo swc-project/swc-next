@@ -16,30 +16,13 @@ pub(crate) struct HomeObjects {
 
 impl HomeObjects {
     pub(crate) fn record(&mut self, ctx: &TransformCtx<'_, '_>) {
-        let mut path = ctx.ancestors();
-        let mut child = None;
-        while let Some(id) = path.next() {
-            match ctx.ast.kind_data(id) {
-                NodeKindData::Function(_) => {
-                    if let Some(parent) = path.next()
-                        && let NodeKindData::ObjectProperty(prop) = ctx.ast.kind_data(parent)
-                        && prop.value(ctx.ast).node_id() == id
-                        && (prop.method(ctx.ast) || prop.kind(ctx.ast) != PropertyKind::Init)
-                    {
-                        self.methods.insert(parent);
-                    }
-                    break;
-                }
-                NodeKindData::StaticBlock(_) => break,
-                NodeKindData::PropertyDefinition(field)
-                    if field
-                        .value(ctx.ast)
-                        .is_some_and(|v| Some(v.node_id()) == child) =>
-                {
-                    break;
-                }
-                _ => child = Some(id),
-            }
+        let mut path = ctx.receiver_path();
+        if let Some(NodeKindData::Function(function)) = path.next()
+            && let Some(NodeKindData::ObjectProperty(prop)) = path.next()
+            && prop.value(ctx.ast).node_id() == function.node_id()
+            && (prop.method(ctx.ast) || prop.kind(ctx.ast) != PropertyKind::Init)
+        {
+            self.methods.insert(prop.node_id());
         }
     }
 

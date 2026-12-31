@@ -1,6 +1,6 @@
 //! JSX, development metadata and Refresh share the same runtime configuration.
 use crate::{TransformInput, TransformerOptions, context::TransformCtx};
-use swc_next_ecma_ast::{CallExpression, Expr, NodeId, Program};
+use swc_next_ecma_ast::{CallExpression, Expr, Program};
 mod dependencies;
 mod display_name;
 mod jsx;
@@ -78,18 +78,6 @@ impl<'o> React<'o> {
             display_name: settings.display_name,
         };
         (Some(react), dependencies)
-    }
-
-    pub(crate) fn enter_node(&mut self, node: NodeId, ast: &swc_next_ecma_ast::Ast<'_>) {
-        if let Some(jsx) = &mut self.jsx {
-            jsx.enter_node(node, ast);
-        }
-    }
-
-    pub(crate) fn exit_node(&mut self, node: NodeId) {
-        if let Some(jsx) = &mut self.jsx {
-            jsx.exit_node(node);
-        }
     }
 
     pub(crate) fn enter_expr(

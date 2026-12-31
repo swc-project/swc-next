@@ -158,9 +158,6 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         #[cfg(test)]
         self.visits.push(node);
         ctx.state.path.push(node);
-        if let Some(react) = &mut self.react {
-            react.enter_node(node, ctx.ast);
-        }
         let scope = ctx
             .state
             .semantic
@@ -174,9 +171,6 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
 
     fn exit_node(&mut self, node: NodeId, ctx: &mut Context<'_, 'a>) {
         ctx.state.exit_scope();
-        if let Some(react) = &mut self.react {
-            react.exit_node(node);
-        }
         let popped = ctx.state.path.pop();
         debug_assert_eq!(popped, Some(node));
     }

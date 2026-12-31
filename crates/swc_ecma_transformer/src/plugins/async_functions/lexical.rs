@@ -172,27 +172,8 @@ impl Wrapper {
         Some(ctx.call(callee, []))
     }
 
-    /// Field initializers and static blocks establish their own receiver.
-    /// Heritage and computed keys still evaluate in the enclosing environment.
     pub(super) fn in_environment(&self, ctx: &TransformCtx<'_, '_>) -> bool {
-        let mut child = None;
-        for id in ctx.ancestors() {
-            if id == self.owner {
-                return true;
-            }
-            match ctx.ast.kind_data(id) {
-                NodeKindData::StaticBlock(_) => return false,
-                NodeKindData::PropertyDefinition(field)
-                    if field
-                        .value(ctx.ast)
-                        .is_some_and(|v| Some(v.node_id()) == child) =>
-                {
-                    return false;
-                }
-                _ => child = Some(id),
-            }
-        }
-        false
+        ctx.in_lexical_environment(self.owner)
     }
 
     pub(super) fn super_property(
