@@ -1,7 +1,9 @@
 import type { MergedWalkHooks, WalkContext, WalkHooks } from "@swc-next/walker";
+import type { ModuleRecord } from "@swc-next/types/module";
 import type { Binding, BindingDeclaration, Reference, Scope, Semantic } from "@swc-next/types/semantic";
 import type { Node, Program } from "@swc-next/types";
 export type * from "@swc-next/types";
+export type * from "@swc-next/types/module";
 export type * from "@swc-next/types/semantic";
 export * from "@swc-next/walker";
 
@@ -70,6 +72,8 @@ export interface ParseResult {
   readonly comments: Comment[];
   /** Parser diagnostics and, when semanticErrors is enabled, semantic early errors. Decoded lazily. */
   readonly diagnostics: Diagnostic[];
+  /** Syntactic ECMAScript module metadata for the parsed file. Computed lazily. */
+  readonly module: ModuleRecord;
 }
 
 export interface SemanticParseResult extends ParseResult {

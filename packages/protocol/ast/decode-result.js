@@ -27,6 +27,9 @@ const descriptors = {
     get diagnostics() {
       return readSlot(this, 2);
     },
+    get module() {
+      return readSlot(this, 3);
+    },
   }),
   [stateKey]: { writable: true },
 };
@@ -35,20 +38,26 @@ const semanticDescriptors = {
   ...descriptors,
   ...Object.getOwnPropertyDescriptors({
     get semantic() {
-      return readSlot(this, 3);
+      return readSlot(this, 4);
     },
   }),
 };
 
-export function createDecodeResult(program, comments, diagnostics) {
+export function createDecodeResult(program, comments, diagnostics, module) {
   const result = Object.create(Object.prototype, descriptors);
-  result[stateKey] = [program, comments, diagnostics];
+  result[stateKey] = [program, comments, diagnostics, module];
   return result;
 }
 
-export function createSemanticDecodeResult(program, comments, diagnostics, semantic) {
+export function createSemanticDecodeResult(
+  program,
+  comments,
+  diagnostics,
+  module,
+  semantic,
+) {
   const result = Object.create(Object.prototype, semanticDescriptors);
-  result[stateKey] = [program, comments, diagnostics, semantic];
+  result[stateKey] = [program, comments, diagnostics, module, semantic];
   return result;
 }
 
