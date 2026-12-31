@@ -1,10 +1,10 @@
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BinaryOperator, CatchClause,
-    Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement, Function, GetSpan,
-    LogicalOperator, MethodDefinition, ObjectPattern, ObjectPropertyKind, Program,
-    PropertyDefinition, SequenceExpression, Span, StaticBlock, SubRange, TsInterfaceDeclaration,
-    TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData, TsUnionType,
-    VariableDeclaration, VariableKind, VisitMut, VisitMutWith,
+    ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BigIntLiteral, BinaryOperator,
+    CatchClause, Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement, Function,
+    GetSpan, LogicalOperator, MethodDefinition, NumericLiteral, ObjectPattern, ObjectPropertyKind,
+    Program, PropertyDefinition, SequenceExpression, Span, StaticBlock, SubRange,
+    TsInterfaceDeclaration, TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData,
+    TsUnionType, VariableDeclaration, VariableKind, VisitMut, VisitMutWith,
 };
 
 use crate::{Feature, FeatureSet, TransformerOptions, context::CommentState};
@@ -381,6 +381,23 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
             self.facts.present.insert(Feature::ObjectRestSpread);
         }
         node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_numeric_literal(&mut self, node: NumericLiteral) -> Option<NumericLiteral> {
+        if let Some(raw) = node.raw(self.ast)
+            && self.ast.get_utf8(raw).contains('_')
+        {
+            self.facts.present.insert(Feature::NumericSeparator);
+        }
+        None
+    }
+
+    fn visit_mut_big_int_literal(&mut self, node: BigIntLiteral) -> Option<BigIntLiteral> {
+        self.facts.present.insert(Feature::BigInt);
+        if self.ast.get_utf8(node.raw(self.ast)).contains('_') {
+            self.facts.present.insert(Feature::NumericSeparator);
+        }
+        None
     }
 
     fn visit_mut_object_pattern(&mut self, node: ObjectPattern) -> Option<ObjectPattern> {

@@ -40,6 +40,8 @@ features! {
     PrivateMethods => 2022,
     StaticBlocks => 2022,
     PrivateInObject => 2022,
+    NumericSeparator => 2021,
+    BigInt => 2020,
     ExplicitResourceManagement => 2027,
     DotAllRegex => 2018,
     HasIndicesRegex => 2022,

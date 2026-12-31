@@ -2,6 +2,7 @@
 // Lazy getters let unrelated helpers load before optional globals are installed.
 export const _intrinsics = {
   get Array() { return Array; },
+  get BigInt() { return BigInt; },
   get Boolean() { return Boolean; },
   get Function() { return Function; },
   get Math() { return Math; },

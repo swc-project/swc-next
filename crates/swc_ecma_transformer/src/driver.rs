@@ -1,12 +1,13 @@
 //! Hook order is part of the transformer. Only the hooks for the current
 //! node run, and skipping a rewrite leaves its children and scope intact.
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BindingProperty, BlockStatement,
-    CallExpression, CatchClause, Class, ClassBody, Decl, ExportDefaultDeclarationKind, Expr,
-    ExprData, ForInStatement, ForOfStatement, FormalParameters, Function, FunctionBody,
-    LogicalOperator, MemberExpression, NodeId, NodeKindData, ObjectPattern, ObjectProperty,
-    Program, StaticBlock, Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx,
-    TraverseMutWith, TsModuleBlock, VariableDeclaration,
+    ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BigIntLiteral, BindingProperty,
+    BlockStatement, CallExpression, CatchClause, Class, ClassBody, Decl,
+    ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement, ForOfStatement, FormalParameters,
+    Function, FunctionBody, LogicalOperator, MemberExpression, NodeId, NodeKindData,
+    NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyKey, StaticBlock, Stmt,
+    SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
+    VariableDeclaration,
 };
 
 use crate::{
@@ -14,12 +15,13 @@ use crate::{
     context::{ContainerOwner, TransformCtx, TransformerState},
     plugins::{
         async_functions::AsyncFunctions,
+        bigint,
         class::{Classes, Output as ClassOutput},
         define::Defines,
         explicit_resource_management::Resources,
         exponentiation, export_namespace_from, logical_assignment, nullish_coalescing,
-        object_rest_spread, optional_catch_binding, optional_chaining, polyfill, react, regexp,
-        typescript,
+        numeric_separator, object_rest_spread, optional_catch_binding, optional_chaining, polyfill,
+        react, regexp, typescript,
     },
 };
 
@@ -176,6 +178,46 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         }
         let popped = ctx.state.path.pop();
         debug_assert_eq!(popped, Some(node));
+    }
+
+    fn enter_property_key(
+        &mut self,
+        node: PropertyKey,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<PropertyKey> {
+        if self.options.should_lower(Feature::BigInt)
+            && let Some(key) = bigint::key(node, &mut TransformCtx::new(ctx))
+        {
+            return TraverseAction::ReplaceSkip(key);
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_numeric_literal(
+        &mut self,
+        node: NumericLiteral,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<NumericLiteral> {
+        if self.options.should_lower(Feature::NumericSeparator)
+            && let Some(raw) = node.raw(ctx.ast)
+            && let Some(digits) = numeric_separator::strip(raw, ctx.ast)
+        {
+            node.set_raw(ctx.ast, Some(digits));
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_big_int_literal(
+        &mut self,
+        node: BigIntLiteral,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<BigIntLiteral> {
+        if self.options.should_lower(Feature::NumericSeparator)
+            && let Some(digits) = numeric_separator::strip(node.raw(ctx.ast), ctx.ast)
+        {
+            node.set_raw(ctx.ast, digits);
+        }
+        TraverseAction::Continue
     }
 
     fn exit_object_pattern(
@@ -579,6 +621,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         }
         if let Some(result) = self.classes.exit_expr(node, self.options, &mut ctx) {
             return TraverseAction::ReplaceSkip(result);
+        }
+        if let Some(literal) = node.as_big_int_literal(ctx.ast)
+            && self.options.should_lower(Feature::BigInt)
+        {
+            return TraverseAction::ReplaceSkip(bigint::lower(literal, &mut ctx));
         }
         if let Some(literal) = node.as_reg_exp_literal(ctx.ast) {
             return match regexp::lower(literal, self.options, &mut ctx) {

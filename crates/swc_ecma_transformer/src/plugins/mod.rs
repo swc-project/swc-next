@@ -1,4 +1,5 @@
 pub(crate) mod async_functions;
+pub(crate) mod bigint;
 pub(crate) mod class;
 pub(crate) mod define;
 pub(crate) mod explicit_resource_management;
@@ -6,6 +7,7 @@ pub(crate) mod exponentiation;
 pub(crate) mod export_namespace_from;
 pub(crate) mod logical_assignment;
 pub(crate) mod nullish_coalescing;
+pub(crate) mod numeric_separator;
 pub(crate) mod object_rest_spread;
 pub(crate) mod optional_catch_binding;
 pub(crate) mod optional_chaining;

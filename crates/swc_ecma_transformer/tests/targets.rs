@@ -68,6 +68,8 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         ClassFields | PrivateMethods => "class-properties",
         StaticBlocks => "class-static-block",
         PrivateInObject => "private-property-in-object",
+        NumericSeparator => "numeric-separator",
+        BigInt => "bigint",
         ExplicitResourceManagement => "explicit-resource-management",
         DotAllRegex => "dotall-regex",
         StickyRegex => "sticky-regex",
@@ -157,8 +159,10 @@ fn edition_presets() {
         );
         check(NullishCoalescing, 2020, "x ?? y", "??");
         check(OptionalChaining, 2020, "x?.y", "?.");
+        check(BigInt, 2020, "const n = 123n", "123n");
 
         check(LogicalAssignment, 2021, "x ??= y", "??=");
+        check(NumericSeparator, 2021, "const n = 1_000", "1_000");
 
         check(ClassFields, 2022, "class C { x = 1 }", "x = 1");
         check(PrivateMethods, 2022, "class C { #m() {} }", "#m()");
@@ -270,6 +274,8 @@ fn skip_lowering() {
     assert!(needs_transform("class C { static {} }", &es2015));
 
     assert!(!needs_transform("call(...args)", &es2015));
+    assert!(!needs_transform("const n = 1000", &es2015));
+    assert!(needs_transform("const n = 1_000", &es2015));
     assert!(!needs_transform("const xs = [...values]", &es2015));
     assert!(needs_transform("const obj = { ...values }", &es2015));
     assert!(needs_transform("const { ...rest } = obj", &es2015));

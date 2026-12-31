@@ -108,6 +108,37 @@ fn nullish_coalescing() {
 }
 
 #[test]
+fn numeric_separator() {
+    let input = "console.log(0xFF_FF, 0b10_10, 0o12_34, 1_2.3_4e1_0, 1_000..toString())";
+    let output = equivalent(input, "es2020");
+    assert!(!output.contains('_'));
+    assert!(output.contains("0xFFFF"));
+
+    let input = "console.log({ 1_000: 0xFF_FF, [0b1_0]: 0o1_2 })";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains('_'));
+}
+
+#[test]
+fn bigint() {
+    let input = "console.log(123456789012345678901n, 0xFF_FFn, 0o77n, 0b11n)";
+    let output = equivalent(input, "es2019");
+    assert!(output.contains("BigInt(\"123456789012345678901\")"));
+    assert!(!output.contains("FF_FF"));
+
+    let input = "function read(BigInt, globalThis) { return 123n } console.log(read())";
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("_intrinsics.BigInt"));
+
+    let input = "const { 0x10n: x, ...rest } = { 16n: 42, 1n: 2 }; console.log(x, rest)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("BigInt("));
+
+    let input = "class C { 0x10n() { return 1n } } console.log(new C()[16]())";
+    equivalent(input, "es2015");
+}
+
+#[test]
 fn exponentiation() {
     let input = "let a = [2], i = 0; console.log(a[i++] **= 2 ** 3, a, i)";
     let output = equivalent(input, "es2015");
@@ -120,6 +151,23 @@ fn exponentiation() {
     let input = "class A { get x() { return 2 } set x(v) { console.log(v) } } class B extends A { f() { super.x **= 3 } } new B().f()";
     let output = equivalent(input, "es2015");
     assert!(!output.contains("**"));
+
+    let input = "console.log(2n ** 64n, 0n ** 0n)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("**"));
+    assert!(!output.contains("2n"));
+
+    let input = "const a = [2n]; let i = 0; console.log(a[i++] **= 3n, i, a)";
+    equivalent(input, "es2015");
+
+    let input = "function pow(x, y) { return x ** y } console.log(pow(Object(2n), 8n), pow(-0, 3))";
+    equivalent(input, "es2015");
+
+    let input = "try { console.log(2n ** -1n) } catch (e) { console.log(e.name) }";
+    equivalent(input, "es2015");
+
+    let input = "try { console.log(2n ** 1) } catch (e) { console.log(e.name) }";
+    equivalent(input, "es2015");
 }
 
 #[test]

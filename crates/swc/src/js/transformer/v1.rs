@@ -89,7 +89,9 @@ fn resolve_env(
                 JsFeature::UnicodeRegex => env.regexp.unicode_regex = enabled,
                 JsFeature::UnicodeSetsRegex => env.regexp.unicode_sets_regex = enabled,
                 #[cfg(feature = "js_transformer_v2")]
-                JsFeature::ExplicitResourceManagement => {
+                JsFeature::NumericSeparator
+                | JsFeature::BigInt
+                | JsFeature::ExplicitResourceManagement => {
                     if enabled {
                         return Err(Diagnostic::error(
                             "This transform requires transformer v2",

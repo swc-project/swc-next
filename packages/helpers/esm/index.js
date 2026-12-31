@@ -24,6 +24,7 @@ export { _object_spread } from "./_object_spread.js";
 export { _object_spread_groups } from "./_object_spread_groups.js";
 export { _object_spread_props } from "./_object_spread_props.js";
 export { _object_without_properties } from "./_object_without_properties.js";
+export { _pow } from "./_pow.js";
 export { _private_brand } from "./_private_brand.js";
 export { _private_storage } from "./_private_storage.js";
 export { _set_function_name } from "./_set_function_name.js";

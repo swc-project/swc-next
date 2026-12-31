@@ -487,6 +487,13 @@ pub enum JsFeature {
     ClassProperties,
     /// Lower private-brand checks (`private-property-in-object`).
     PrivatePropertyInObject,
+    /// Remove numeric separators while preserving the literal's radix.
+    #[cfg(feature = "js_transformer_v2")]
+    NumericSeparator,
+    /// Rewrite BigInt literals for targets without literal syntax.
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "serde", serde(rename = "bigint"))]
+    BigInt,
     /// Lower `using` and `await using` declarations.
     #[cfg(feature = "js_transformer_v2")]
     ExplicitResourceManagement,

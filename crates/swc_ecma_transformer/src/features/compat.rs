@@ -9,6 +9,8 @@ impl Feature {
     pub(super) fn minimum(self, engine: &str) -> Option<Version> {
         match engine {
             "chrome" | "android" => match self {
+                Self::BigInt => Some(Version(67, 0, 0)),
+                Self::NumericSeparator => Some(Version(75, 0, 0)),
                 Self::ExplicitResourceManagement => Some(Version(141, 0, 0)),
                 Self::Exponentiation => Some(Version(52, 0, 0)),
                 Self::AsyncFunctions => Some(Version(55, 0, 0)),
@@ -35,6 +37,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(112, 0, 0)),
             },
             "edge" => match self {
+                Self::BigInt => Some(Version(79, 0, 0)),
+                Self::NumericSeparator => Some(Version(79, 0, 0)),
                 Self::ExplicitResourceManagement => Some(Version(141, 0, 0)),
                 Self::Exponentiation => Some(Version(14, 0, 0)),
                 Self::AsyncFunctions => Some(Version(15, 0, 0)),
@@ -59,6 +63,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(112, 0, 0)),
             },
             "firefox" => match self {
+                Self::BigInt => Some(Version(68, 0, 0)),
+                Self::NumericSeparator => Some(Version(70, 0, 0)),
                 Self::ExplicitResourceManagement => Some(Version(141, 0, 0)),
                 Self::Exponentiation | Self::AsyncFunctions => Some(Version(52, 0, 0)),
                 Self::AsyncGenerators => Some(Version(57, 0, 0)),
@@ -84,6 +90,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(116, 0, 0)),
             },
             "safari" => match self {
+                Self::BigInt => Some(Version(14, 0, 0)),
+                Self::NumericSeparator => Some(Version(13, 0, 0)),
                 Self::ExplicitResourceManagement => None,
                 Self::Exponentiation => Some(Version(10, 1, 0)),
                 Self::AsyncFunctions => Some(Version(11, 0, 0)),
@@ -107,6 +115,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(17, 0, 0)),
             },
             "ios" => match self {
+                Self::BigInt => Some(Version(14, 0, 0)),
+                Self::NumericSeparator => Some(Version(13, 0, 0)),
                 Self::ExplicitResourceManagement => None,
                 Self::Exponentiation => Some(Version(10, 3, 0)),
                 Self::AsyncFunctions => Some(Version(11, 0, 0)),
@@ -130,6 +140,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(17, 0, 0)),
             },
             "opera" => match self {
+                Self::BigInt => Some(Version(54, 0, 0)),
+                Self::NumericSeparator => Some(Version(62, 0, 0)),
                 Self::ExplicitResourceManagement => None,
                 Self::Exponentiation => Some(Version(39, 0, 0)),
                 Self::AsyncFunctions => Some(Version(42, 0, 0)),
@@ -156,6 +168,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(98, 0, 0)),
             },
             "samsung" => match self {
+                Self::BigInt => Some(Version(9, 0, 0)),
+                Self::NumericSeparator => Some(Version(11, 0, 0)),
                 Self::ExplicitResourceManagement => None,
                 Self::Exponentiation | Self::AsyncFunctions => Some(Version(6, 0, 0)),
                 Self::AsyncGenerators | Self::ObjectRestSpread | Self::DotAllRegex => {
@@ -177,6 +191,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(23, 0, 0)),
             },
             "node" => match self {
+                Self::BigInt => Some(Version(10, 4, 0)),
+                Self::NumericSeparator => Some(Version(12, 5, 0)),
                 Self::ExplicitResourceManagement => Some(Version(25, 0, 0)),
                 Self::Exponentiation => Some(Version(7, 0, 0)),
                 Self::AsyncFunctions => Some(Version(7, 6, 0)),
@@ -202,6 +218,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(20, 0, 0)),
             },
             "deno" => match self {
+                Self::BigInt => Some(Version(1, 0, 0)),
+                Self::NumericSeparator => Some(Version(1, 0, 0)),
                 Self::ExplicitResourceManagement => None,
                 Self::Exponentiation
                 | Self::AsyncFunctions
@@ -226,6 +244,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(1, 32, 0)),
             },
             "electron" => match self {
+                Self::BigInt => Some(Version(4, 0, 0)),
+                Self::NumericSeparator => Some(Version(6, 0, 0)),
                 Self::ExplicitResourceManagement => Some(Version(39, 0, 0)),
                 Self::Exponentiation => Some(Version(1, 3, 0)),
                 Self::AsyncFunctions => Some(Version(1, 6, 0)),
@@ -251,6 +271,8 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(24, 0, 0)),
             },
             "opera_mobile" => match self {
+                Self::BigInt => Some(Version(48, 0, 0)),
+                Self::NumericSeparator => Some(Version(54, 0, 0)),
                 Self::ExplicitResourceManagement => None,
                 Self::Exponentiation => Some(Version(41, 0, 0)),
                 Self::AsyncFunctions => Some(Version(42, 0, 0)),
