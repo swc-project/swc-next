@@ -289,15 +289,11 @@ impl SemanticAnalyzer<'_, '_> {
 }
 
 impl<'ast> Visit<'ast> for SemanticAnalyzer<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'ast> {
         self.ast
     }
-    fn visit_ts_type(&mut self, _: TsType) {}
-    fn visit_ts_class_implements(&mut self, _: TsClassImplements) {}
-    fn visit_ts_interface_declaration(&mut self, _: TsInterfaceDeclaration) {}
-    fn visit_ts_type_alias_declaration(&mut self, _: TsTypeAliasDeclaration) {}
-    fn visit_ts_type_parameter_declaration(&mut self, _: TsTypeParameterDeclaration) {}
-    fn visit_ts_type_parameter_instantiation(&mut self, _: TsTypeParameterInstantiation) {}
     fn visit_binding_identifier(&mut self, _: BindingIdentifier) {}
     fn visit_import_declaration(&mut self, _: ImportDeclaration) {}
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/semantic.rs#L365>.
@@ -395,7 +391,10 @@ impl<'ast> Visit<'ast> for SemanticAnalyzer<'_, 'ast> {
                     .collect(),
                 DeclData::TsEnumDeclaration(enumeration) => vec![enumeration.id(self.ast)],
                 DeclData::TsModuleDeclaration(module) => {
-                    if let Some(id) = module.id(self.ast).as_binding_identifier(self.ast) {
+                    // A type-only namespace can share its symbol with a local value.
+                    if let Some(id) = module.id(self.ast).as_binding_identifier(self.ast)
+                        && retain::namespace_body_is_concrete(self.ast, module)
+                    {
                         vec![id]
                     } else {
                         Vec::new()

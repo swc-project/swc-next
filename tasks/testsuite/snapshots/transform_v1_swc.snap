@@ -1,6 +1,6 @@
 transform_v1 * swc
 ========================
-Positive Passed: 619/2122 (29.17%)
+Positive Passed: 620/2122 (29.22%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/2122 (0.00%)
 Skipped: 1444/2122 (68.05%)
@@ -26,7 +26,6 @@ Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-p
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-properties/standard/enum-semantics/body-identity/availability/nested/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-properties/standard/enum-semantics/body-identity/availability/regions/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-properties/standard/enum-semantics/body-identity/availability/wrapped-iife/input/input.ts - transformed output differs from expected output
-Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-properties/standard/enum-semantics/body-identity/concrete/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-properties/standard/enum-semantics/body-identity/member-order/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-properties/standard/enum-semantics/builtins/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-properties/standard/enum-semantics/computed-write-reads/input/input.ts - transformed output differs from expected output

@@ -1,6 +1,6 @@
 transform_v1 * typescript
 ========================
-Positive Passed: 14292/16215 (88.14%)
+Positive Passed: 14293/16215 (88.15%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/16215 (0.00%)
 Skipped: 1912/16215 (11.79%)
@@ -10,7 +10,6 @@ Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/pr
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/privacyImport.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/undefinedTypeAssignment4.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/constEnums/importElisionConstEnumMerge1.ts - virtual: merge.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/declarationEmit/leaveOptionalParameterAsWritten.ts - virtual: b.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/typeOnlyMerge2.ts - virtual: c.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/valuesMergingAcrossModules.ts - virtual: b.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/internalModules/importDeclarations/importAliasMergedNamespace.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
