@@ -93,10 +93,7 @@ impl<'a> Module<'a> {
         };
         if options.format == ModuleFormat::CommonJs {
             for name in ["exports", "module", "require", "__filename", "__dirname"] {
-                if let Some(symbol) = ctx.semantic().binding(ctx.program_scope(), name.as_bytes()) {
-                    let local = ctx.generate_name(&format!("_{name}"), 2);
-                    module.renamed.insert(symbol, local);
-                }
+                module.reserve(name, ctx);
             }
         }
         let body = program.body(ctx.ast);
@@ -142,6 +139,11 @@ impl<'a> Module<'a> {
         }
         let body = ctx.ast.add_sub_range(retained);
         program.set_body(ctx.ast, body);
+        // The export prologue runs before any dependency, including helpers.
+        // Keep Object.defineProperty free in each factory that can emit it.
+        if module.has_syntax && !module.assignment && options.format != ModuleFormat::SystemJs {
+            module.reserve("Object", ctx);
+        }
         // An export can precede its matching import in the source.
         for export in &mut module.exports {
             if let Value::Local {
@@ -159,6 +161,13 @@ impl<'a> Module<'a> {
         }
         ctx.index_allocations();
         module
+    }
+
+    fn reserve(&mut self, name: &str, ctx: &mut TransformCtx<'_, 'a>) {
+        if let Some(symbol) = ctx.semantic().binding(ctx.program_scope(), name.as_bytes()) {
+            let local = ctx.generate_name(&format!("_{name}"), 2);
+            self.renamed.insert(symbol, local);
+        }
     }
 
     pub(super) fn request(

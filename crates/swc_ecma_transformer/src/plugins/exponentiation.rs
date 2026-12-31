@@ -34,7 +34,7 @@ pub(crate) fn lower(node: Expr, ctx: &mut TransformCtx<'_, '_>) -> Option<Expr> 
 }
 
 fn pow(span: Span, left: Expr, right: Expr, ctx: &mut TransformCtx<'_, '_>) -> Expr {
-    let math = ctx.global("Math");
+    let math = ctx.intrinsic("Math");
     let pow = ctx.member(math, "pow");
     ctx.add_node(|ast| {
         let args = ast.add_sub_range([Argument::Expr(left), Argument::Expr(right)]);

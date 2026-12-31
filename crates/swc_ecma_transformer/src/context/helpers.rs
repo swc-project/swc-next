@@ -44,16 +44,16 @@ impl Helpers {
 }
 
 impl TransformCtx<'_, '_> {
-    /// Build a callee reference in `scope`, preparing its program-level binding
+    /// Build a helper reference in `scope`, preparing its program-level binding
     /// and declaration on first use. Later calls reuse that binding.
     /// The declaration stays cached until `inject_helpers` queues it.
     ///
-    /// Example callees (assuming the generated names are available):
+    /// Example references (assuming the generated names are available):
     /// ```js
     /// _swc_helpers._set_function_name
     /// _swc_helpers._to_property_key
     /// ```
-    pub(crate) fn helper_callee(&mut self, helper: HelperKind, scope: ScopeId) -> Expr {
+    pub(crate) fn helper_reference(&mut self, helper: HelperKind, scope: ScopeId) -> Expr {
         let namespace = match self.state.helpers.bound_identifier() {
             Some(namespace) => namespace,
             None => {
@@ -161,7 +161,7 @@ impl TransformCtx<'_, '_> {
         name: Expr,
         scope: ScopeId,
     ) -> Expr {
-        let callee = self.helper_callee(HelperKind::SetFunctionName, scope);
+        let callee = self.helper_reference(HelperKind::SetFunctionName, scope);
         self.call(callee, [Argument::Expr(target), Argument::Expr(name)])
     }
 
@@ -173,7 +173,7 @@ impl TransformCtx<'_, '_> {
     /// _swc_helpers._to_property_key(getKey())
     /// ```
     pub(crate) fn call_to_property_key(&mut self, argument: Expr, scope: ScopeId) -> Expr {
-        let callee = self.helper_callee(HelperKind::ToPropertyKey, scope);
+        let callee = self.helper_reference(HelperKind::ToPropertyKey, scope);
         self.call(callee, [Argument::Expr(argument)])
     }
 

@@ -127,7 +127,7 @@ pub(crate) fn lower(
         if ctx.is_callee()
             && let Some(receiver) = capture_receiver(value, ctx)
         {
-            let bind = ctx.helper_callee(HelperKind::BindMethod, ctx.current_scope());
+            let bind = ctx.helper_reference(HelperKind::BindMethod, ctx.current_scope());
             value = ctx.call(bind, [value, receiver].map(Argument::Expr));
         }
         ctx.undefined()
@@ -150,7 +150,7 @@ fn capture_receiver(callee: Expr, ctx: &mut TransformCtx<'_, '_>) -> Option<Expr
 
 fn apply(call: CallExpression, callee: Expr, receiver: Expr, ctx: &mut TransformCtx<'_, '_>) {
     // A callable may itself define a property called "call".
-    let reflect = ctx.global("Reflect");
+    let reflect = ctx.intrinsic("Reflect");
     let apply = ctx.member(reflect, "apply");
     let args = call
         .arguments(ctx.ast)

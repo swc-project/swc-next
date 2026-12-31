@@ -214,7 +214,7 @@ impl Wrapper {
         let get = self.capture(Capture::SuperGet, ctx);
         let set = self.capture(Capture::SuperSet, ctx);
         let receiver = self.capture(Capture::This, ctx);
-        let helper = ctx.helper_callee(HelperKind::SuperReference, ctx.current_scope());
+        let helper = ctx.helper_reference(HelperKind::SuperReference, ctx.current_scope());
         let object = ctx.call(helper, [get, set, receiver, key].map(Argument::Expr));
         let name = ctx.ast.add_utf8(if call { "method" } else { "value" });
         let property = ctx.add_node(|ast| ast.identifier_name(DUMMY_SP, name));

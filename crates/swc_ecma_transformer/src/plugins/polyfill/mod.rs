@@ -165,7 +165,7 @@ fn dependency(id: Id, import: bool, ctx: &mut TransformCtx<'_, '_>) -> Stmt {
             ImportOrExportKind::Value,
         ));
     }
-    let callee = ctx.global("require");
+    let callee = ctx.host_global("require");
     let call = ctx.call(callee, [Argument::Expr(Expr::StringLiteral(source))]);
     ctx.ast.stmt_expression_statement(DUMMY_SP, call)
 }

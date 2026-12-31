@@ -75,7 +75,7 @@ pub(crate) fn lower(
     {
         return None;
     }
-    let callee = ctx.global("RegExp");
+    let callee = ctx.intrinsic("RegExp");
     Some(ctx.add_node(|ast| {
         let pattern =
             ast.expr_string_literal(DUMMY_SP, regex.pattern(ast).into(), ast.empty_utf8());

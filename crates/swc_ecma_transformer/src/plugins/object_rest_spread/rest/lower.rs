@@ -267,7 +267,7 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
         let ctx = &mut *self.ctx;
         let keys = ctx.ast.add_sub_range(excluded);
         let keys = Argument::Expr(ctx.add_node(|ast| ast.expr_array_expression(DUMMY_SP, keys)));
-        let helper = ctx.helper_callee(HelperKind::ObjectWithoutProperties, ctx.current_scope());
+        let helper = ctx.helper_reference(HelperKind::ObjectWithoutProperties, ctx.current_scope());
         let source = Argument::Expr(source);
         let value = if self.rest.no_symbols {
             let omit = ctx.add_node(|ast| ast.expr_boolean_literal(DUMMY_SP, true));
@@ -323,7 +323,7 @@ impl<'v, 'c, 'a> Lowerer<'v, 'c, 'a> {
                 .add_node(|ast| ast.expr_array_expression(DUMMY_SP, gaps));
             let helper = self
                 .ctx
-                .helper_callee(HelperKind::IterableWithGaps, self.ctx.current_scope());
+                .helper_reference(HelperKind::IterableWithGaps, self.ctx.current_scope());
             value = self
                 .ctx
                 .call(helper, [Argument::Expr(value), Argument::Expr(gaps)]);

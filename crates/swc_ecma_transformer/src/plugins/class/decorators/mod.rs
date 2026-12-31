@@ -61,10 +61,10 @@ impl Decorators {
 
     pub fn init(&self, ctx: &mut TransformCtx<'_, '_>) -> Expr {
         if self.legacy.is_some() {
-            let helper = ctx.helper_callee(HelperKind::LegacyDecorators, ctx.current_scope());
+            let helper = ctx.helper_reference(HelperKind::LegacyDecorators, ctx.current_scope());
             return ctx.call(helper, []);
         }
-        let helper = ctx.helper_callee(HelperKind::Decorators, ctx.current_scope());
+        let helper = ctx.helper_reference(HelperKind::Decorators, ctx.current_scope());
         let decorators = self.class.unwrap_or_else(|| array(Vec::new(), ctx));
         ctx.call(helper, [Argument::Expr(decorators)])
     }
@@ -242,7 +242,8 @@ fn list(decorators: SubRange<Decorator>, legacy: bool, ctx: &mut TransformCtx<'_
                 && !member.object(ctx.ast).is_super(ctx.ast)
                 && super::private_in::private_name(member.property(ctx.ast), ctx).is_none()
             {
-                let helper = ctx.helper_callee(HelperKind::DecoratorReceiver, ctx.current_scope());
+                let helper =
+                    ctx.helper_reference(HelperKind::DecoratorReceiver, ctx.current_scope());
                 let receiver = member.object(ctx.ast);
                 let key = key_expression(member.property(ctx.ast), ctx);
                 return ctx.call(helper, [receiver, key].map(Argument::Expr));

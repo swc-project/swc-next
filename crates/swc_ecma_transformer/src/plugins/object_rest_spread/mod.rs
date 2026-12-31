@@ -88,9 +88,9 @@ fn next_spread(props: SubRange<ObjectPropertyKind>, ctx: &TransformCtx<'_, '_>) 
 
 fn callee(assign: bool, helper: HelperKind, ctx: &mut TransformCtx<'_, '_>) -> Expr {
     if assign {
-        let object = ctx.global("Object");
+        let object = ctx.intrinsic("Object");
         ctx.member(object, "assign")
     } else {
-        ctx.helper_callee(helper, ctx.current_scope())
+        ctx.helper_reference(helper, ctx.current_scope())
     }
 }

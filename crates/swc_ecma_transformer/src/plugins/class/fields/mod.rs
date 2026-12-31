@@ -275,7 +275,7 @@ impl<'a> Fields<'a> {
         };
         let parent = binding.parent;
         let init = ctx.in_scope(parent, |ctx| {
-            let factory = ctx.helper_callee(HelperKind::ClassFields, parent);
+            let factory = ctx.helper_reference(HelperKind::ClassFields, parent);
             if let Some(decorators) = &self.decorators {
                 let mode = index(self.mode, ctx);
                 let decorators = decorators.init(ctx);

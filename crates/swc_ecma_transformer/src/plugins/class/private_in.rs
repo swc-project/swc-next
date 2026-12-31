@@ -155,7 +155,7 @@ impl<'a> NativeBrands<'a> {
             }
         }
         ctx.container_flush(crate::context::ContainerOwner::ClassBody(body));
-        let factory = ctx.helper_callee(HelperKind::PrivateBrand, binding.parent);
+        let factory = ctx.helper_reference(HelperKind::PrivateBrand, binding.parent);
         let init = ctx.call(factory, []);
         binding.finish(class, value, init, ctx)
     }

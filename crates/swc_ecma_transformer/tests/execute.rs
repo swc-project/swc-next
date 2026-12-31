@@ -97,7 +97,7 @@ fn exponentiation() {
     let output = equivalent(input, "es2015");
     assert!(!output.contains("**"));
 
-    let input = "const Math = {}; console.log(2 ** 3)";
+    let input = "function pow(Math, globalThis) {return 2 ** 3} console.log(pow())";
     let output = equivalent(input, "es2015");
     assert!(output.contains(".pow("));
 
@@ -473,9 +473,9 @@ fn export_namespace_from() {
 
 #[test]
 fn regexp() {
-    let input = r#"const RegExp = null; console.log(/a.b/s.test("a\nb"))"#;
+    let input = r#"const RegExp = null, globalThis = {}; console.log(/a.b/s.test("a\nb"))"#;
     let output = equivalent(input, "es2015");
-    assert!(output.contains("new globalThis.RegExp("));
+    assert!(output.contains(".RegExp("));
 
     let input = r#"console.log(/(?<=x)\d+/.exec("x42")[0])"#;
     let output = equivalent(input, "es2017");
@@ -1473,6 +1473,15 @@ fn run_commonjs(output: &str, setup: &str, check: &str) -> String {
 
 #[test]
 fn commonjs_bindings() {
+    let input = "export const Object = 7; export const data = { Object }";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        "",
+        "console.log(result.Object, result.data.Object)",
+    );
+    assert_eq!(logs, "7 7");
+
     let dependency = commonjs(
         "export let n = 0; export function inc() { n++ } export function check() { return this === undefined }",
     );

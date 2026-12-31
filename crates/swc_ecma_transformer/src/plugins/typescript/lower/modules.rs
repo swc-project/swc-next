@@ -238,7 +238,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     /// assignments later, along with the other module dependencies.
     pub(super) fn export_assignment(&mut self, export: TsExportAssignment) -> Stmt {
         let span = export.span(self.ctx.ast);
-        let module = self.ctx.global("module");
+        let module = self.ctx.host_global("module");
         let target = self.ctx.member(module, "exports");
         let target = SimpleAssignmentTarget::MemberExpression(
             target.as_member_expression(self.ctx.ast).unwrap(),
@@ -267,7 +267,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                         .expr_import_expression(span, source, None, None, true)
                 } else {
                     self.state.commonjs_assignment = true;
-                    let require = self.ctx.global("require");
+                    let require = self.ctx.host_global("require");
                     self.ctx.call(require, [Argument::Expr(source)])
                 }
             }

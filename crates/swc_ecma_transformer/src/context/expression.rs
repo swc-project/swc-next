@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_semantic::{ReferenceFlags, scope::ScopeKind};
 
-use super::{BoundIdentifier, TransformCtx};
+use super::{BoundIdentifier, HelperKind, TransformCtx};
 
 /// A stable value. Each subsequent use gets a distinct reference in the AST.
 #[derive(Clone, Copy)]
@@ -128,17 +128,39 @@ impl TransformCtx<'_, '_> {
         })
     }
 
-    pub(crate) fn global(&mut self, name: &str) -> Expr {
-        let scope = self.current_scope();
-        let mut ancestor = Some(scope);
-        while let Some(id) = ancestor {
-            if self.semantic().binding(id, name.as_bytes()).is_some() {
-                let global = self.unresolved("globalThis");
-                return self.member(global, name);
-            }
-            ancestor = self.semantic().scope(id).parent;
+    /// The enclosing source may bind both the built-in and globalThis.
+    /// Only the shadowed case needs an external lexical environment.
+    pub(crate) fn intrinsic(&mut self, name: &str) -> Expr {
+        if !self.is_shadowed(name) {
+            return self.unresolved(name);
         }
-        self.unresolved(name)
+        let builtins = self.helper_reference(HelperKind::Intrinsics, self.current_scope());
+        self.member(builtins, name)
+    }
+
+    pub(crate) fn host_global(&mut self, name: &str) -> Expr {
+        if !self.is_shadowed(name) {
+            return self.unresolved(name);
+        }
+        let global = self.unresolved("globalThis");
+        self.member(global, name)
+    }
+
+    fn is_shadowed(&self, name: &str) -> bool {
+        let model = self.semantic();
+        let mut ancestor = Some(self.current_scope());
+        while let Some(id) = ancestor {
+            if let Some(symbol) = model.binding(id, name.as_bytes()) {
+                let flags = model.symbol_flags(symbol);
+                if flags.in_value_space()
+                    || flags.contains(swc_next_ecma_semantic::SymbolFlags::IMPORT)
+                {
+                    return true;
+                }
+            }
+            ancestor = model.scope(id).parent;
+        }
+        false
     }
 
     fn unresolved(&mut self, name: &str) -> Expr {

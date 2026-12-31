@@ -33,7 +33,7 @@ impl LoopIterator {
                 direct_eval = true;
             }
         });
-        let callee = ctx.helper_callee(HelperKind::ForAwait, scope);
+        let callee = ctx.helper_reference(HelperKind::ForAwait, scope);
         let init = ctx.call(callee, [Argument::Expr(source)]);
         let mut names = ctx
             .semantic()

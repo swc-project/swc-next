@@ -65,7 +65,7 @@ impl<'s> Metadata<'s> {
         let kind = method.kind(ctx.ast);
         let value = match kind {
             MethodDefinitionKind::Constructor | MethodDefinitionKind::Method => {
-                ctx.global("Function")
+                ctx.intrinsic("Function")
             }
             MethodDefinitionKind::Get => self.emit(function.return_type(ctx.ast), ctx),
             MethodDefinitionKind::Set => self.emit(args.first().copied().flatten(), ctx),
@@ -78,7 +78,7 @@ impl<'s> Metadata<'s> {
 
         if kind == MethodDefinitionKind::Method {
             let result = if function.r#async(ctx.ast) {
-                ctx.global("Promise")
+                ctx.intrinsic("Promise")
             } else {
                 self.emit(function.return_type(ctx.ast), ctx)
             };
@@ -96,7 +96,7 @@ impl<'s> Metadata<'s> {
                 let name = ctx.ast.add_utf8("BigInt");
                 reference(name, Vec::new(), ctx)
             }
-            Type::Global(name) => ctx.global(name),
+            Type::Global(name) => ctx.intrinsic(name),
             Type::Reference(name) => self.reference(name, ctx),
         }
     }
@@ -110,7 +110,7 @@ impl<'s> Metadata<'s> {
                 match ctx.ast.ts_qualified_name_left_data(current.left(ctx.ast)) {
                     TsQualifiedNameLeftData::IdentifierReference(id) => break id,
                     TsQualifiedNameLeftData::TsQualifiedName(inner) => current = inner,
-                    _ => return ctx.global("Object"),
+                    _ => return ctx.intrinsic("Object"),
                 }
             },
         };
@@ -119,10 +119,10 @@ impl<'s> Metadata<'s> {
             if Some(symbol) == self.class
                 || !flags.in_value_space() && !flags.contains(SymbolFlags::IMPORT)
             {
-                return ctx.global("Object");
+                return ctx.intrinsic("Object");
             }
             if let Some(kind) = self.enums.and_then(|enums| enums.get(&symbol)) {
-                return ctx.global(kind);
+                return ctx.intrinsic(kind);
             }
         }
         path.reverse();
@@ -199,7 +199,7 @@ fn common(types: impl IntoIterator<Item = TsType>, ast: &Ast<'_>) -> Type {
 }
 
 fn reference(name: AstUtf8, path: Vec<AstUtf8>, ctx: &mut TransformCtx<'_, '_>) -> Expr {
-    let callee = ctx.helper_callee(HelperKind::MetadataType, ctx.current_scope());
+    let callee = ctx.helper_reference(HelperKind::MetadataType, ctx.current_scope());
     let read = ctx.arrow([], |ctx, []| ctx.read_name(name, DUMMY_SP));
     if path.is_empty() {
         return ctx.call(callee, [Argument::Expr(read)]);
@@ -215,7 +215,7 @@ fn reference(name: AstUtf8, path: Vec<AstUtf8>, ctx: &mut TransformCtx<'_, '_>) 
 }
 
 fn append(list: &mut Vec<Expr>, key: &str, value: Expr, ctx: &mut TransformCtx<'_, '_>) {
-    let helper = ctx.helper_callee(HelperKind::DecorateMetadata, ctx.current_scope());
+    let helper = ctx.helper_reference(HelperKind::DecorateMetadata, ctx.current_scope());
     let key = ctx.add_node(|ast| {
         let name = ast.add_utf8(key);
         ast.expr_string_literal(DUMMY_SP, name.into(), ast.empty_utf8())

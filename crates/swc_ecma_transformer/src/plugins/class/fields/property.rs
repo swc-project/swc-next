@@ -131,7 +131,7 @@ impl<'a> Fields<'a> {
                     )
                 });
             }
-            let helper = ctx.helper_callee(HelperKind::DefineProperty, method.scope);
+            let helper = ctx.helper_reference(HelperKind::DefineProperty, method.scope);
             ctx.call(helper, [this, name, value].map(Argument::Expr))
         });
         let expr = ctx.inherits_comments(expr, field);

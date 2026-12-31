@@ -157,7 +157,7 @@ impl Wrapper {
     }
 
     fn call(&self, receiver: Expr, arguments: Expr, ctx: &mut TransformCtx<'_, '_>) -> Expr {
-        let helper = ctx.helper_callee(self.helper, self.scope);
+        let helper = ctx.helper_reference(self.helper, self.scope);
         let generator = Argument::Expr(Expr::Function(self.generator));
         let receiver = Argument::Expr(receiver);
         let arguments = Argument::Expr(arguments);

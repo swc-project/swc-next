@@ -184,7 +184,7 @@ fn define(
     descriptor: Expr,
     ctx: &mut TransformCtx<'_, '_>,
 ) -> Stmt {
-    let object = ctx.global("Object");
+    let object = ctx.ident("Object");
     let callee = ctx.member(object, "defineProperty");
     let target = ctx.read(exports);
     let key = ctx.key_string(key);

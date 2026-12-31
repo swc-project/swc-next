@@ -125,7 +125,7 @@ fn append_params(
     for slot in decorators.iter() {
         let decorator = ctx.ast.get_node_in_sub_range(slot);
         let expr = decorator.expression(ctx.ast);
-        let helper = ctx.helper_callee(HelperKind::DecorateParam, ctx.current_scope());
+        let helper = ctx.helper_reference(HelperKind::DecorateParam, ctx.current_scope());
         let i = index(position, ctx);
         let application = ctx.call(helper, [i, expr].map(Argument::Expr));
         application.set_span(ctx.ast, decorator.span(ctx.ast));
