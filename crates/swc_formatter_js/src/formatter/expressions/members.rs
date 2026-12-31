@@ -191,7 +191,7 @@ fn member_receiver_context<'ast>(
     ) {
         (
             ExpressionPosition::MemberAssignmentObject,
-            MemberLayout::Tight,
+            MemberLayout::InlineLookup,
         )
     } else {
         (

@@ -578,10 +578,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if context.member_chain_layout == MemberChainLayout::Local
             || context.content_mode != ContentMode::Formatted
             || context.member_layout == MemberLayout::Tight
-            || matches!(
-                context.position,
-                ExpressionPosition::NewCallee | ExpressionPosition::MemberAssignmentObject
-            )
+            || matches!(context.position, ExpressionPosition::NewCallee)
         {
             return FluentChainEligibility::Unqualified;
         }
