@@ -128,6 +128,16 @@ macro_rules! multi_index_vec {
             }
 
             #[cold]
+            #[inline(never)]
+            fn grow_one(&mut self) {
+                let min_cap = (self.len as usize)
+                    .checked_add(1)
+                    .expect("capacity overflow");
+                self.grow_to(min_cap);
+            }
+
+            #[cold]
+            #[inline(never)]
             fn grow_to(&mut self, min_cap: usize) {
                 let max_len = Self::max_len();
                 assert!(min_cap <= max_len, "capacity exceeds index type range");
@@ -174,25 +184,54 @@ macro_rules! multi_index_vec {
             #[inline(always)]
             $vis fn push(&mut self, $( $fname: $fty ),*) -> $idx {
                 if self.len == self.cap {
-                    let min_cap = (self.len as usize)
-                        .checked_add(1)
-                        .expect("capacity overflow");
-                    self.grow_to(min_cap);
+                    self.grow_one();
                 }
 
-                let idx = self.len as usize;
+                let len = self.len;
+                let idx = len as usize;
+                self.len = len + 1;
+                // Snapshot every field pointer before writing so LLVM does not
+                // assume a field write aliases `self` and reload pointers/len.
+                $(
+                    let $fname = (self.$fname.as_ptr(), $fname);
+                )*
                 // SAFETY: `idx < cap`; all field pointers are aligned and point
                 // to allocations valid for `cap` elements.
                 unsafe {
                     $(
-                        self.$fname.as_ptr().add(idx).write($fname);
+                        $fname.0.add(idx).write($fname.1);
                     )*
                 }
-                self.len += 1;
 
                 // SAFETY: `idx < len <= max_len`, so it is representable by
                 // the configured index type.
                 unsafe { <$idx as $crate::Idx>::from_usize_unchecked(idx) }
+            }
+
+            #[inline]
+            #[allow(dead_code)]
+            $vis fn row(&self, id: $idx) -> ( $( &$fty, )* ) {
+                let idx = self.checked_idx(id);
+                // SAFETY: `checked_idx` proved this element initialized.
+                unsafe { ( $( &*self.$fname.as_ptr().add(idx), )* ) }
+            }
+
+            #[inline]
+            #[allow(dead_code)]
+            $vis fn set_row(&mut self, id: $idx, $( $fname: $fty ),*) {
+                let idx = self.checked_idx(id);
+                // Snapshot every field pointer before writing so LLVM does not
+                // assume a field write aliases `self` and reload subsequent pointers.
+                $(
+                    let $fname = (self.$fname.as_ptr(), $fname);
+                )*
+                // SAFETY: `checked_idx` proved `idx < len <= cap`, and every field
+                // pointer is aligned and valid for `cap` elements.
+                unsafe {
+                    $(
+                        $fname.0.add(idx).write($fname.1);
+                    )*
+                }
             }
 
             #[inline]
@@ -349,6 +388,9 @@ mod tests {
         assert_eq!(*data.first(id), 1);
         assert_eq!(*data.second(id), 4);
         assert_eq!(*data.third(id), 3);
+
+        data.set_row(id, 10, 20, 30);
+        assert_eq!(data.row(id), (&10, &20, &30));
     }
 
     #[test]
