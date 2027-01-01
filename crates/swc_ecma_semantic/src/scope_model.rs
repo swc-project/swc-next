@@ -40,10 +40,58 @@ pub struct ScopeModel<'a> {
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     redeclarations: Redeclarations<'a>,
     redeclared: ArenaVec<'a, u64>,
-    /// Independently growable use lists, indexed by SymbolId.
-    uses: ArenaIndexVec<'a, SymbolId, ArenaVec<'a, ReferenceId>>,
+    uses: UseLists<'a>,
     scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
     node_semantic: ArenaIndexVec<'a, NodeId, NodeSemanticId>,
+}
+
+/// Keep bound uses compact until a transform changes a symbol. Source
+/// references and the order within each use list keep their original IDs.
+struct UseLists<'a> {
+    ids: ArenaVec<'a, ReferenceId>,
+    ranges: ArenaIndexVec<'a, SymbolId, Range>,
+    changed: ArenaHashMap<'a, SymbolId, ArenaVec<'a, ReferenceId>>,
+    generated: ArenaVec<'a, ArenaVec<'a, ReferenceId>>,
+}
+
+impl<'a> UseLists<'a> {
+    fn push_symbol(&mut self) {
+        self.generated.push(ArenaVec::new_in(self.ids.bump()));
+    }
+
+    fn get(&self, symbol: SymbolId) -> &[ReferenceId] {
+        let Some(&range) = self.ranges.get(symbol) else {
+            return &self.generated[symbol.index() - self.ranges.len()];
+        };
+        if let Some(ids) = self.changed.get(&symbol) {
+            return ids;
+        }
+        let start = range.start as usize;
+        &self.ids[start..start + range.len as usize]
+    }
+
+    fn get_mut(&mut self, symbol: SymbolId) -> &mut ArenaVec<'a, ReferenceId> {
+        let Some(&range) = self.ranges.get(symbol) else {
+            return &mut self.generated[symbol.index() - self.ranges.len()];
+        };
+        self.changed.entry(symbol).or_insert_with(|| {
+            let start = range.start as usize;
+            let len = range.len as usize;
+            let mut ids = ArenaVec::with_capacity_in(len + 1, self.ids.bump());
+            ids.extend_from_slice(&self.ids[start..start + len]);
+            ids
+        })
+    }
+}
+
+impl std::fmt::Debug for UseLists<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sources = self.ranges.iter_enumerated().map(|(id, _)| self.get(id));
+        f.debug_list()
+            .entries(sources)
+            .entries(self.generated.iter())
+            .finish()
+    }
 }
 
 /// Read-only input tables for transforms that still need to resolve TypeScript
@@ -122,8 +170,7 @@ impl<'a> TypeScriptBindings<'a> {
 }
 
 impl<'a> ScopeModel<'a> {
-    /// Consumes Semantic, moving its basic indexes and expanding its compact
-    /// use index into one arena vector per symbol.
+    /// Consume the semantic model, reusing its basic indexes and compact use lists.
     pub fn new(semantic: Semantic<'a>) -> Self {
         Self::with_typescript(semantic).0
     }
@@ -132,18 +179,12 @@ impl<'a> ScopeModel<'a> {
     /// Both views retain input scope, symbol and reference identities.
     pub fn with_typescript(semantic: Semantic<'a>) -> (Self, TypeScriptBindings<'a>) {
         let allocator = semantic.use_ids.bump();
-        let uses = ArenaIndexVec::from_iter_in(
-            semantic.use_ranges.iter().map(|range| {
-                let start = range.start as usize;
-                ArenaVec::from_iter_in(
-                    semantic.use_ids[start..start + range.len as usize]
-                        .iter()
-                        .copied(),
-                    allocator,
-                )
-            }),
-            allocator,
-        );
+        let uses = UseLists {
+            ids: semantic.use_ids,
+            ranges: semantic.use_ranges,
+            changed: ArenaHashMap::new_in(allocator),
+            generated: ArenaVec::new_in(allocator),
+        };
 
         let typescript = TypeScriptBindings {
             internal_names: semantic.internal_names,
@@ -360,7 +401,7 @@ impl<'a> ScopeModel<'a> {
     /// Every use retained from Semantic, in source order.
     #[inline]
     pub fn uses(&self, id: SymbolId) -> &[ReferenceId] {
-        &self.uses[id]
+        self.uses.get(id)
     }
 
     /// A binding owned by this lexical scope. Hoisting declarations are only
@@ -464,10 +505,9 @@ impl<'a> ScopeModel<'a> {
             symbol
         } else {
             let symbol = self.symbols.next_idx();
-            let allocator = self.declarations.bump();
             let symbol_name = previous.map_or(name.into(), |symbol| self.symbol_name(symbol));
             self.symbols.push(flags, declaration, symbol_name);
-            self.uses.push(ArenaVec::new_in(allocator));
+            self.uses.push_symbol();
             self.scope_maps[scope].insert(text.as_bytes(), symbol);
             symbol
         };
@@ -510,7 +550,7 @@ impl<'a> ScopeModel<'a> {
         debug_assert!(self.node_semantic[node].is_none());
         self.node_semantic[node] = NodeSemanticId::from_reference(id);
         if let Some(symbol) = target {
-            self.uses[symbol].push(id);
+            self.uses.get_mut(symbol).push(id);
         }
         id
     }
@@ -644,9 +684,9 @@ impl ScopeModel<'_> {
         mut select: impl FnMut(ReferenceId) -> bool,
     ) {
         debug_assert_ne!(from, to);
-        debug_assert!(self.uses[to].is_empty());
+        debug_assert!(self.uses.get(to).is_empty());
         let mut moved = ArenaVec::new_in(self.declarations.bump());
-        self.uses[from].retain(|&id| {
+        self.uses.get_mut(from).retain(|&id| {
             if !select(id) {
                 return true;
             }
@@ -655,7 +695,7 @@ impl ScopeModel<'_> {
             moved.push(id);
             false
         });
-        self.uses[to] = moved;
+        *self.uses.get_mut(to) = moved;
     }
 
     /// Move a reference between active scopes without changing its identity,

@@ -5,8 +5,8 @@ mod support {
 
 use support::{analysis::with_semantic, options::TestOptions};
 use swc_next_allocator::Idx;
-use swc_next_ecma_ast::{Ast, Lang, SourceType};
-use swc_next_ecma_semantic::{ScopeModel, Semantic, SyntaxChecks};
+use swc_next_ecma_ast::{Ast, Lang, NodeId, ScopeId, SourceType};
+use swc_next_ecma_semantic::{Reference, ScopeModel, Semantic, SymbolFlags, SyntaxChecks};
 
 #[track_caller]
 fn symbol_links(source: &str, options: TestOptions, name: &str) -> Vec<Vec<usize>> {
@@ -220,9 +220,7 @@ fn typescript_bindings() {
             .iter_references()
             .find(|entry| ast.get_utf8(semantic.reference_names()[entry.id]) == "E")
             .unwrap();
-        let owner = semantic
-            .binding(swc_next_ecma_ast::ScopeId::ROOT, b"N")
-            .unwrap();
+        let owner = semantic.binding(ScopeId::ROOT, b"N").unwrap();
         let target = semantic.reference_value_target(usage.id).unwrap();
         let member = semantic.ts_enum_member(target, b"A").unwrap();
 
@@ -234,5 +232,36 @@ fn typescript_bindings() {
         );
         assert_eq!(types.reference_value_target(&model, usage.id), Some(target));
         assert_eq!(types.enum_member(target, b"A"), Some(member));
+    });
+}
+
+#[test]
+fn binding_uses() {
+    let options = TestOptions::new(Lang::Js, SourceType::Script);
+    let source = "var a = [a, () => a, a];";
+    with_semantic(source, options, |ast, semantic| {
+        let outer = semantic.binding(ScopeId::ROOT, b"a").unwrap();
+        let [first, nested, last] = *semantic.uses(outer) else {
+            panic!();
+        };
+        let name = semantic.reference_names()[first];
+        let mut model = ScopeModel::new(semantic);
+        let scope = model.reference(nested).scope;
+        let node = NodeId::from_usize(ast.node_count());
+        let inner =
+            model.register_binding(scope, node, name, "a", SymbolFlags::FUNCTION_SCOPED_VAR);
+        assert!(model.uses(inner).is_empty());
+        assert_eq!(model.uses(outer), &[first, nested, last]);
+
+        model.split_binding_uses(outer, inner, |id| id == nested);
+        assert_eq!(model.reference(nested).symbol, Some(inner));
+        assert_eq!(model.uses(inner), &[nested]);
+        assert_eq!(model.uses(outer), &[first, last]);
+
+        let node = NodeId::from_usize(ast.node_count() + 1);
+        let read = Reference::new(node, Some(outer), ScopeId::ROOT, Default::default());
+        let added = model.register_reference(read, name);
+        assert_eq!(model.uses(outer), &[first, last, added]);
+        assert_eq!(model.uses(inner), &[nested]);
     });
 }
