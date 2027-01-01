@@ -464,27 +464,15 @@ pub(crate) fn parse<'s>(
         label_angles: HashMap::new(),
         link_openers: SmallVec::new(),
         inactive_links: HashMap::new(),
+        url_end: bytes.len(),
         options: options.parse,
         table_cell: options.table_cell,
         references: options.references,
         work,
-        reference_emphasis: ReferenceEmphasis::default(),
     };
     // Resume at the candidate, keeping preceding text on that line pending.
     let remaining = (start..bytes.len()).into();
-    let checkpoint = parser.store.checkpoint();
-    let retained = nodes.len();
     parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
-    if !parser.reference_emphasis.closers.is_empty() {
-        // Replay only ambiguous paragraphs, now that actual delimiter pairs are known.
-        parser.store.rewind(checkpoint);
-        parser.inactive_links.clear();
-        parser.label_angles.clear();
-        parser.work = work;
-        nodes.truncate(retained);
-        parser.reference_emphasis.replay = true;
-        parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
-    }
     let group = if parser.needs_text_merge {
         merged_text(nodes)
     } else {
@@ -607,31 +595,6 @@ impl RunIndex {
     }
 }
 
-/// An unresolved label normally retains its source node. First expose its loose
-/// openers to the ordinary delimiter stack, then keep the label unless one of
-/// those runs actually paired beyond it.
-#[derive(Default)]
-struct ReferenceEmphasis {
-    closers: HashMap<usize, usize>,
-    replay: bool,
-}
-
-impl ReferenceEmphasis {
-    fn crosses(&mut self, openers: &[Opening], after: usize) -> bool {
-        if self.replay {
-            return openers.iter().any(|opener| {
-                self.closers
-                    .get(&opener.start)
-                    .is_some_and(|&close| close >= after)
-            });
-        }
-        for opener in openers {
-            self.closers.entry(opener.start).or_default();
-        }
-        !openers.is_empty()
-    }
-}
-
 #[derive(Clone, Copy)]
 enum InactiveLink {
     All,
@@ -742,9 +705,10 @@ struct Parser<'a> {
     label_angles: HashMap<usize, (usize, AngleKind)>,
     /// Open non-image link labels while parsing their contents.
     link_openers: SmallVec<[usize; 2]>,
-    /// Openers deactivated by an inner link stay literal when scanning resumes.
+    /// Openers deactivated by an inner link or lacking a closing bracket.
     inactive_links: HashMap<usize, InactiveLink>,
-    reference_emphasis: ReferenceEmphasis,
+    /// A still-open label suppresses bare URLs for the rest of the paragraph.
+    url_end: usize,
     work: usize,
     options: &'a ParseOptions,
     table_cell: bool,
@@ -828,7 +792,7 @@ impl<'a> Parser<'a> {
         prefix: usize,
         depth: usize,
         link_opener: Option<usize>,
-        autolinks: LiteralAutolinks,
+        mut autolinks: LiteralAutolinks,
         nodes: &mut PendingNodes,
     ) -> SmallVec<[Opening; 2]> {
         let Range { start, end } = span;
@@ -1010,6 +974,9 @@ impl<'a> Parser<'a> {
                 p = next;
             } else {
                 // Only ASCII start bytes reach the token dispatch above.
+                if p >= self.url_end {
+                    autolinks.urls = false;
+                }
                 p += 1;
                 // literal() rejects every start preceded by an ASCII letter.
                 // Charge the rest of this word without probing each letter.
@@ -1067,12 +1034,15 @@ impl<'a> Parser<'a> {
         let next = body + length;
         let label = self.input.span(body, next - 1);
         if next < end
-            && bytes[next] == b'('
+            && matches!(bytes[next], b'(' | b'[')
             && !matches!(self.inactive_links.get(&start), Some(InactiveLink::All))
             && !self
                 .references
                 .resolves_footnote(span_text(self.source, label))
-            && let Some(link) = self.explicit_link_at(next - 1, end)
+            && let Some(link) = self.explicit_link_at(next - 1, end).or_else(|| {
+                self.reference_link_at(start + 1, next - 1, end, false)
+                    .filter(|link| link.target.may_resolve(self.references))
+            })
         {
             return self.finish_link(
                 LinkContext {
@@ -1444,11 +1414,6 @@ impl<'a> Parser<'a> {
                 break;
             };
             let opening = &mut openings[index];
-            if !self.reference_emphasis.replay
-                && let Some(close) = self.reference_emphasis.closers.get_mut(&opening.start)
-            {
-                *close = (*close).max(start);
-            }
             let count = if mark == b'~' {
                 width
             } else {
@@ -1610,6 +1575,7 @@ impl<'a> Parser<'a> {
         markers: &AsciiByteSet,
     ) -> Option<usize> {
         let bytes = self.input.text.as_bytes();
+        let mut pending = SmallVec::<[usize; 4]>::new();
         while pos < end {
             if self.work == 0 {
                 return None;
@@ -1658,12 +1624,34 @@ impl<'a> Parser<'a> {
                     pos = self.skip_label_extension(pos, nested, lookahead)?;
                     continue;
                 }
-                b'[' => nested += 1,
+                b'[' => {
+                    pending.push(pos);
+                    nested += 1;
+                }
                 b']' if nested == 0 => break,
-                b']' => nested -= 1,
+                b']' => {
+                    pending.pop();
+                    nested -= 1;
+                    // Brackets in a nested link's destination or title cannot
+                    // close the enclosing label.
+                    if let Some(link) = self.explicit_link_at(pos, end) {
+                        pos = link.next;
+                        continue;
+                    }
+                }
                 _ => {}
             }
             pos += 1;
+        }
+        if pos == bytes.len() && lookahead.crossed_closes.is_empty() {
+            // The same scan proved that none of these inner openers can
+            // close. Do not scan the suffix again for each literal bracket.
+            for open in pending {
+                self.inactive_links.insert(open, InactiveLink::All);
+                if bytes[open - 1] == b'!' {
+                    self.inactive_links.insert(open - 1, InactiveLink::All);
+                }
+            }
         }
         Some(pos)
     }
@@ -1737,6 +1725,13 @@ impl<'a> Parser<'a> {
             range,
         };
         let (label_end, plain_label) = self.scan_link_label(open + 1, openings, &mut lookahead)?;
+        if label_end == self.input.text.len() && lookahead.crossed_closes.is_empty() {
+            self.url_end = self.url_end.min(p);
+            if image {
+                self.inactive_links.insert(open, InactiveLink::All);
+            }
+            return None;
+        }
         let link = self.select_link_target(
             open + 1,
             label_end,
@@ -1818,7 +1813,7 @@ impl<'a> Parser<'a> {
         &mut self,
         context: LinkContext,
         link: LinkCandidate<'a>,
-        emphasis_closers: &[Span],
+        mut emphasis_closers: &[Span],
     ) -> Option<(usize, usize, InlineKind)> {
         let LinkContext {
             start,
@@ -1891,22 +1886,29 @@ impl<'a> Parser<'a> {
             }
             (openers, Some(checkpoint))
         };
-        if let CandidateTarget::Reference { kind, .. } = target {
+        if let CandidateTarget::Reference { kind, raw } = target {
             let after = pos + 1;
             let full_reference = *kind == ReferenceKind::Full;
-            let crosses_left = has_text_delimiter(&children, emphasis_closers);
+            let crosses_left = has_label_closer(self.store, &children, &mut emphasis_closers);
             let crosses_right = next < end && !label_openers.is_empty();
-            let adjacent_target =
-                full_reference && next < end && matches!(bytes[next], b'(' | b'[');
-            if (crosses_left || crosses_right || adjacent_target)
+            let adjacent_target = *kind != ReferenceKind::Shortcut
+                && next < end
+                && matches!(bytes[next], b'(' | b'[');
+            // Use the same candidate set as the ordinary inline scan. A
+            // footnote may own the opening bracket itself.
+            let competing_target = full_reference
+                && (INLINE_CANDIDATES.find(raw.as_bytes()).is_some()
+                    || self.options.syntax.extensions.footnotes && raw.starts_with('^'));
+            // Only an unresolved reference can yield to another link. Don't
+            // spend the inline budget on its neighbor before the lookup.
+            let competing = crosses_left || crosses_right || competing_target;
+            if (competing || adjacent_target)
                 && !may_resolve()
-                && (crosses_left
-                    || adjacent_target && self.overlapping_link(after, next, end)
-                    || crosses_right && self.reference_emphasis.crosses(&label_openers, next))
+                && (competing || self.overlapping_link(after, next, end))
             {
                 // The second label has already failed resolution. It may still
                 // introduce its own inline or full link when scanning resumes.
-                if full_reference {
+                if full_reference && !competing_target {
                     self.inactive_links
                         .entry(after)
                         .or_insert(InactiveLink::Shortcut);
@@ -1981,7 +1983,7 @@ impl<'a> Parser<'a> {
         )
     }
 
-    // A full reference's second label can also start a link with its own target.
+    // A second label, even an empty one, can start a link with its own target.
     // Look up that target before keeping the unresolved reference as a source node.
     fn overlapping_link(&mut self, start: usize, after: usize, end: usize) -> bool {
         if self.input.text.as_bytes()[after] == b'(' {
@@ -2035,7 +2037,7 @@ impl<'a> Parser<'a> {
         let raw = &text[raw];
         let (next, raw, kind) = match link::check_label(raw) {
             Ok(()) => (next, raw, kind),
-            Err(link::LabelError::TooLong) if kind == ReferenceKind::Full => {
+            Err(_) if kind == ReferenceKind::Full => {
                 let first = &text[label_start..close];
                 link::check_label(first).ok()?;
                 (after, first, ReferenceKind::Shortcut)
@@ -2045,10 +2047,11 @@ impl<'a> Parser<'a> {
         if !allow_shortcut && kind == ReferenceKind::Shortcut {
             return None;
         }
+        let target = CandidateTarget::Reference { raw, kind };
         Some(LinkCandidate {
             label_end: close,
             next,
-            target: CandidateTarget::Reference { raw, kind },
+            target,
         })
     }
 
@@ -2083,24 +2086,35 @@ enum AngleKind {
     Autolink,
 }
 
-/// An unpaired closer in a tentative reference label can belong to an outer run.
-fn has_text_delimiter(children: &[Inline], candidates: &[Span]) -> bool {
-    if candidates.is_empty() {
-        return false;
-    }
-    let mut candidates = candidates.iter().peekable();
-    children.iter().any(|child| {
+/// A delimiter closes earlier runs before it can open a new one. An
+/// unresolved label can hide such a closer inside a tentative emphasis
+/// pair. Walk the candidate runs and the children in source order.
+fn has_label_closer(store: &InlineStore, children: &[Inline], candidates: &mut &[Span]) -> bool {
+    for child in children {
         while candidates
-            .peek()
+            .first()
             .is_some_and(|span| span.end <= child.span.start)
         {
-            candidates.next();
+            *candidates = &candidates[1..];
         }
-        matches!(child.kind, InlineKind::Text)
-            && candidates
-                .peek()
-                .is_some_and(|span| span.start < child.span.end)
-    })
+        let Some(candidate) = candidates.first() else {
+            break;
+        };
+        if candidate.start >= child.span.end {
+            continue;
+        }
+        match child.kind {
+            InlineKind::Text => return true,
+            InlineKind::Emphasis(group) | InlineKind::Strong(group) | InlineKind::Delete(group)
+                if candidate.start <= child.span.start
+                    || has_label_closer(store, store.nodes(group), candidates) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 struct Opening {

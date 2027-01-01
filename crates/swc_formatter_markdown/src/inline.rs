@@ -1423,7 +1423,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     || text.ends_with('[') && self.document.source[node.span.end as usize..].starts_with('[')
             };
             match &node.kind {
-                InlineKind::Text | InlineKind::Escape => is_opening(),
+                InlineKind::Text => is_opening(),
                 InlineKind::Link(id) => {
                     let link = self.document.link(*id);
                     matches!(&link.target, LinkTarget::Reference { identifier, .. }
@@ -1620,7 +1620,14 @@ impl<'a> Formatter<'a, '_, '_> {
                 InlineKind::Link(link) | InlineKind::Image(link) => {
                     let link = self.document.link(*link);
                     let protect = prose.reference_suffix_can_reflow(block, node, link);
-                    self.link(block, node, link, soft_break, context, prose);
+                    self.link(
+                        block,
+                        (node, link),
+                        nodes[..index].last(),
+                        soft_break,
+                        context,
+                        prose,
+                    );
                     if protect {
                         if prose.remaining.is_some() {
                             prose.materialize();
@@ -1671,8 +1678,8 @@ impl<'a> Formatter<'a, '_, '_> {
     fn link(
         &self,
         block: &Block,
-        node: &Inline,
-        link: &Link,
+        (node, link): (&Inline, &Link),
+        previous: Option<&Inline>,
         soft_break: Separation,
         context: Emphasis<'_>,
         prose: &mut Prose<'_>,
@@ -1722,13 +1729,7 @@ impl<'a> Formatter<'a, '_, '_> {
             || wrap_unresolved.unwrap_or_else(|| unresolved_reference(self.document, link));
         let wrap_label = !image
             && prose.wrap == ProseWrap::Always
-            && matches!(link.target, LinkTarget::Reference { .. })
-            && children.iter().all(|child| {
-                matches!(
-                    child.kind,
-                    InlineKind::Text | InlineKind::SoftBreak | InlineKind::Escape
-                )
-            });
+            && matches!(link.target, LinkTarget::Reference { .. });
         if let LinkTarget::Reference {
             kind: kind @ (ReferenceKind::Collapsed | ReferenceKind::Shortcut),
             ..
@@ -1736,7 +1737,15 @@ impl<'a> Formatter<'a, '_, '_> {
         {
             // A shortcut or collapsed reference uses its visible label as the lookup key.
             let label = self.inline_source(block, link.label);
-            let fold = wrap_label || !unresolved() && self.reference_label_can_fold(children);
+            let unresolved = unresolved();
+            let plain = !image
+                && children.iter().all(|child| {
+                    matches!(
+                        child.kind,
+                        InlineKind::Text | InlineKind::SoftBreak | InlineKind::Escape
+                    )
+                });
+            let fold = plain || !unresolved && self.reference_label_can_fold(children);
             let preserve_break = !image
                 && self.document.syntax().extensions.wiki_links
                 && self.reference_label_would_form_wiki_link(
@@ -1744,21 +1753,27 @@ impl<'a> Formatter<'a, '_, '_> {
                     kind,
                     node.span.end,
                     prose.current_text(),
+                    unresolved,
                 );
             prose.append(if image { "![" } else { "[" }, bracket_fragment);
-            if fold && !preserve_break {
-                // Like Prettier, `ProseWrap::Preserve` keeps the line breaks of a label.
-                let label =
-                    if !image && self.prose_wrap == ProseWrap::Preserve && label.contains('\n') {
-                        Cow::Owned(trim_line_ends(&label))
-                    } else {
-                        collapse_label(label)
-                    };
-                if wrap_label {
-                    prose.reflow_text(&label);
-                } else {
-                    prose.atom(&label);
-                }
+            let context = context.inside_unresolved_reference();
+            if !image
+                && unresolved
+                && !preserve_break
+                && children.iter().any(|child| {
+                    matches!(child.kind, InlineKind::Emphasis(_) | InlineKind::Strong(_))
+                })
+                && self.document.definitions.is_empty()
+            {
+                self.collect_inlines(block, children, soft_break, context, prose);
+            } else if !preserve_break
+                && !image
+                && fold
+                && (wrap_label || self.prose_wrap == ProseWrap::Preserve && label.contains('\n'))
+            {
+                self.reference_words(block, children, prose);
+            } else if fold && !preserve_break {
+                prose.atom(&collapse_label(label));
             } else if !image && self.document.definitions.is_empty() && label.contains('\n') {
                 // Without definitions the brackets are prose. Keep the breaks
                 // that prevent them from becoming a wiki link.
@@ -1767,13 +1782,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 } else {
                     soft_break
                 };
-                self.collect_inlines(
-                    block,
-                    children,
-                    soft_break,
-                    context.inside_unresolved_reference(),
-                    prose,
-                );
+                self.collect_inlines(block, children, soft_break, context, prose);
             } else {
                 prose.atom(&label);
             }
@@ -1786,10 +1795,49 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         }
 
+        // A visible label after literal brackets can double as their reference
+        // key. A resolved link has already consumed its own closing bracket.
+        let adjacent = !self.document.definitions.is_empty()
+            && prose.current_text().ends_with(']')
+            && previous.is_some_and(|before| match before.kind {
+                InlineKind::Text => true,
+                InlineKind::Link(id) | InlineKind::Image(id) => {
+                    unresolved_reference(self.document, self.document.link(id))
+                }
+                _ => false,
+            });
+        let write_label = |out: &mut Prose<'_>| {
+            out.append("[", bracket_fragment);
+            let opening = out.current;
+            let words = out.words.len();
+            let suffixes = out.reference_suffixes.len();
+            let scope = EmphasisScope::link_label(out.source, link);
+            let context = if unresolved() {
+                context.inside_unresolved_reference()
+            } else {
+                context.inside_resolved_link(&scope)
+            };
+            self.collect_inlines(block, children, soft_break, context, out);
+            // Each word boundary in the flat buffer is already a space, as
+            // required by reference lookup. Never lay out the subtree twice.
+            if adjacent
+                && self
+                    .document
+                    .definition(&out.buffer[opening.end..])
+                    .is_some()
+            {
+                out.words.truncate(words);
+                out.reference_suffixes.truncate(suffixes);
+                out.buffer.truncate(opening.end);
+                out.current = opening;
+                out.atom(&self.inline_source(block, link.label));
+            }
+            out.append("]", bracket_fragment);
+        };
+        // The second label of a full reference supplies the key. The first
+        // can wrap between inline atoms, independently of their contents.
         if wrap_label {
-            prose.append("[", bracket_fragment);
-            self.collect_inlines(block, children, soft_break, context, prose);
-            prose.append("]", bracket_fragment);
+            write_label(prose);
         } else if let Some(label) = self.source_link_label(block, node, link, children) {
             prose.append(&label, bracket_fragment);
         } else {
@@ -1809,15 +1857,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     ..Default::default()
                 },
             );
-            label.atom("[");
-            let scope = EmphasisScope::link_label(prose.source, link);
-            let context = if unresolved() {
-                context.inside_unresolved_reference()
-            } else {
-                context.inside_resolved_link(&scope)
-            };
-            self.collect_inlines(block, children, soft_break, context, &mut label);
-            label.atom("]");
+            write_label(&mut label);
             let label = label.into_text();
             prose.append(&label, bracket_fragment);
             prose.label_buffer = label;
@@ -1894,11 +1934,14 @@ impl<'a> Formatter<'a, '_, '_> {
         kind: ReferenceKind,
         end: u32,
         prefix: &str,
+        unresolved: bool,
     ) -> bool {
         let Some(prefix) = prefix.strip_suffix('[') else {
             return false;
         };
-        if ends_with_unescaped_backslash(prefix) || !label.contains('\n') {
+        // Escaping the outer bracket leaves a real reference free to wrap.
+        // An unresolved pair is still literal wiki-style text.
+        if !label.contains('\n') || !unresolved && ends_with_unescaped_backslash(prefix) {
             return false;
         }
         // The first closing bracket must start a pair, even in an escape.
@@ -1908,6 +1951,42 @@ impl<'a> Formatter<'a, '_, '_> {
             None => {
                 kind == ReferenceKind::Shortcut
                     && self.document.source.as_bytes().get(end as usize) == Some(&b']')
+            }
+        }
+    }
+
+    // The visible text of a shortcut or collapsed reference is also its
+    // identifier. Only break between words, keeping every inline delimiter
+    // and opaque value exactly as written.
+    fn reference_words(&self, block: &Block, nodes: &[Inline], prose: &mut Prose<'_>) {
+        for (index, node) in nodes.iter().enumerate() {
+            match node.kind {
+                InlineKind::Text => prose.source_text(node.span),
+                InlineKind::SoftBreak if prose.wrap == ProseWrap::Always => {
+                    // Identifier whitespace always folds to a space, even between CJK characters.
+                    prose.separate(Separation::Space);
+                }
+                InlineKind::SoftBreak => {
+                    prose.separate(Separation::SourceLine);
+                    if let Some(prefix) = prose.source.paragraph_break_prefix(
+                        node.span,
+                        Separation::SourceLine,
+                        nodes.get(index + 1),
+                    ) {
+                        prose.current.prefix = prefix;
+                    }
+                }
+                InlineKind::Emphasis(group)
+                | InlineKind::Strong(group)
+                | InlineKind::Delete(group) => {
+                    let children = self.document.inlines(group);
+                    if let (Some(first), Some(last)) = (children.first(), children.last()) {
+                        prose.atom(self.text(node.span.start..first.span.start));
+                        self.reference_words(block, children, prose);
+                        prose.atom(self.text(last.span.end..node.span.end));
+                    }
+                }
+                _ => prose.atom(&self.inline_source(block, node.span)),
             }
         }
     }
@@ -2133,21 +2212,6 @@ fn text_spacing(text: &[u8]) -> TextSpacing {
 
 fn label_whitespace_is_normalized(label: &str) -> bool {
     normalized_spaces(label) && !label.as_bytes().contains(&0x0c)
-}
-
-fn trim_line_ends(label: &str) -> String {
-    let mut trimmed = String::with_capacity(label.len());
-    for ch in label.chars() {
-        if ch == '\n' {
-            trimmed.truncate(trimmed.trim_end_matches([' ', '\t']).len());
-            // A single trailing space keeps the source newline a soft break.
-            if ends_with_unescaped_backslash(&trimmed) {
-                trimmed.push(' ');
-            }
-        }
-        trimmed.push(ch);
-    }
-    trimmed
 }
 
 fn collapse_label(label: Cow<'_, str>) -> Cow<'_, str> {

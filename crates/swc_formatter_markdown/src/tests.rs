@@ -1207,6 +1207,11 @@ fn prose() {
         let expected = if syntax == preserve { source } else { folded };
         assert_eq!(format(source, wide, syntax), expected);
 
+        let source = "\\[[hello\nworld][ref]]\n\n[ref]: target\n";
+        let folded = "\\[[hello world][ref]]\n\n[ref]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
+
         let source = "[ [hello\nworld]]\n\n[hello world]: target\n";
         let folded = "[ [hello world]]\n\n[hello world]: target\n";
         let expected = if syntax == preserve { source } else { folded };
@@ -1916,6 +1921,29 @@ fn inline_links() {
         "Some [not a\nreference][]\nend\n"
     );
 
+    let source = "See [a *few words*][r].\n\n[r]: /u\n";
+    assert_eq!(
+        format(source, narrow, wrap),
+        "See [a _few\nwords_][r].\n\n[r]: /u\n"
+    );
+
+    let source = "See [a *few words*][].\n\n[a *few words*]: /u\n";
+    assert_eq!(
+        format(source, narrow, wrap),
+        "See [a *few\nwords*][].\n\n[a *few words*]:\n  /u\n"
+    );
+
+    let source = "See [a `foo bar` link][r].\n\n[r]: /u\n";
+    assert_eq!(
+        format(source, narrow, wrap),
+        "See [a\n`foo bar`\nlink][r].\n\n[r]: /u\n"
+    );
+
+    let source = "See [a `foo\nbar` link][r].\n\n[r]: /u\n";
+    let result = format(source, narrow, wrap);
+    assert_eq!(result, "See [a\n`foo bar`\nlink][r].\n\n[r]: /u\n");
+    assert_eq!(format(&result, narrow, wrap), result);
+
     let source = "[top]: # \"long title\"\n\n[top]\n";
     let result = format(source, narrow, wrap);
     assert_eq!(result, "[top]: #\n  \"long title\"\n\n[top]\n");
@@ -1948,6 +1976,52 @@ fn inline_links() {
             prose_wrap,
             ..options
         };
+
+        let source = "See [a    b,\n  c\td] here.\n\n[r]: /u\n";
+        let expected = if prose_wrap == ProseWrap::Preserve {
+            "See [a b,\nc d] here.\n\n[r]: /u\n"
+        } else {
+            "See [a b, c d] here.\n\n[r]: /u\n"
+        };
+        assert_eq!(format(source, layout, syntax), expected);
+
+        let source = "Use [*a* and __b__][] here.\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "Use [_a_ and **b**][] here.\n"
+        );
+
+        let source = "Use [*a* and __b__][] here.\n\n[other]: /u\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[*Note*] text\n\n[_note_]: /u\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[a][*Note*]\n\n[_note_]: /u\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[note][*API*](/new)\n\n[_api_]: /old\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[note][*API*][docs]\n\n[_api_]: /old\n[docs]: /new\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[note][*API*](/new)\n\n[other]: /old\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "[note][_API_](/new)\n\n[other]: /old\n"
+        );
+
+        let source = "[*Note*] text\n\n[*note*]: /u\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[foo   bar\nbaz][]\n\n[foo bar baz]: /u\n";
+        let expected = if prose_wrap == ProseWrap::Preserve {
+            "[foo bar\nbaz][]\n\n[foo bar baz]: /u\n"
+        } else {
+            "[foo bar baz][]\n\n[foo bar baz]: /u\n"
+        };
+        assert_eq!(format(source, layout, syntax), expected);
 
         let source = "[guide](/guide \"Setup:\n\\- Linux\")\n";
         assert_eq!(format(source, layout, syntax), source);
@@ -2048,6 +2122,12 @@ fn inline_code() {
     let source = "> First `x`\r\n> [*a `one\r\n> two`*](url) and ` y `.\r\n";
     let expected = "> First `x`\n> [_a `one\n> two`_](url) and `y`.\n";
     assert_eq!(format(source, layout, syntax), expected);
+
+    let source = "Write [name][`] or ``<sample>`` to insert the value.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- Fix [parser][`][notes](u (`&lt;em&gt;))\n";
+    assert_eq!(format(source, layout, syntax), source);
 }
 
 #[test]

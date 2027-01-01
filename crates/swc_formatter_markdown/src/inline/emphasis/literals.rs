@@ -1,7 +1,5 @@
 use crate::document::Document;
-use swc_next_markdown_parser::{
-    Inline, InlineKind, Link, LinkTarget, Span, span_text, syntax::delimiter_flanking,
-};
+use swc_next_markdown_parser::{Inline, InlineKind, Span, span_text, syntax::delimiter_flanking};
 
 use super::{bit, source_marker};
 use crate::inline::unresolved_reference;
@@ -56,25 +54,12 @@ impl LiteralRuns {
                     self.collect(document, document.inlines(children), in_reference)
                 }
                 InlineKind::Link(id) | InlineKind::Image(id) => {
-                    self.reference(document, document.link(id));
+                    let link = document.link(id);
+                    if unresolved_reference(document, link) {
+                        self.collect(document, document.inlines(link.children), true);
+                    }
                 }
                 _ => {}
-            }
-        }
-    }
-
-    fn reference(&mut self, document: &Document<'_>, link: &Link) {
-        if !unresolved_reference(document, link) {
-            return;
-        }
-        self.collect(document, document.inlines(link.children), true);
-        // A full reference's second label has no inline nodes of its own.
-        if let LinkTarget::Reference {
-            label: Some(span), ..
-        } = link.target
-        {
-            for (mark, flanks) in marker_runs(document.source, span) {
-                self.record(mark, flanks, true);
             }
         }
     }

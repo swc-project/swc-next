@@ -302,15 +302,30 @@ fn references() {
 
     assert_eq!(emphasis("*x [a *b] c*"), "*b] c*");
 
+    assert_eq!(emphasis("*foo [2*3*4]"), "*foo [2*");
+
+    assert_eq!(emphasis("*[_*<x_]"), "*[_*");
+
     assert_eq!(emphasis("![a **b][] c**"), "**b][] c**");
 
     assert_eq!(emphasis("[a _b][ref] c_"), "_b][ref] c_");
 
+    assert_eq!(emphasis("See [a][*b] c*"), "*b] c*");
+
+    assert_eq!(emphasis("See *a [b][c*]"), "*a [b][c*");
+
+    let doc = parse("Email [team][<support@example.org>].");
+    let syntax = doc.syntax();
+    let mail = syntax
+        .descendants()
+        .find(|node| node.kind == SyntaxKind::Autolink)
+        .unwrap();
+    assert_eq!(doc.text(mail.span), "<support@example.org>");
+
     let doc = parse("[a *b] c **d**");
-    assert!(matches!(
-        paragraph(&doc, &doc.blocks[0])[0].kind,
-        InlineKind::Link(_)
-    ));
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert_eq!(doc.text(nodes[0].span), "[a *b] c ");
+    assert!(matches!(nodes[1].kind, InlineKind::Strong(_)));
 
     let doc = parse("[a *b] c*\n\n[a *b]: /u");
     assert!(matches!(
@@ -404,6 +419,18 @@ fn reference_precedence() {
     }
 
     for options in [formatter_options(), ParseOptions::default()] {
+        let parsed = links("[release][not_found]", options);
+        assert_eq!(parsed, [("[not_found]", None)]);
+
+        let parsed = links("[a][*b] c*\n\n[*b]: /guide", options);
+        assert_eq!(parsed, [("[a][*b]", Some("/guide"))]);
+
+        let parsed = links("[release][](/notes)", options);
+        assert_eq!(parsed, [("[](/notes)", Some("/notes"))]);
+
+        let parsed = links("[guide][ ]\n\n[guide]: /guide", options);
+        assert_eq!(parsed, [("[guide]", Some("/guide"))]);
+
         let parsed = links("See [1][Test Text](/guide).", options);
         assert_eq!(parsed, [("[Test Text](/guide)", Some("/guide"))]);
 
@@ -732,6 +759,27 @@ fn nested_links() {
     let spans = links("[outer *[inner](/i)*](/o)");
     assert_eq!(spans, ["[inner](/i)"]);
 
+    let spans = links("[see [docs](/d \"a]b\")");
+    assert_eq!(spans, ["[docs](/d \"a]b\")"]);
+
+    let source = format!(
+        "{}then *read* `help` and [docs](/d)",
+        "x in [0, 1) and ".repeat(100)
+    );
+    let doc = parse(&source);
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(
+        nodes
+            .iter()
+            .any(|n| matches!(n.kind, InlineKind::Emphasis(_)))
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|n| matches!(n.kind, InlineKind::CodeSpan(_)))
+    );
+    assert!(matches!(nodes.last().unwrap().kind, InlineKind::Link(_)));
+
     let spans = links("[outer [inner][r]](/o)\n\n[r]: /i");
     assert_eq!(spans, ["[inner][r]"]);
 
@@ -781,6 +829,9 @@ fn autolinks() {
         }),
     ] {
         assert_eq!(links("http://localhost", options), ["http://localhost"]);
+
+        let source = "[see [notes] and https://example.org\n\nNext www.example.org";
+        assert_eq!(links(source, options), ["www.example.org"]);
 
         let source = "Release 1.2.3: 请看 HtTpS://build/docs. More at WWw.example.org.";
         assert_eq!(
@@ -1429,6 +1480,20 @@ fn footnote_references() {
 
     let fields = link_fields("See [^top](#toc) for details.");
     assert_eq!(fields, ("^top", "#toc"));
+
+    let doc = parse("See [^top][toc].\n\n[toc]: #contents");
+    let InlineKind::Link(id) = paragraph(&doc, &doc.blocks[0])[1].kind else {
+        panic!()
+    };
+    assert_eq!(doc.text(doc.link(id).label), "^top");
+
+    let doc = parse("See [RFC 9110][^note].\n\n[^note]: Clarification.");
+    let reference = paragraph(&doc, &doc.blocks[0])[1];
+    assert!(matches!(
+        reference.kind,
+        InlineKind::Extension(InlineExtension::Footnote { .. })
+    ));
+    assert_eq!(doc.text(reference.span), "[^note]");
 
     let fields = link_fields("See [^1](#fn-1).\n\n[^2]: Another note.");
     assert_eq!(fields, ("^1", "#fn-1"));
