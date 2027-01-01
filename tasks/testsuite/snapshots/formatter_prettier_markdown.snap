@@ -3,11 +3,11 @@ formatter * prettier 3.10.2 * markdown
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: physical Markdown and MDX files and snapshot snippets
 Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages
-Passed: 1489/1513 (98.41%)
-Snapshot matched: 1489/1513
+Passed: 1487/1513 (98.28%)
+Snapshot matched: 1487/1513
 Source and AST output parity: 1513/1513
-Mismatched: 24/1513
-Known mismatches: 24/1513
+Mismatched: 26/1513
+Known mismatches: 26/1513
 Unclassified mismatches: 0/1513
 Not idempotent: 0/1513
 Migration from Prettier: 3/1513 changed (0.20%)
@@ -51,7 +51,7 @@ jsx-semi: 2/2 matched, 0 not idempotent, 0 unsupported
 link: 7/7 matched, 0 not idempotent, 0 unsupported
 link/parser-regression: 2/2 matched, 0 not idempotent, 0 unsupported
 link/quotes: 4/4 matched, 0 not idempotent, 0 unsupported
-linkReference: 14/14 matched, 0 not idempotent, 0 unsupported
+linkReference: 12/14 matched, 0 not idempotent, 0 unsupported
 linkReference/case-and-space: 3/3 matched, 0 not idempotent, 0 unsupported
 liquid: 26/26 matched, 0 not idempotent, 0 unsupported
 list: 23/23 matched, 0 not idempotent, 0 unsupported
@@ -103,6 +103,11 @@ mdx/mdx: 12/16 matched, 0 not idempotent, 0 unsupported
 
 - mdx/mdx/levels.mdx - {"semi":false}
 - mdx/mdx/levels.mdx
+
+## Preserve explicitly empty Markdown link titles
+
+- markdown/linkReference/definition.md - {"proseWrap":"always"}
+- markdown/linkReference/definition.md - {"proseWrap":"never"}
 
 ## Preserve literal emphasis markers and their surrounding emphasis pairs
 

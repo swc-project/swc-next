@@ -1851,6 +1851,15 @@ fn inline_links() {
     let source = "[x](`ticks`) and ``a ` b``.\n";
     assert_eq!(format(source, layout, options), source);
 
+    let source = "[guide](docs \"\") and ![logo](logo.png '')\n";
+    assert_eq!(
+        format(source, layout, options),
+        "[guide](docs '') and ![logo](logo.png '')\n"
+    );
+
+    let source = "[guide]: docs ()\n";
+    assert_eq!(format(source, layout, options), "[guide]: docs ''\n");
+
     let source = "[[WIP] Title](guide \"*status*\")\n";
     for prose_wrap in [ProseWrap::Preserve, ProseWrap::Never, ProseWrap::Always] {
         let syntax = SyntaxOptions {
@@ -2298,6 +2307,11 @@ fn tables() {
         format(source, layout, reflow),
         "- | A   | B   |\n  | --- | --- |\n  |\n  See _details_. More text.\n"
     );
+
+    let source = "| Link |\n| --- |\n| [Docs](path/a\\|b\\ ) |\n";
+    let result = format(source, layout, syntax);
+    assert!(result.contains(r"[Docs](path/a\|b\\)"));
+    assert_eq!(format(&result, layout, syntax), result);
 
     let source = "|name|number|\n|:---|---:|\n|短|3|\n";
     let result = format(source, layout, syntax);

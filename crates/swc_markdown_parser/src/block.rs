@@ -1035,8 +1035,6 @@ pub fn can_continue_link_definition(text: &str, syntax: &Syntax) -> bool {
     definition_continuation(text, line, None, syntax)
 }
 
-const DEFINITION_LOOKAHEAD: usize = 32;
-
 fn parse_definition(
     source: &str,
     lines: &[SourceLine],
@@ -1069,7 +1067,7 @@ fn parse_definition(
             Some(b']') => break,
             Some(_) => close += 1,
             None => {
-                let line = continuation(n).filter(|_| n < DEFINITION_LOOKAHEAD)?;
+                let line = continuation(n)?;
                 input.push_line(source, lines[0], line);
                 n += 1;
             }
@@ -1084,7 +1082,7 @@ fn parse_definition(
     let after = close + 2;
     let mut begin = link::skip_space(input.text.as_bytes(), after);
     if begin == input.text.len() {
-        let line = continuation(n).filter(|_| n < DEFINITION_LOOKAHEAD)?;
+        let line = continuation(n)?;
         input.push_line(source, lines[0], line);
         n += 1;
         begin = link::skip_space(input.text.as_bytes(), begin);
@@ -1093,8 +1091,8 @@ fn parse_definition(
     if destination.is_empty() {
         return None;
     }
-    let (used, title) =
-        definition_title(source, lines, &mut input, destination.end, n, continuation)?;
+    let destination = input.span(destination.start, destination.end);
+    let (used, title) = definition_title(source, lines, destination.end, n, continuation)?;
     Some((
         used,
         Definition {
@@ -1102,56 +1100,53 @@ fn parse_definition(
             separator: input.span(close + 1, after),
             label: input.span(start + 1, close),
             identifier: link::identifier(&input.text[start + 1..close]),
-            destination: input.span(destination.start, destination.end),
+            destination,
             title,
         },
     ))
 }
 
-fn definition_title<'a>(
-    source: &'a str,
+fn definition_title(
+    source: &str,
     lines: &[SourceLine],
-    input: &mut inline::Input<'a>,
-    destination_end: usize,
+    destination_end: u32,
     mut used: usize,
     continuation: impl Fn(usize) -> Option<SourceLine>,
 ) -> Option<(usize, Option<Span>)> {
-    let mut start = link::skip_space(input.text.as_bytes(), destination_end);
+    let mut body = Span::from(destination_end..lines[used - 1].content.end);
+    let mut start = trim(source, body).start;
     // Only a title starting on a later line can fail without rejecting the definition.
-    let fallback = (start == input.text.len()).then_some((used, None));
-    let limit = if fallback.is_some() {
+    let fallback = (start == body.end).then_some((used, None));
+    if fallback.is_some() {
         let Some(line) = lines.get(used).and_then(|line| {
             link::title_closer(line.first_content_byte(source)?)?;
             continuation(used)
         }) else {
             return fallback;
         };
-        let limit = used + DEFINITION_LOOKAHEAD;
-        input.push_line(source, lines[0], line);
+        body = line.content;
+        start = trim(source, body).start;
         used += 1;
-        start = link::skip_space(input.text.as_bytes(), start);
-        limit
-    } else if start != destination_end {
-        DEFINITION_LOOKAHEAD
-    } else {
+    } else if start == destination_end {
         return None;
-    };
-    let close = link::title_closer(*input.text.as_bytes().get(start)?)?;
-    let mut following = (used..limit).map_while(continuation);
-    let mut pos = start + 1;
+    }
+    let close = link::title_closer(source.as_bytes()[start as usize])?;
+    body.start = start + 1;
+    // A title has no line-count limit. Its delimiters cannot cross a
+    // line ending, so scan each projected line without joining the body.
     loop {
-        let bytes = input.text.as_bytes();
-        match link::delimited_end(bytes, pos, close) {
+        let bytes = span_bytes(source, body);
+        match link::delimited_end(bytes, 0, close) {
             Ok(end) if link::skip_space(bytes, end) == bytes.len() => {
-                return Some((used, Some(input.span(start, end))));
+                return Some((used, Some(Span::from(start..body.start + end as u32))));
             }
-            Err(at) if at == bytes.len() => pos = at,
+            Err(at) if at == bytes.len() => {}
             _ => return fallback,
         }
-        let Some(line) = following.next() else {
+        let Some(line) = continuation(used) else {
             return fallback;
         };
-        input.push_line(source, lines[0], line);
+        body = line.content;
         used += 1;
     }
 }

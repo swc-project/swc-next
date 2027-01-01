@@ -2311,7 +2311,7 @@ fn protect_trailing_backslash(word: &mut Word, previous: &str) {
     }
 }
 
-fn ends_with_unescaped_backslash(text: &str) -> bool {
+pub(super) fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 

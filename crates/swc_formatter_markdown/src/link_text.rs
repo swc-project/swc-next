@@ -122,6 +122,11 @@ pub(super) fn destination<'a>(raw: &'a str, block: &BlockKind) -> Cow<'a, str> {
     }
     let decoded = decoded(content);
     if decoded.keep_source_spelling(block) {
+        // Removing the gap before the closing parenthesis must not turn
+        // the last literal backslash into an escape for that delimiter.
+        if crate::inline::ends_with_unescaped_backslash(raw) {
+            return Cow::Owned(format!("{raw}\\"));
+        }
         return Cow::Borrowed(raw);
     }
     let value = decoded.value;
@@ -158,9 +163,6 @@ pub(super) fn title<'a>(
     block: &BlockKind,
 ) -> Option<Cow<'a, str>> {
     let content = raw.get(1..raw.len().checked_sub(1)?)?;
-    if content.is_empty() {
-        return None;
-    }
     // With no escapes or entities, a preferred quote absent from the body
     // always wins the quote count. Keep the delimiters and the source slice.
     let quote = if prefer_single { b'\'' } else { b'"' };

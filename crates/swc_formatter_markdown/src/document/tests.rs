@@ -1026,6 +1026,12 @@ fn inline_delimiters() {
 
 #[test]
 fn definition_paragraphs() {
+    let title = format!("\"{}end\"", "line\n".repeat(40));
+    let source = format!("[guide]: /docs\n{title}");
+    let doc = parse(&source);
+    let definition = &doc.definition("guide").unwrap().definition;
+    assert_eq!(doc.text(definition.title.unwrap()), title);
+
     let doc = parse("[a]: /b\n    code");
     assert!(matches!(doc.blocks[1].kind, BlockKind::Paragraph(_)));
 

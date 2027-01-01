@@ -704,6 +704,25 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Preserve explicitly empty Markdown link titles",
+        fixtures: &[
+            Fixture {
+                path: "markdown/linkReference/definition.md",
+                options: &[r#"{"proseWrap":"always"}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "ff277eea23db07956e31c8330ebb86b1fc4feb0ce8b744e980fc0d5ccf3965cc",
+                )),
+            },
+            Fixture {
+                path: "markdown/linkReference/definition.md",
+                options: &[r#"{"proseWrap":"never"}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "a56fb66eaa4164c4d6f835dfc340085e13ddce6693bb223183f681e69a0bb904",
+                )),
+            },
+        ],
+    },
+    Divergence {
         reason: "Exclude paragraph indentation from reflowed Markdown code spans",
         fixtures: &[
             markdown_fixture(
