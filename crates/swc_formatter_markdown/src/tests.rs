@@ -2359,6 +2359,14 @@ fn tables() {
     let result = format(source, narrow, compact);
     assert_eq!(result, "| A | B |\n| :-- | --: |\n| x | y |\n");
 
+    let long = "x".repeat(512);
+    let rows = "| a | b | c \\| d |\n".repeat(64);
+    let source = format!("| A | {long} | C |\n| :-- | :-: | --: |\n{rows}");
+    for options in [syntax, wrap, compact] {
+        let result = format(&source, layout, options);
+        assert_eq!(result, source);
+    }
+
     let source = "name | id\n:--- | ---:\na\nb | | c\n";
     let encode = |layout| {
         FormatSession::new(layout)

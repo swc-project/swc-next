@@ -61,7 +61,9 @@ pub struct SyntaxOptions {
     ///
     /// With [`ProseWrap::Never`], the printer also removes extra column padding
     /// when an aligned table would exceed the available width. Other modes
-    /// keep columns aligned. Table cells never wrap to fit the line width.
+    /// keep columns aligned. Every mode uses compact rows if a few long
+    /// cells would make padding exceed eight times the compact cell widths.
+    /// Table cells never wrap to fit the line width.
     pub prose_wrap: ProseWrap,
     /// Prefer single quotes for link titles when both quote styles fit.
     pub single_quote: bool,
