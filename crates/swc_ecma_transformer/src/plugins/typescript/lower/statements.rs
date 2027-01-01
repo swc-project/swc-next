@@ -1,7 +1,6 @@
 use super::TypeScriptLowerer;
 use swc_next_ecma_ast::{
     DUMMY_SP, Decl, DeclData, GetSpan, ImportOrExportKind, Program, Stmt, StmtData, SubRange,
-    TsModuleNameData,
 };
 
 pub(super) enum StatementExpansion {
@@ -145,23 +144,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     pub(super) fn lower_statement(&mut self, statement: Stmt) -> Option<StatementExpansion> {
         match self.ast_ref().stmt_data(statement) {
             StmtData::Declaration(declaration) => {
-                if let Some(namespace) = declaration.as_ts_module_declaration(self.ast_ref()) {
-                    return Some(self.lower_namespace(namespace, false));
-                }
-                if let Some(enum_declaration) = declaration.as_ts_enum_declaration(self.ast_ref()) {
-                    return Some(self.lower_enum(enum_declaration, false));
-                }
-                if let Some(import_equals) =
-                    declaration.as_ts_import_equals_declaration(self.ast_ref())
-                {
-                    let replacement = self
-                        .lower_import_equals(import_equals, false)
-                        .map_or(StatementExpansion::Remove, StatementExpansion::Single);
-                    return Some(replacement);
-                }
-                if self.should_drop_declaration(declaration) {
-                    return Some(StatementExpansion::Remove);
-                }
+                return self.lower_declaration(declaration, false);
             }
             StmtData::ImportDeclaration(import)
                 if import.import_kind(self.ast_ref()) == ImportOrExportKind::Type
@@ -170,33 +153,12 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 return Some(StatementExpansion::Remove);
             }
             StmtData::ExportNamedDeclaration(export) => {
-                if let Some(namespace) = export
-                    .declaration(self.ast_ref())
-                    .and_then(|declaration| declaration.as_ts_module_declaration(self.ast_ref()))
+                if let Some(declaration) = export.declaration(self.ast_ref())
+                    && let Some(expansion) = self.lower_declaration(declaration, true)
                 {
-                    return Some(self.lower_namespace(namespace, true));
+                    return Some(expansion);
                 }
-                if let Some(enum_declaration) = export
-                    .declaration(self.ast_ref())
-                    .and_then(|declaration| declaration.as_ts_enum_declaration(self.ast_ref()))
-                {
-                    return Some(self.lower_enum(enum_declaration, true));
-                }
-                if let Some(import_equals) =
-                    export.declaration(self.ast_ref()).and_then(|declaration| {
-                        declaration.as_ts_import_equals_declaration(self.ast_ref())
-                    })
-                {
-                    let replacement = self
-                        .lower_import_equals(import_equals, true)
-                        .map_or(StatementExpansion::Remove, StatementExpansion::Single);
-                    return Some(replacement);
-                }
-                if export
-                    .declaration(self.ast_ref())
-                    .is_some_and(|declaration| self.should_drop_declaration(declaration))
-                    || !self.lower_export_named_declaration(export)
-                {
+                if !self.lower_export_named_declaration(export) {
                     return Some(StatementExpansion::Remove);
                 }
             }
@@ -236,28 +198,28 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         None
     }
 
-    fn should_drop_declaration(&self, declaration: Decl) -> bool {
+    fn lower_declaration(
+        &mut self,
+        declaration: Decl,
+        exported: bool,
+    ) -> Option<StatementExpansion> {
         let ast = self.ast_ref();
         match ast.decl_data(declaration) {
-            DeclData::VariableDeclaration(declaration) => declaration.declare(ast),
-            DeclData::Function(_) => false,
-            DeclData::Class(class) => class.declare(ast),
+            DeclData::VariableDeclaration(var) => {
+                var.declare(ast).then_some(StatementExpansion::Remove)
+            }
+            DeclData::Function(_) => None,
+            DeclData::Class(class) => class.declare(ast).then_some(StatementExpansion::Remove),
             DeclData::TsFunction(_)
             | DeclData::TsTypeAliasDeclaration(_)
             | DeclData::TsInterfaceDeclaration(_)
-            | DeclData::TsGlobalDeclaration(_) => true,
-            DeclData::TsEnumDeclaration(declaration) => declaration.declare(ast),
-            DeclData::TsModuleDeclaration(declaration) => {
-                declaration.declare(ast)
-                    || declaration.body(ast).is_none()
-                    || matches!(
-                        ast.ts_module_name_data(declaration.id(ast)),
-                        TsModuleNameData::StringLiteral(_)
-                    )
-            }
-            DeclData::TsImportEqualsDeclaration(declaration) => {
-                declaration.import_kind(ast) == ImportOrExportKind::Type
-            }
+            | DeclData::TsGlobalDeclaration(_) => Some(StatementExpansion::Remove),
+            DeclData::TsEnumDeclaration(node) => Some(self.lower_enum(node, exported)),
+            DeclData::TsModuleDeclaration(node) => Some(self.lower_namespace(node, exported)),
+            DeclData::TsImportEqualsDeclaration(node) => Some(
+                self.lower_import_equals(node, exported)
+                    .map_or(StatementExpansion::Remove, StatementExpansion::Single),
+            ),
         }
     }
 }

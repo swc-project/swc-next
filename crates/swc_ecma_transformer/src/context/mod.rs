@@ -50,9 +50,19 @@ pub(crate) struct TransformerState<'a> {
 }
 
 impl<'a> TransformerState<'a> {
+    #[inline]
     pub(crate) fn enter_scope(&mut self, node: NodeId, scope: Option<ScopeId>) {
-        if !self.adopted_scopes.is_empty()
-            && let Some(&(_, target)) = self.scope_stack.last()
+        if !self.adopted_scopes.is_empty() {
+            self.adopt_scope_entry(node, scope);
+        }
+        if let Some(scope) = scope {
+            self.scope_stack.push((self.path.len(), scope));
+        }
+    }
+
+    #[cold]
+    fn adopt_scope_entry(&mut self, node: NodeId, scope: Option<ScopeId>) {
+        if let Some(&(_, target)) = self.scope_stack.last()
             && let Some(&source) = self.adopted_scopes.get(&target)
         {
             if let Some(child) = scope {
@@ -65,11 +75,9 @@ impl<'a> TransformerState<'a> {
                 self.semantic.move_reference_to_scope(id, source, target);
             }
         }
-        if let Some(scope) = scope {
-            self.scope_stack.push((self.path.len(), scope));
-        }
     }
 
+    #[inline]
     pub(crate) fn exit_scope(&mut self) {
         if let Some(&(depth, scope)) = self.scope_stack.last()
             && depth == self.path.len()

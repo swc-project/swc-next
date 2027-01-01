@@ -12,6 +12,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::{StatementExpansion, TypeScriptLowerer, runtime::RuntimeTarget};
+use crate::context::TransformCtx;
 use swc_next_ecma_semantic::{ScopeModel, TypeScriptBindings};
 
 #[derive(Default)]
@@ -21,14 +22,20 @@ pub(super) struct NamespaceState {
 }
 
 impl NamespaceState {
-    pub(super) fn parameter_for_symbol(
-        &self,
-        ast: &Ast<'_>,
-        semantic: &ScopeModel<'_>,
-        types: &TypeScriptBindings<'_>,
-        name: &[u8],
-        symbol: SymbolId,
-    ) -> Option<AstUtf8> {
+    // Keep binding lookup off the path for identifiers outside a generated
+    // namespace or enum body.
+    #[inline(never)]
+    fn lookup_parameter(&self, node: NodeId, ctx: &TransformCtx<'_, '_>) -> Option<AstUtf8> {
+        let ast = &*ctx.ast;
+        let semantic = ctx.semantic();
+        let types = ctx.typescript();
+        let reference = semantic.reference_of(node)?;
+        // Qualification preserves the selected binding without evaluating the
+        // target or deciding whether its declaration emits code.
+        let symbol = semantic.reference(reference).symbol?;
+        let name = ast
+            .get_utf8(semantic.reference_names()[reference])
+            .as_bytes();
         for context in self.contexts.iter().rev() {
             if context.enum_body {
                 if types.enum_member(context.owner, name) == Some(symbol) {
@@ -162,6 +169,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         StatementExpansion::with_prefix(prefix, statement)
     }
 
+    #[inline]
     pub(super) fn namespace_identifier_reference(
         &mut self,
         identifier: IdentifierReference,
@@ -485,27 +493,12 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         )
     }
 
-    fn namespace_parameter_for_reference(
-        &self,
-        node: swc_next_ecma_ast::NodeId,
-    ) -> Option<AstUtf8> {
+    #[inline]
+    fn namespace_parameter_for_reference(&self, node: NodeId) -> Option<AstUtf8> {
         if self.state.namespaces.contexts.is_empty() {
             return None;
         }
-        let reference_id = self.ctx.semantic().reference_of(node)?;
-        let reference = self.ctx.semantic().reference(reference_id);
-        // Qualification preserves the selected binding without evaluating the
-        // target or deciding whether its declaration emits code.
-        let symbol = reference.symbol?;
-        self.state.namespaces.parameter_for_symbol(
-            self.ast_ref(),
-            self.ctx.semantic(),
-            self.ctx.typescript(),
-            self.ast_ref()
-                .get_utf8(self.ctx.semantic().reference_names()[reference_id])
-                .as_bytes(),
-            symbol,
-        )
+        self.state.namespaces.lookup_parameter(node, &self.ctx)
     }
 
     fn namespace_body_local_symbols(&self, body: TsModuleBody) -> FxHashSet<SymbolId> {

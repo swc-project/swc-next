@@ -3,11 +3,14 @@
 use swc_next_ecma_ast::{
     ArrayPattern, ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BigIntLiteral,
     BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassBody, Decl,
-    Directive, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement, ForOfStatement,
-    FormalParameters, Function, FunctionBody, LogicalOperator, MemberExpression, NodeId,
-    NodeKindData, NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyKey,
-    SpreadElement, StaticBlock, Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx,
-    TraverseMutWith, TsModuleBlock, VariableDeclaration,
+    Directive, DoWhileStatement, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement,
+    ForOfStatement, ForStatement, FormalParameter, FormalParameterRest, FormalParameters, Function,
+    FunctionBody, IfStatement, JsxClosingElement, JsxOpeningElement, LabeledStatement,
+    LogicalOperator, MemberExpression, MethodDefinition, NewExpression, NodeId, NodeKindData,
+    NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyDefinition, PropertyKey,
+    SpreadElement, StaticBlock, Stmt, SwitchCase, SwitchStatement, TaggedTemplateExpression,
+    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
+    VariableDeclaration, VariableDeclarator, WhileStatement, WithStatement,
 };
 
 use crate::{
@@ -150,9 +153,27 @@ impl<'o, 'a> Driver<'o, 'a> {
     }
 }
 
+// Forward hooks owned solely by TypeScript. Keep shared hooks explicit
+// below so their ordering relative to the other plug-ins stays visible.
+macro_rules! typescript_entry {
+    ($($hook:ident: $ty:ty),* $(,)?) => {
+        $(
+            fn $hook(&mut self, node: $ty, ctx: &mut Context<'_, 'a>) -> TraverseAction<$ty> {
+                if let Some(ts) = &mut self.typescript {
+                    ts.with(ctx).$hook(node);
+                }
+                TraverseAction::Continue
+            }
+        )*
+    };
+}
+
 impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     const VISIT_TS_TYPES: bool = false;
 
+    // These hooks surround every concrete and union node. Keep the common
+    // path in the walker and handle scope adoption out of line.
+    #[inline(always)]
     fn enter_node(&mut self, node: NodeId, ctx: &mut Context<'_, 'a>) {
         #[cfg(test)]
         self.visits.push(node);
@@ -164,14 +185,42 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             .filter(|_| !matches!(ctx.ast.kind_data(node), NodeKindData::SwitchStatement(_)));
         ctx.state.enter_scope(node, scope);
         if let Some(ts) = &mut self.typescript {
-            ts.with(ctx).enter_node(node);
+            ts.with(ctx).bind_generated_reference(node);
         }
     }
 
+    #[inline(always)]
     fn exit_node(&mut self, node: NodeId, ctx: &mut Context<'_, 'a>) {
         ctx.state.exit_scope();
         let popped = ctx.state.path.pop();
         debug_assert_eq!(popped, Some(node));
+    }
+
+    typescript_entry! {
+        enter_program: Program,
+        enter_function_body: FunctionBody,
+        enter_block_statement: BlockStatement,
+        enter_static_block: StaticBlock,
+        enter_switch_statement: SwitchStatement,
+        enter_if_statement: IfStatement,
+        enter_labeled_statement: LabeledStatement,
+        enter_while_statement: WhileStatement,
+        enter_do_while_statement: DoWhileStatement,
+        enter_for_statement: ForStatement,
+        enter_for_in_statement: ForInStatement,
+        enter_for_of_statement: ForOfStatement,
+        enter_with_statement: WithStatement,
+        enter_jsx_opening_element: JsxOpeningElement,
+        enter_jsx_closing_element: JsxClosingElement,
+        enter_formal_parameter: FormalParameter,
+        enter_formal_parameter_rest: FormalParameterRest,
+        enter_variable_declaration: VariableDeclaration,
+        enter_variable_declarator: VariableDeclarator,
+        enter_method_definition: MethodDefinition,
+        enter_property_definition: PropertyDefinition,
+        enter_call_expression: CallExpression,
+        enter_new_expression: NewExpression,
+        enter_tagged_template_expression: TaggedTemplateExpression,
     }
 
     fn enter_property_key(
@@ -387,6 +436,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: Function,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<Function> {
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).enter_function(node);
+        }
         if let Some(usage) = &mut self.polyfills {
             usage.function(node.r#async(ctx.ast));
         }
@@ -400,6 +452,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: ArrowFunctionExpression,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ArrowFunctionExpression> {
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).enter_arrow_function_expression(node);
+        }
         if let Some(usage) = &mut self.polyfills {
             usage.function(node.r#async(ctx.ast));
         }
@@ -484,6 +539,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: CatchClause,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<CatchClause> {
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).enter_catch_clause(node);
+        }
         if self.options.should_lower(Feature::OptionalCatchBinding) {
             optional_catch_binding::enter_catch_clause(node, &mut TransformCtx::new(ctx));
         }
@@ -491,6 +549,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     }
 
     fn enter_class(&mut self, node: Class, ctx: &mut Context<'_, 'a>) -> TraverseAction<Class> {
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).enter_class(node);
+        }
         if node.declare(ctx.ast) {
             return TraverseAction::Skip;
         }

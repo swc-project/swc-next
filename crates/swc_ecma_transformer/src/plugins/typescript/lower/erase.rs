@@ -5,6 +5,7 @@ use swc_next_ecma_ast::{
 };
 
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
+    #[inline]
     pub(super) fn lower_typescript_expression(&mut self, expression: Expr) -> Option<Expr> {
         let inner = match self.ast_ref().expr_data(expression) {
             ExprData::MemberExpression(_) => {
