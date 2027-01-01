@@ -374,9 +374,19 @@ impl<'a> InlineSource<'a> {
             let Some(fragment) = line.clipped(span) else {
                 continue;
             };
+            // Supplying a missing container prefix turns a lazy continuation
+            // into an ordinary paragraph line, whose indentation is stripped.
+            if i != 0
+                && line.lazy
+                && matches!(node.kind, InlineKind::CodeSpan(_))
+                && self.document.dialect() == Dialect::Markdown
+                && line.indent(self.document.source) != 0
+            {
+                return None;
+            }
             if i != 0 && self.literal_needs_indent(i, column) {
-                // Paragraph parsing strips continuation indentation. Code spans
-                // keep it as data, so those must use the parsed value instead.
+                // Code spans can keep indentation as data on lazy or MDX
+                // lines. Use the decoded value before adding new indentation.
                 if matches!(node.kind, InlineKind::CodeSpan(_)) {
                     return None;
                 }
@@ -1525,6 +1535,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 InlineKind::SoftBreak | InlineKind::HardBreak => {
                     let separation = if matches!(node.kind, InlineKind::SoftBreak)
+                        && !self.text(node.span).starts_with(' ')
                         && ends_with_unescaped_backslash(
                             &self.document.source[..node.span.start as usize],
                         ) {

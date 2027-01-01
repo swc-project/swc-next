@@ -146,7 +146,7 @@ pub(super) fn block_parts(
                 fields.push(R::Task { checked: t.checked }, t.marker);
             }
         }
-        BlockEvent::ThematicBreak => fields.push(R::Marker, span),
+        BlockEvent::ThematicBreak => fields.push(R::Marker, crate::trim(source, span)),
         BlockEvent::Fence(f) => {
             fields.push(R::Marker, f.opening);
             fields.optional(R::Info, f.info);

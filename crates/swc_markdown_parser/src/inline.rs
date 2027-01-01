@@ -293,6 +293,18 @@ pub(super) fn hard_break_spaces(text: &[u8], dialect: Dialect) -> usize {
     }
 }
 
+// A trailing space belongs to the break even when it isn't enough
+// to make the break hard. Keep the original bytes available to visitors.
+fn line_break(text: &[u8], dialect: Dialect) -> (usize, InlineKind) {
+    let spaces = hard_break_spaces(text, dialect);
+    if spaces != 0 {
+        (spaces, InlineKind::HardBreak)
+    } else {
+        let space = dialect == Dialect::Markdown && text.ends_with(b" ");
+        (usize::from(space), InlineKind::SoftBreak)
+    }
+}
+
 /// Emit fully scanned lines and return their length in the projected paragraph.
 fn push_plain_lines(
     source: &str,
@@ -308,25 +320,19 @@ fn push_plain_lines(
         let last = index + 1 == lines.len();
         // The projection uses one logical newline even for CRLF.
         bytes += text.len() + usize::from(!last);
-        let spaces = if last {
-            0
-        } else {
-            hard_break_spaces(text, dialect)
-        };
-        let end = line.content.end - spaces as u32;
+        let ending = (!last).then(|| line_break(text, dialect));
+        let end = line.content.end - ending.as_ref().map_or(0, |(spaces, _)| *spaces as u32);
         if end > line.content.start {
             nodes.push(Inline {
                 span: Span::from(line.content.start..end),
                 kind: InlineKind::Text,
             });
         }
-        if !last {
-            let (span, kind) = if spaces > 0 {
-                (Span::from(end..line.ending().end), InlineKind::HardBreak)
-            } else {
-                (line.ending(), InlineKind::SoftBreak)
-            };
-            nodes.push(Inline { span, kind });
+        if let Some((_, kind)) = ending {
+            nodes.push(Inline {
+                span: Span::from(end..line.ending().end),
+                kind,
+            });
         }
     }
     bytes
@@ -840,13 +846,9 @@ impl<'a> Parser<'a> {
                     Some((p, p + 2, InlineKind::Escape))
                 }
                 b'\n' => {
-                    let spaces =
-                        hard_break_spaces(&bytes[text_start..p], self.options.syntax.dialect);
-                    if spaces > 0 {
-                        Some((p - spaces, p + 1, InlineKind::HardBreak))
-                    } else {
-                        Some((p, p + 1, InlineKind::SoftBreak))
-                    }
+                    let (spaces, kind) =
+                        line_break(&bytes[text_start..p], self.options.syntax.dialect);
+                    Some((p - spaces, p + 1, kind))
                 }
                 b'\x60' => {
                     let size = run(bytes, p, end);
@@ -854,6 +856,7 @@ impl<'a> Parser<'a> {
                         let code = crate::CodeSpan {
                             width: size as u32,
                             table_cell: self.table_cell,
+                            dialect: self.options.syntax.dialect,
                         };
                         Some((p, close + size, InlineKind::CodeSpan(code)))
                     } else {

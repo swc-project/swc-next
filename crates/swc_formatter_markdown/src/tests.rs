@@ -1693,7 +1693,7 @@ fn prose_wrap_boundaries() {
     assert_eq!(wrap(source), "Total  \n= $125.00\ndue\n");
 
     let source = "a run:\n    ```sh\n    npm i\n    ```\n";
-    assert_eq!(wrap(source), "a run:\n`sh     npm i     `\n");
+    assert_eq!(wrap(source), "a run:\n`sh npm i `\n");
 
     let source = "alpha\\\\ beta\n";
     assert_eq!(wrap(source), "alpha\\\\\nbeta\n");
@@ -2074,6 +2074,10 @@ fn multiline_code_spans() {
         result
     }
 
+    let source = "> Run `echo\n>    hello`.\n";
+    assert_eq!(value(source), "echo hello");
+    assert_eq!(preserved(source), source);
+
     let source = "- Compare `x\n===\ny`.\n";
     assert_eq!(preserved(source), "- Compare `x === y`.\n");
 
@@ -2087,10 +2091,10 @@ fn multiline_code_spans() {
     assert_eq!(preserved(source), "> See `js \t` for details.\n");
 
     let source = "> Compare `x\n    ===\ny`.\n";
-    assert_eq!(preserved(source), "> Compare `x\n>     ===\n> y`.\n");
+    assert_eq!(preserved(source), "> Compare `x     === y`.\n");
 
     let source = "> > Run `first\n\t- still code`.\n";
-    assert_eq!(preserved(source), "> > Run `first\n> > \t- still code`.\n");
+    assert_eq!(preserved(source), "> > Run `first \t- still code`.\n");
 
     let source = "> Say `你好\r\nworld`.\r\n";
     assert_eq!(preserved(source), "> Say `你好\n> world`.\n");

@@ -704,6 +704,24 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Exclude paragraph indentation from reflowed Markdown code spans",
+        fixtures: &[
+            markdown_fixture(
+                "markdown/commonmark-test-suite-legacy/snippet: 0.28/example-318.md (Code spans)",
+                "`foo   bar baz`\n",
+            ),
+            markdown_fixture(
+                "markdown/inlineCode/inline-code-multiple-spaces.md",
+                concat!(
+                    "`   three   spaces   everywhere   `\n\n",
+                    "`   three   spaces everywhere   `\n\n",
+                    "`   three   spaces  everywhere   `\n",
+                ),
+            ),
+            markdown_fixture("markdown/inlineCode/snippet: #0", "`  `\n"),
+        ],
+    },
+    Divergence {
         reason: "Preserve whitespace in unformatted Markdown code blocks",
         fixtures: &[
             markdown_fixture(

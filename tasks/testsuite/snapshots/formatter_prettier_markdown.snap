@@ -3,11 +3,11 @@ formatter * prettier 3.10.2 * markdown
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: physical Markdown and MDX files and snapshot snippets
 Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages
-Passed: 1492/1513 (98.61%)
-Snapshot matched: 1492/1513
+Passed: 1489/1513 (98.41%)
+Snapshot matched: 1489/1513
 Source and AST output parity: 1513/1513
-Mismatched: 21/1513
-Known mismatches: 21/1513
+Mismatched: 24/1513
+Known mismatches: 24/1513
 Unclassified mismatches: 0/1513
 Not idempotent: 0/1513
 Migration from Prettier: 3/1513 changed (0.20%)
@@ -27,7 +27,7 @@ code: 31/31 matched, 0 not idempotent, 0 unsupported
 code/angular: 8/8 matched, 0 not idempotent, 0 unsupported
 code/lwc: 4/4 matched, 0 not idempotent, 0 unsupported
 commonmark-test-suite: 636/650 matched, 0 not idempotent, 0 unsupported
-commonmark-test-suite-legacy: 66/67 matched, 0 not idempotent, 0 unsupported
+commonmark-test-suite-legacy: 65/67 matched, 0 not idempotent, 0 unsupported
 cursor: 0/0 matched, 0 not idempotent, 1 unsupported
 definition: 3/3 matched, 0 not idempotent, 0 unsupported
 delete: 2/2 matched, 0 not idempotent, 0 unsupported
@@ -46,7 +46,7 @@ ignore: 3/3 matched, 0 not idempotent, 0 unsupported
 image: 3/3 matched, 0 not idempotent, 0 unsupported
 imageReference: 4/4 matched, 0 not idempotent, 0 unsupported
 indentation: 1/1 matched, 0 not idempotent, 0 unsupported
-inlineCode: 18/18 matched, 0 not idempotent, 0 unsupported
+inlineCode: 16/18 matched, 0 not idempotent, 0 unsupported
 jsx-semi: 2/2 matched, 0 not idempotent, 0 unsupported
 link: 7/7 matched, 0 not idempotent, 0 unsupported
 link/parser-regression: 2/2 matched, 0 not idempotent, 0 unsupported
@@ -87,6 +87,12 @@ mdx/import-export: 5/5 matched, 0 not idempotent, 0 unsupported
 mdx/mdx: 12/16 matched, 0 not idempotent, 0 unsupported
 
 # Known divergences
+
+## Exclude paragraph indentation from reflowed Markdown code spans
+
+- markdown/commonmark-test-suite-legacy/snippet: 0.28/example-318.md (Code spans) - {"proseWrap":"always"}
+- markdown/inlineCode/inline-code-multiple-spaces.md - {"proseWrap":"always"}
+- markdown/inlineCode/snippet: #0 - {"proseWrap":"always"}
 
 ## Keep MDX prose and inline tags in their Markdown paragraph across JSX boundaries
 

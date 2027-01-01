@@ -1237,6 +1237,19 @@ mod tests {
         let result = tokens("Read file_name.txt", markdown);
         assert_eq!(result, [(SyntaxKind::Text, "Read file_name.txt")]);
 
+        let result = tokens("foo \r\nbar", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "foo"),
+                (SyntaxKind::SoftBreak, " \r\n"),
+                (SyntaxKind::Text, "bar"),
+            ]
+        );
+
+        let result = spans("> *foo* \n> bar", markdown, SyntaxKind::Text);
+        assert_eq!(result, ["foo", "bar"]);
+
         let source = "*first* \t   \r\nsecond";
         assert_eq!(spans(source, markdown, SyntaxKind::HardBreak), ["   \r\n"]);
         #[cfg(feature = "mdx")]
@@ -1551,6 +1564,46 @@ mod tests {
 
     #[test]
     fn event_sources() {
+        let source = "\u{feff}   * * *  \r\n";
+        let mut parts = Vec::new();
+        let mut document = String::new();
+        let mut markers = Vec::new();
+        parse(
+            source,
+            ParseOptions::default(),
+            crate::events(|event| match event.kind {
+                EventKind::Start(SyntaxKind::Document) => {
+                    document.extend(event.fragments().map(|span| span_text(source, span)));
+                }
+                EventKind::Token(SyntaxKind::ThematicBreak) => {
+                    for part in event.parts(&mut parts) {
+                        if part.role == SyntaxRole::Marker {
+                            markers.push(span_text(source, part.span));
+                        }
+                    }
+                }
+                _ => {}
+            }),
+        );
+        assert_eq!(document, source);
+        assert_eq!(markers, ["* * *"]);
+
+        let source = "- first\n- ~~~\n  code\n\n";
+        let mut items = Vec::new();
+        parse(
+            source,
+            ParseOptions::default(),
+            crate::events(|event| {
+                if let EventKind::Start(SyntaxKind::ListItem) = event.kind {
+                    items.push((
+                        event.lines().len(),
+                        event.container_lines().unwrap().count(),
+                    ));
+                }
+            }),
+        );
+        assert_eq!(items, [(1, 1), (3, 3)]);
+
         let source = "[see][ID](/fallback)\n\n> [id]: /first\n\n[ID]: /second";
         let mut links = Vec::new();
         crate::parse(
