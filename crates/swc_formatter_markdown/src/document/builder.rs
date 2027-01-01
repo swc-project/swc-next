@@ -13,16 +13,24 @@ pub fn parse_document(source: &str) -> Document<'_> {
 /// Use the supplied parser settings directly, including resource limits.
 /// [`ParseOptions::default`] selects the parser's plain Markdown grammar.
 pub fn parse_document_with_options(source: &str, options: ParseOptions) -> Document<'_> {
-    let mut builder = Builder::default();
+    let mut builder = Builder::new(source);
     md::parse(source, options, &mut builder);
-    builder.into_document(source, options.syntax)
+    builder.into_document(options.syntax)
 }
 
-impl Builder {
-    pub(crate) fn into_document(self, source: &str, syntax: Syntax) -> Document<'_> {
+impl<'a> Builder<'a> {
+    pub(crate) fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn into_document(self, syntax: Syntax) -> Document<'a> {
         let (lines, definitions, first_definitions, inline_store) = self.finished.unwrap();
         Document {
-            source,
+            source: self.source,
+            has_html_candidate: self.has_html_candidate,
             syntax,
             lines,
             blocks: self.blocks,
@@ -34,7 +42,9 @@ impl Builder {
 }
 
 #[derive(Default)]
-pub(crate) struct Builder {
+pub(crate) struct Builder<'a> {
+    source: &'a str,
+    has_html_candidate: bool,
     blocks: Vec<Block>,
     items: Vec<ListItem>,
     descriptions: Vec<Description>,
@@ -48,7 +58,7 @@ fn children<T>(stack: &mut Vec<T>, count: usize) -> Vec<T> {
     stack.split_off(stack.len() - count)
 }
 
-impl Sink for Builder {
+impl Sink for Builder<'_> {
     const SYNTAX_EVENTS: bool = false;
     const INLINE_GROUPS: bool = true;
 
@@ -79,7 +89,19 @@ impl Sink for Builder {
         use BlockKind as K;
 
         let kind = match event {
-            B::Paragraph | B::Term => K::Paragraph(self.inlines),
+            B::Paragraph | B::Term => {
+                // Look at projected margins, after list and quote prefixes.
+                // Other '<' bytes cannot start a raw block during reflow.
+                if !self.has_html_candidate {
+                    self.has_html_candidate = lines.iter().any(|line| {
+                        let span = line.content;
+                        self.source.as_bytes()[span.start as usize..span.end as usize]
+                            .trim_ascii_start()
+                            .starts_with(b"<")
+                    });
+                }
+                K::Paragraph(self.inlines)
+            }
             B::Heading(h) => K::Heading(Heading {
                 level: h.level,
                 opening: h.opening().unwrap_or((0..0).into()),
@@ -135,7 +157,10 @@ impl Sink for Builder {
                 has_open_parent,
             }),
             B::MdxExpression => K::Extension(E::MdxExpression),
-            B::Html => K::Html,
+            B::Html => {
+                self.has_html_candidate |= lines.first().is_some_and(|line| line.lazy);
+                K::Html
+            }
             B::Ignore(ignore) => K::Ignore(ignore),
             B::Blank => K::Blank,
             B::Alert { label, children: n } => K::Extension(E::Alert {

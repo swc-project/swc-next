@@ -11,9 +11,9 @@ use swc_next_markdown_parser::{
     ReferenceKind, SourceLine, Span,
     syntax::{
         alert_label, bullet_forms_thematic_break, can_continue_link_definition,
-        html_interrupts_paragraph, interrupts_paragraph, is_standalone_html_tag,
-        is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
-        rewrite, starts_block_math, starts_description, starts_footnote_definition, starts_mdx_esm,
+        interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
+        link_title_end, liquid_block_delimiter, rewrite, starts_block_math, starts_description,
+        starts_footnote_definition, starts_mdx_esm,
     },
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
@@ -848,9 +848,9 @@ impl<'a> Prose<'a> {
         }
         let syntax = self.source.document.syntax();
         match word.as_bytes().first() {
-            Some(b'<') => {
-                html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word))
-            }
+            Some(b'<') => rewrite::html_interrupts_after_reflow(
+                word.split(['\r', '\n']).next().unwrap_or(word),
+            ),
             Some(b'>') => true,
             Some(b'[') => syntax.extensions.footnotes && starts_footnote_definition(word),
             Some(b':') => syntax.extensions.description_lists && word == ":",
@@ -1282,7 +1282,38 @@ impl<'a> Prose<'a> {
 }
 
 impl<'a> Formatter<'a, '_, '_> {
+    #[inline]
     pub(super) fn inlines(
+        &mut self,
+        block: &Block,
+        nodes: &[Inline],
+        wrap: ProseWrap,
+        placement: InlinePlacement<'_>,
+        writer: &mut Writer<'a>,
+    ) {
+        if !self.html.is_empty()
+            && matches!(block.kind, BlockKind::Paragraph(_))
+            && let Some(raw) = self.html.overlap(block.span())
+        {
+            // A physical blank ends the paragraph as well as the HTML.
+            // Split only at a top-level break, never inside an inline node.
+            let before = nodes.partition_point(|node| node.span.end <= raw.span.start);
+            let end = nodes[..before].iter().rposition(|node| {
+                matches!(node.kind, InlineKind::SoftBreak | InlineKind::HardBreak)
+            });
+            let start = if let Some(end) = end {
+                self.prose(block, &nodes[..end], wrap, placement, writer);
+                nodes[end].span.start
+            } else {
+                block.span().start
+            };
+            writer.literal_text(self.text(start..block.span().end));
+        } else {
+            self.prose(block, nodes, wrap, placement, writer);
+        }
+    }
+
+    fn prose(
         &mut self,
         block: &Block,
         nodes: &[Inline],

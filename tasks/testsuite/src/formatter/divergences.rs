@@ -704,6 +704,16 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Keep an unindented closing HTML tag outside nested list items",
+        fixtures: &[Fixture {
+            path: "markdown/html/html/problematic-1.md",
+            options: DEFAULT,
+            output: Some(ExpectedOutput::Sha256(
+                "cd3da30bae124c696c634ca978e34e4f4143bfdf7c663ec39a6f3278358ce283",
+            )),
+        }],
+    },
+    Divergence {
         reason: "Keep GitHub alert markers on their own block quote line",
         fixtures: &[
             Fixture {

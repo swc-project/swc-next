@@ -16,7 +16,9 @@ pub use crate::reference::character_reference;
 /// Check for changes in block or inline structure when normalizing whitespace
 /// and emphasis delimiters. The caller decides how to preserve the original syntax.
 pub mod rewrite {
-    pub use crate::block::{indent_protects_paragraph, normalization_opens_table};
+    pub use crate::block::{
+        html_interrupts_after_reflow, indent_protects_paragraph, normalization_opens_table,
+    };
     pub use crate::inline::{has_literal_autolink_prefix, html_attribute_markers};
 }
 

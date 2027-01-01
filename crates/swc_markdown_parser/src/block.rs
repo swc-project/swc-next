@@ -9,7 +9,9 @@ use self::container::{ContainerCursor, ContainerInput, ProjectedDelimiters};
 use self::delimited::{DelimitedBlocks, math_open};
 pub use self::delimited::{liquid_block_delimiter, starts_block_math};
 use self::html::{HtmlEnd, complete_html_tag, html_mode};
-pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
+pub use self::html::{
+    html_interrupts_after_reflow, html_interrupts_paragraph, is_standalone_html_tag,
+};
 pub use self::table::is_table_delimiter_row;
 pub(crate) use self::table::table_pipes;
 use crate::{

@@ -26,11 +26,14 @@ pub(super) fn parse(source: &str) -> Parsed<'_> {
     parse_with_options(source, crate::SyntaxOptions::default().parse_options())
 }
 pub(super) fn parse_with_options(source: &str, options: ParseOptions) -> Parsed<'_> {
-    let mut recording = Recording::default();
+    let mut recording = Recording {
+        builder: Builder::new(source),
+        ..Recording::default()
+    };
     md::parse(source, options, &mut recording);
     assert!(recording.stack.is_empty());
     Parsed {
-        doc: recording.builder.into_document(source, options.syntax),
+        doc: recording.builder.into_document(options.syntax),
         events: recording.records,
     }
 }
@@ -47,13 +50,13 @@ pub(super) struct Record {
 
 // Exercise both projections of the same parse, including the real formatter builder.
 #[derive(Default)]
-struct Recording {
-    builder: Builder,
+struct Recording<'a> {
+    builder: Builder<'a>,
     records: Vec<Record>,
     stack: Vec<usize>,
 }
 
-impl Sink for Recording {
+impl Sink for Recording<'_> {
     const INLINE_GROUPS: bool = true;
     const ENTITY_EVENTS: bool = true;
 

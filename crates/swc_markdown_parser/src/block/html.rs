@@ -47,7 +47,17 @@ pub fn html_interrupts_paragraph(line: &str) -> bool {
     html_mode(line).is_some_and(|mode| !matches!(mode, HtmlEnd::CompleteTag))
 }
 
+/// Whether a new line here can interrupt a paragraph under either CommonMark
+/// or GFM. GFM additionally lists `source` in HTML block start condition 6.
+pub fn html_interrupts_after_reflow(line: &str) -> bool {
+    classify(line, true).is_some_and(|mode| !matches!(mode, HtmlEnd::CompleteTag))
+}
+
 pub(super) fn html_mode(s: &str) -> Option<HtmlEnd> {
+    classify(s, false)
+}
+
+fn classify(s: &str, protect_gfm: bool) -> Option<HtmlEnd> {
     let rest = s.strip_prefix('<')?;
     for (open, close) in [("!--", "-->"), ("?", "?>"), ("![CDATA[", "]]>")] {
         if rest.starts_with(open) {
@@ -106,7 +116,6 @@ pub(super) fn html_mode(s: &str) -> Option<HtmlEnd> {
         "h6",
         "head",
         "header",
-        "hgroup",
         "hr",
         "html",
         "iframe",
@@ -137,7 +146,9 @@ pub(super) fn html_mode(s: &str) -> Option<HtmlEnd> {
         "track",
         "ul",
     ];
-    if BLOCK.iter().any(|name| tag.eq_ignore_ascii_case(name)) {
+    if BLOCK.iter().any(|name| tag.eq_ignore_ascii_case(name))
+        || protect_gfm && tag.eq_ignore_ascii_case("source")
+    {
         return Some(HtmlEnd::Blank);
     }
     // A complete standalone tag can start its own block, but cannot interrupt a paragraph.

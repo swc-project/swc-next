@@ -1598,6 +1598,12 @@ fn html_blocks() {
         let doc = parse_with_options("text\n<script/>\nmore", options);
         assert_eq!(kinds(doc.syntax()), [SyntaxKind::Paragraph]);
 
+        let doc = parse_with_options("text\n<hgroup>\nmore", options);
+        assert_eq!(kinds(doc.syntax()), [SyntaxKind::Paragraph]);
+
+        let doc = parse_with_options("<hgroup>\ntext", options);
+        assert_eq!(kinds(doc.syntax()), [SyntaxKind::Html]);
+
         let doc = parse_with_options("<div/x>\n\n# Heading", options);
         assert_eq!(
             kinds(doc.syntax()),

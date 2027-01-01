@@ -3,11 +3,11 @@ formatter * prettier 3.10.2 * markdown
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: physical Markdown and MDX files and snapshot snippets
 Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages
-Passed: 1485/1513 (98.15%)
-Snapshot matched: 1485/1513
+Passed: 1484/1513 (98.08%)
+Snapshot matched: 1484/1513
 Source and AST output parity: 1513/1513
-Mismatched: 28/1513
-Known mismatches: 28/1513
+Mismatched: 29/1513
+Known mismatches: 29/1513
 Unclassified mismatches: 0/1513
 Not idempotent: 0/1513
 Migration from Prettier: 3/1513 changed (0.20%)
@@ -41,7 +41,7 @@ gfm-test-suite: 47/47 matched, 0 not idempotent, 0 unsupported
 heading: 5/5 matched, 0 not idempotent, 0 unsupported
 heading/setext: 10/10 matched, 0 not idempotent, 0 unsupported
 html: 24/24 matched, 0 not idempotent, 0 unsupported
-html/html: 6/6 matched, 0 not idempotent, 0 unsupported
+html/html: 5/6 matched, 0 not idempotent, 0 unsupported
 ignore: 3/3 matched, 0 not idempotent, 0 unsupported
 image: 3/3 matched, 0 not idempotent, 0 unsupported
 imageReference: 4/4 matched, 0 not idempotent, 0 unsupported
@@ -103,6 +103,10 @@ mdx/mdx: 12/16 matched, 0 not idempotent, 0 unsupported
 
 - mdx/mdx/jsx.mdx - {"semi":false}
 - mdx/mdx/jsx.mdx
+
+## Keep an unindented closing HTML tag outside nested list items
+
+- markdown/html/html/problematic-1.md
 
 ## Preserve explicit MDX space children and their adjacent text inside nested JSX
 

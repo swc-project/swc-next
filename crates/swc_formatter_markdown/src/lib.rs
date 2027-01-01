@@ -256,6 +256,7 @@ impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
             lists_aligned: u16::MAX,
             shared_blocks: Default::default(),
             original_item_widths: true,
+            html: blocks::HtmlRanges::new(document),
             prose_buffers: inline::ProseBuffers::default(),
         }
     }
@@ -275,6 +276,7 @@ struct Formatter<'a, 'services, 'slots> {
     lists_aligned: u16,
     shared_blocks: std::collections::HashMap<u32, Fragment<'a>>,
     original_item_widths: bool,
+    html: blocks::HtmlRanges,
     prose_buffers: inline::ProseBuffers,
 }
 

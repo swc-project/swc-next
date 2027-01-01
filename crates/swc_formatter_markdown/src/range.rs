@@ -53,7 +53,7 @@ fn source_range<'a>(
             .range(requested)
             .map_err(Into::into);
     }
-    let mut builder = Builder::default();
+    let mut builder = Builder::new(source);
     let mut selected = None;
     let parse_options = options.parse_options();
     parse_selected(source, parse_options, &mut builder, |roots| {
@@ -72,7 +72,7 @@ fn source_range<'a>(
     let window = (blocks.start - scope.start..blocks.end - scope.start).into();
     // Only the selected siblings and their layout neighbors were materialized.
     // Keep this view local to the edit. Public document APIs use the full tree.
-    let view = builder.into_document(source, parse_options.syntax);
+    let view = builder.into_document(parse_options.syntax);
     Formatter::new(&view, context, options, slots)
         .selected_range(requested, window, front_matter)
         .map_err(Into::into)

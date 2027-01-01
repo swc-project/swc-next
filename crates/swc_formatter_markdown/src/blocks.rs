@@ -4,9 +4,12 @@ use crate::document::{Block, BlockExtension, BlockKind, CodeBlock, Heading};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
-    BlockMath, CodeSource, Dialect, Ignore, Inline, InlineExtension, InlineKind, SourceLine,
+    BlockMath, CodeSource, Dialect, Ignore, Inline, InlineExtension, InlineKind, SourceLine, Span,
     span_text,
-    syntax::{alert_label, front_matter_opener, html_interrupts_paragraph, interrupts_paragraph},
+    syntax::{
+        alert_label, front_matter_opener, html_interrupts_paragraph, interrupts_paragraph,
+        is_standalone_html_tag, rewrite::html_interrupts_after_reflow,
+    },
 };
 
 use self::list::{ItemLayout, ListLayout};
@@ -149,6 +152,205 @@ fn needs_quote_marker(mut blocks: &[Block], end: QuoteEnd) -> bool {
         }
     }
     false
+}
+
+// Some readers close a container at an omitted prefix and see a type 7
+// HTML block. GFM also admits extra type 6 tags inside a paragraph.
+// In either interpretation the literal rows can cross siblings, items
+// and ancestors. Plan their extent once, before choosing list markers.
+#[derive(Default)]
+pub(super) struct HtmlRanges {
+    rows: Vec<HtmlRange>,
+    list_markers: std::collections::HashSet<u32>,
+}
+
+pub(super) struct HtmlRange {
+    pub(super) span: Span,
+    // Start of the block as seen at the opener's actual container margin.
+    block_start: u32,
+}
+
+struct HtmlScope<'a> {
+    blocks: &'a [Block],
+    parent: Option<&'a HtmlScope<'a>>,
+}
+
+impl HtmlRanges {
+    pub(super) fn new(document: &crate::Document<'_>) -> Self {
+        let mut ranges = Self::default();
+        if document.dialect() == Dialect::Markdown && document.has_html_candidate {
+            ranges.collect(document, &document.blocks, None);
+        }
+        ranges
+    }
+
+    fn collect(
+        &mut self,
+        doc: &crate::Document<'_>,
+        blocks: &[Block],
+        parent: Option<&HtmlScope<'_>>,
+    ) {
+        let mut list_start = 0;
+        for (index, block) in blocks.iter().enumerate() {
+            let scope = HtmlScope {
+                blocks: &blocks[index..],
+                parent,
+            };
+            if let BlockKind::List(list) = &block.kind {
+                for item in &list.items {
+                    self.collect(doc, &item.blocks, Some(&scope));
+                }
+                if self
+                    .rows
+                    .last()
+                    .is_some_and(|range| range.span.end > block.span().start)
+                {
+                    // Adjacent lists alternate delimiters. Keep the original
+                    // run up to a fixed marker, so no two lists coalesce.
+                    self.list_markers.extend(
+                        blocks[list_start..=index]
+                            .iter()
+                            .filter(|b| matches!(b.kind, BlockKind::List(_)))
+                            .map(|b| b.span().start),
+                    );
+                    list_start = index + 1;
+                }
+                continue;
+            }
+            if matches!(block.kind, BlockKind::Blank) {
+                continue;
+            }
+            list_start = index + 1;
+            match &block.kind {
+                BlockKind::BlockQuote(children)
+                | BlockKind::Extension(
+                    BlockExtension::Alert {
+                        blocks: children, ..
+                    }
+                    | BlockExtension::Footnote {
+                        blocks: children, ..
+                    },
+                ) => self.collect(doc, children, Some(&scope)),
+                BlockKind::Extension(BlockExtension::DescriptionList { entries }) => {
+                    for entry in entries {
+                        self.collect(doc, &entry.terms, Some(&scope));
+                        for description in &entry.descriptions {
+                            self.collect(doc, &description.blocks, Some(&scope));
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(opening) = Self::opening(doc, block) {
+                        self.collect_rows(doc, opening, &scope);
+                    }
+                }
+            }
+        }
+    }
+
+    fn opening(doc: &crate::Document<'_>, block: &Block) -> Option<SourceLine> {
+        match &block.kind {
+            BlockKind::Html => block.lines.first().filter(|line| line.lazy),
+            BlockKind::Paragraph(_) => block.lines.iter().find(|line| {
+                let text = doc.text(line.content).trim_start_matches([' ', '\t']);
+                // After leading definitions some readers start a new
+                // block, while others resume the original paragraph.
+                text.starts_with('<')
+                    && line.indent(doc.source) < 4
+                    && (line.raw.start == block.lines[0].raw.start && is_standalone_html_tag(text)
+                        || html_interrupts_after_reflow(text) && !html_interrupts_paragraph(text))
+            }),
+            _ => None,
+        }
+        .copied()
+    }
+
+    fn collect_rows(
+        &mut self,
+        doc: &crate::Document<'_>,
+        opening: SourceLine,
+        mut scope: &HtmlScope<'_>,
+    ) {
+        let start = opening.raw.start;
+        if self
+            .rows
+            .last()
+            .is_some_and(|range| range.span.end >= start)
+        {
+            return;
+        }
+        // A lazy line is missing at least one container prefix. Use the
+        // nearest projection that actually owns the opening tag. Its lines
+        // already account for nested quote markers, list padding and tabs.
+        let first = loop {
+            let lines = &scope.blocks[0].lines;
+            let index = lines.partition_point(|line| line.raw.start < start);
+            if lines.get(index).is_some_and(|line| !line.lazy) {
+                break &lines[index + 1..];
+            }
+            let Some(parent) = scope.parent else { return };
+            scope = parent;
+        };
+        let mut end = opening.raw.end;
+        let tail = scope.blocks[1..].iter().map(|block| &block.lines[..]);
+        'blocks: for lines in std::iter::once(first).chain(tail) {
+            let mut after_blank = false;
+            for &line in lines {
+                if line.lazy {
+                    break 'blocks;
+                }
+                if doc.text(line.content).trim_matches([' ', '\t']).is_empty() {
+                    after_blank = true;
+                    continue;
+                }
+                // When HTML consumes a list marker, a continuation after
+                // a blank can be indented code at the outer margin.
+                if after_blank && line.indent(doc.source) < 4 {
+                    break 'blocks;
+                }
+                end = line.raw.end;
+            }
+            if after_blank {
+                break;
+            }
+        }
+        self.rows.push(HtmlRange {
+            span: (start..end).into(),
+            block_start: scope.blocks[0].span().start,
+        });
+    }
+
+    pub(super) fn overlap(&self, span: Span) -> Option<&HtmlRange> {
+        let index = self
+            .rows
+            .partition_point(|range| range.span.end <= span.start);
+        self.rows
+            .get(index)
+            .filter(|range| range.span.start < span.end)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    fn contains_start(&self, block: &Block) -> bool {
+        !self.is_empty() && self.contains(block.span().start)
+    }
+
+    fn contains(&self, offset: u32) -> bool {
+        let index = self.rows.partition_point(|range| range.span.end < offset);
+        self.rows
+            .get(index)
+            .is_some_and(|range| range.span.start <= offset)
+    }
+
+    // A block or item can lose its opening marker to HTML even when
+    // ordinary prose resumes before the end. Conversely, HTML confined to
+    // the item's own margin cannot interrupt the surrounding list.
+    fn interrupts(&self, span: Span) -> bool {
+        self.overlap(span)
+            .is_some_and(|range| range.block_start <= span.start)
+    }
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -297,7 +499,9 @@ impl<'a> Formatter<'a, '_, '_> {
         } else {
             BlockLayout::default()
         };
-        if matches!(first.kind, BlockKind::ThematicBreak)
+        if self.html.contains_start(first) {
+            self.html_block(first, &layout, writer)?;
+        } else if matches!(first.kind, BlockKind::ThematicBreak)
             && before.is_some_and(|before| {
                 matches!(before.kind, BlockKind::Paragraph(_))
                     && !has_blank_line(self.text(before.span().end..first.span().start))
@@ -374,20 +578,21 @@ impl<'a> Formatter<'a, '_, '_> {
                     quote_prefix = self.quote_prefix(block, layout.list.minimum_indent);
                 }
             }
+            if self.html.contains_start(block) {
+                if let Some(before) = previous {
+                    // The gap can contain literal quote markers or list padding.
+                    writer.literal_text(self.text(before.span().end..block.span().start));
+                }
+                self.html_block(block, layout, writer)?;
+                previous = Some(block);
+                index += 1;
+                continue;
+            }
             if let Some(before) = previous {
-                let blank = self.needs_blank_line(before, block, container, ignore_next);
+                let blank = !self.html.is_empty() && self.html.interrupts(before.span())
+                    || self.needs_blank_line(before, block, container, ignore_next);
                 if blank && let Container::Item(item) = &mut container {
                     item.needs_loose_separator = false;
-                }
-                if !blank
-                    && !ignore_next
-                    && matches!(block.kind, BlockKind::Html)
-                    && let Some(opening) = lazy_html_opening(before, block)
-                {
-                    self.lazy_html_block(block, opening, container, quote_prefix, writer);
-                    previous = Some(block);
-                    index += 1;
-                    continue;
                 }
                 // Liquid is ordinary paragraph text to Markdown renderers.
                 // Keep a hard break that falls on this block boundary.
@@ -735,7 +940,10 @@ impl<'a> Formatter<'a, '_, '_> {
                     self.aligned(Prefix::Quote(prefix), writer, |formatter, writer| {
                         formatter.blocks(children, quote, writer)
                     })?;
-                    if needs_quote_marker(children, layout.quote_end) {
+                    let literal_marker = children.last().is_some_and(|last| {
+                        matches!(last.kind, BlockKind::Blank) && self.html.contains(last.span().end)
+                    });
+                    if literal_marker || needs_quote_marker(children, layout.quote_end) {
                         writer.hard_line();
                         writer.text(">");
                     }
@@ -1007,6 +1215,21 @@ impl<'a> Formatter<'a, '_, '_> {
         Ok(())
     }
 
+    fn html_block(
+        &mut self,
+        block: &Block,
+        layout: &BlockLayout,
+        writer: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        // A list can outlive its protected prefix. Resume normal formatting
+        // at the first item beyond the blank.
+        if let BlockKind::List(list) = &block.kind {
+            return self.list(list, *layout, 0, writer);
+        }
+        writer.literal_text(self.text(block.span()));
+        Ok(())
+    }
+
     fn raw_block(&self, block: &Block, container: Container<'_>, writer: &mut Writer<'a>) {
         if matches!(container, Container::Document { .. }) {
             write_borrowed_lines(writer, self.text(block.span()));
@@ -1048,39 +1271,6 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.text(&"   "[..usize::from(line.virtual_spaces)]);
             writer.text(self.text(line.content));
         }
-    }
-
-    #[cold]
-    fn lazy_html_block(
-        &mut self,
-        block: &Block,
-        opening: &SourceLine,
-        container: Container<'_>,
-        quote_prefix: &'static str,
-        writer: &mut Writer<'a>,
-    ) {
-        let omit_prefix = opening.starts_lazy_html(self.document.source);
-        let replay_prefix = !omit_prefix && self.original_item_widths;
-        if replay_prefix {
-            // An outer quote may be missing while the inner item is still indented.
-            writer.literal_line();
-        } else if omit_prefix {
-            writer.dedent(Writer::literal_line_with_indent);
-        } else {
-            writer.literal_line_with_indent();
-        }
-        if !replay_prefix && !omit_prefix {
-            writer.text(quote_prefix);
-        }
-        self.aligned(Prefix::Quote(quote_prefix), writer, |formatter, writer| {
-            if replay_prefix {
-                writer.text(formatter.text(opening.raw));
-                let body = opening.content.end..block.span().end;
-                write_source_lines(writer, &block.logical_text(formatter.document.source, body));
-            } else {
-                formatter.raw_block(block, container, writer);
-            }
-        });
     }
 
     fn starts_with_alert_label(&self, block: &Block) -> bool {
@@ -1154,17 +1344,6 @@ fn inline_math_width(
     marker_width: usize,
 ) -> Option<usize> {
     (minimum..=3 + marker_width + 4).find(|&width| padding[(column + width) % 4] == 0)
-}
-
-fn lazy_html_opening<'b>(previous: &Block, html: &'b Block) -> Option<&'b SourceLine> {
-    match &previous.kind {
-        // Leading definitions leave the paragraph open. Restoring its missing
-        // prefix would turn a standalone tag into inline HTML in that paragraph.
-        BlockKind::Paragraph(_) | BlockKind::Definition(_) => {
-            html.lines.first().filter(|line| line.lazy)
-        }
-        _ => None,
-    }
 }
 
 fn indentation_before_code(block: &Block, source: &str) -> usize {

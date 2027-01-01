@@ -786,6 +786,32 @@ fn list_html() {
     assert_eq!(result, source);
     assert!(after_html(item(&parse(&result).blocks)).is_empty());
 
+    let source = "1. Intro\n   1. See\n   <span>\n   ---\n";
+    assert_eq!(format(source, wider, syntax), source);
+
+    let source = "- See\n  > Note\n  <a>\n";
+    assert_eq!(format(source, wider, syntax), source);
+
+    let source = "4. Item\n<span>\n2. Label\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "1. Intro\n<img>\n2. Title\n\n   Now   *check*.\n\n5. Next\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(
+        result,
+        "1. Intro\n<img>\n2. Title\n\n   Now _check_.\n\n5. Next\n"
+    );
+    assert_eq!(format(&result, layout, syntax), result);
+
+    let source = "1. Intro\n<img>\n2. Title\n\n    Code   *body*.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "1. Intro\n   <source>\n4. Text   *body*.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "1. Intro\n   <source>\n2. Text _body_.\n"
+    );
+
     let source = "- [docs]: /api\n <span>\n  See *this*\n  </span>\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, source);
@@ -798,11 +824,35 @@ fn list_html() {
 
     let source = "> - [docs]: /api\n   <img src=\"logo.png\">\n";
     let result = format(source, layout, syntax);
-    assert_eq!(result, "> -   [docs]: /api\n>    <img src=\"logo.png\">\n");
+    assert_eq!(result, source);
+
+    let source = "> [x]: /docs\n<img src=\"photo.jpg\">\nCaption.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> [!NOTE]\n> - Note\n<img>\n#  Title\n";
+    assert_eq!(format(source, layout, with_alerts(syntax)), source);
+
+    let source = "> - [x]: /docs\n>   ===\n  <img src=\"photo.jpg\">\n*Caption*.\n";
+    assert_eq!(format(source, wider, syntax), source);
+
+    let source = "1) [a]: /x\n<img>\n3)  *Second*\n7) Third\n\n9)  Again\n12) Last\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(
+        result,
+        "1) [a]: /x\n<img>\n3)  *Second*\n7) Third\n\n9) Again\n10) Last\n"
+    );
+
+    let source = "> - Note\n> <span>\n> *text*\n>\n> #  Title\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "> - Note\n> <span>\n> *text*\n>\n> # Title\n");
+
+    let source = "+ First\n- Next\n<img>\n- Last\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "+ First\n\n- Next\n<img>\n- Last\n");
 
     let source = "-  [docs]: /api\n  <br>\n\n- Next\n";
     let result = format(source, layout, syntax);
-    assert_eq!(result, "- [docs]: /api\n\n    <br>\n\n- Next\n");
+    assert_eq!(result, source);
 
     let source = "> -\tpara\n   \t<div>Note</div>\n";
     let result = format(source, layout, syntax);
@@ -967,6 +1017,9 @@ fn definition_paragraphs() {
         assert!(matches!(paragraph.kind, BlockKind::Paragraph(_)));
 
         let source = "> [a]: /u\n> <a>\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "> [a]: /u\n> <b>\nCaption.\n";
         assert_eq!(format(source, layout, syntax), source);
 
         let source = "[ref]: /manual\n2. Step two\n";
@@ -1552,6 +1605,15 @@ fn paragraph_boundaries() {
         let source = "Current release  \n{{ version }}\n";
         assert_eq!(format(source, layout, syntax), source);
 
+        let source = "Video   *title*\n<source src=\"a.mp4\">\nSource   *line*.\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "Video _title_\n<source src=\"a.mp4\">\nSource   *line*.\n"
+        );
+
+        let source = "> Note\n<span>\nSee *this*.\n\nMore.\n";
+        assert_eq!(format(source, layout, syntax), source);
+
         let source = "{% include toc.html %}\n***\n";
         assert_eq!(format(source, layout, syntax), source);
 
@@ -1784,6 +1846,12 @@ fn prose_wrap_boundaries() {
 
     let source = "hello <div> world\n";
     assert_eq!(wrap(source), "hello <div>\nworld\n");
+
+    let source = "Logo <picture> <source> <img> </picture> **Next**\n";
+    assert_eq!(
+        wrap(source),
+        "Logo\n<picture> <source>\n<img>\n</picture>\n**Next**\n"
+    );
 
     let source = "*** separator follows\n";
     assert_eq!(wrap(source), "*** separator\nfollows\n");
@@ -2902,6 +2970,12 @@ fn description_lists() {
     };
 
     let source = "Term\n    : Definition\n";
+    assert_eq!(format(source, layout, preserve), source);
+
+    let source = "Term\n: definition\n  <img>\nCaption\n";
+    assert_eq!(format(source, layout, preserve), source);
+
+    let source = "> Term\n> : text\n> <img>\nCaption\n";
     assert_eq!(format(source, layout, preserve), source);
 
     let source = "> Term\n: Definition\n";
