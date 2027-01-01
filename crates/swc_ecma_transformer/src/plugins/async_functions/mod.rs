@@ -54,6 +54,12 @@ impl AsyncFunctions {
         !self.stack.is_empty()
     }
 
+    /// Lowered arrows and split parameter initializers can capture `arguments`.
+    #[inline]
+    pub(crate) fn needs_reference(&self) -> bool {
+        self.stack.last().is_some_and(|frame| frame.arrow.is_some())
+    }
+
     pub(crate) fn enter_function(
         &mut self,
         node: Function,

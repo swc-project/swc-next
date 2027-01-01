@@ -17,7 +17,7 @@ impl TypeScriptLowerer<'_, '_> {
     // can rewrite it. Those union hooks precede enter_identifier_reference.
     #[inline]
     pub(crate) fn bind_generated_reference(&mut self, node: NodeId) {
-        if node.index() < self.state.semantic_node_count {
+        if !self.state.is_generated(node) {
             return;
         }
         self.register_generated_reference(node);

@@ -201,6 +201,42 @@ macro_rules! typescript_entry {
 impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     const VISIT_TS_TYPES: bool = false;
 
+    // Declarations and static property names are handled by their owners.
+    // A reference can also be an assignment target. Keep the full visit
+    // whenever a hook can inspect it or its scope needs to change.
+    #[inline(always)]
+    fn skip_node(&self, node: NodeId, ctx: &Context<'_, 'a>) -> bool {
+        let skip_reference = |id| {
+            self.polyfills.is_none()
+                && self.defines.is_none()
+                && !ctx.state.is_adopting()
+                && !self.classes.needs_reference(self.options)
+                && !self.async_functions.needs_reference()
+                && self
+                    .typescript
+                    .as_ref()
+                    .is_none_or(|ts| !ts.needs_reference(id))
+        };
+        match ctx.ast.kind_data(node) {
+            NodeKindData::BindingIdentifier(_) | NodeKindData::IdentifierName(_) => true,
+            NodeKindData::IdentifierReference(_) => skip_reference(node),
+            // In a.b both children can be inert while the whole expression
+            // still has a precomputed const enum value.
+            NodeKindData::MemberExpression(member) => {
+                let object = member.object(ctx.ast);
+                object.is_identifier_reference(ctx.ast)
+                    && !member.computed(ctx.ast)
+                    && member.property(ctx.ast).is_identifier_name(ctx.ast)
+                    && skip_reference(object.node_id())
+                    && self
+                        .typescript
+                        .as_ref()
+                        .is_none_or(|ts| !ts.inlines_member(node))
+            }
+            _ => false,
+        }
+    }
+
     // These hooks surround every concrete and union node. Keep the common
     // path in the walker and handle scope adoption out of line.
     #[inline(always)]

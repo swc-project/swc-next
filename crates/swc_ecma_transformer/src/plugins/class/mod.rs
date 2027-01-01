@@ -102,6 +102,12 @@ impl<'a> Classes<'a> {
         !self.stack.is_empty()
     }
 
+    /// Only decorated classes redirect reads of their binding to a replacement.
+    #[inline]
+    pub fn needs_reference(&self, options: &TransformerOptions) -> bool {
+        options.decorators.is_some() && self.has_active_members()
+    }
+
     pub fn member(&mut self, node: MemberExpression, ctx: &mut TransformCtx<'_, 'a>) {
         if node.object(ctx.ast).is_super(ctx.ast) {
             if let Some(home) = fields::enclosing_method(ctx) {
@@ -136,7 +142,7 @@ impl<'a> Classes<'a> {
         options: &TransformerOptions,
         ctx: &mut TransformCtx<'_, 'a>,
     ) -> Option<Expr> {
-        if options.decorators.is_some() && node.is_identifier_reference(ctx.ast) {
+        if self.needs_reference(options) && node.is_identifier_reference(ctx.ast) {
             let symbol = ctx.reference_symbol(node.node_id())?;
             for (_, members) in self.stack.iter().rev() {
                 if let Members::Lowered(fields) = members

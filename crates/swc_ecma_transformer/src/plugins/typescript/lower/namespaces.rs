@@ -22,6 +22,10 @@ pub(super) struct NamespaceState {
 }
 
 impl NamespaceState {
+    pub(super) fn is_active(&self) -> bool {
+        !self.contexts.is_empty()
+    }
+
     // Keep binding lookup off the path for identifiers outside a generated
     // namespace or enum body.
     #[inline(never)]
@@ -495,7 +499,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
 
     #[inline]
     fn namespace_parameter_for_reference(&self, node: NodeId) -> Option<AstUtf8> {
-        if self.state.namespaces.contexts.is_empty() {
+        if !self.state.namespaces.is_active() {
             return None;
         }
         self.state.namespaces.lookup_parameter(node, &self.ctx)

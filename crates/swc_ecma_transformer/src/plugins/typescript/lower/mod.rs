@@ -6,7 +6,7 @@ use crate::{
     context::{TransformCtx, TransformerState},
 };
 use rustc_hash::{FxHashMap, FxHashSet};
-use swc_next_ecma_ast::{Ast, Lang, SubRange, SymbolId, TraverseMutCtx};
+use swc_next_ecma_ast::{Ast, Lang, NodeId, SubRange, SymbolId, TraverseMutCtx};
 
 mod bindings;
 mod enums;
@@ -38,6 +38,23 @@ pub(crate) struct TypeScript<'ast> {
 }
 
 impl<'ast> TypeScript<'ast> {
+    #[inline]
+    fn is_generated(&self, node: NodeId) -> bool {
+        node.index() >= self.semantic_node_count
+    }
+
+    /// Generated reads need bindings. Both reads and assignment targets can
+    /// need qualification inside an enum or namespace wrapper.
+    #[inline]
+    pub(crate) fn needs_reference(&self, node: NodeId) -> bool {
+        self.is_generated(node) || self.namespaces.is_active()
+    }
+
+    #[inline]
+    pub(crate) fn inlines_member(&self, node: NodeId) -> bool {
+        self.analysis.inline_const_enum_use(node).is_some()
+    }
+
     pub(crate) fn new(
         settings: &super::TypeScriptOptions,
         syntax: super::Syntax,

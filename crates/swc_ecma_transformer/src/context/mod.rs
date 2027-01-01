@@ -64,6 +64,12 @@ struct ScopeFrame {
 }
 
 impl<'a> TransformerState<'a> {
+    /// References among the new owner's direct children still need to move.
+    #[inline]
+    pub(crate) fn is_adopting(&self) -> bool {
+        self.scope.adopt_from.is_some()
+    }
+
     #[inline]
     pub(crate) fn enter_scope(&mut self, node: NodeId, scope: Option<ScopeId>) {
         if let Some(source) = self.scope.adopt_from {
