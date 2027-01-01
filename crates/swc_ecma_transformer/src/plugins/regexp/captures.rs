@@ -27,7 +27,7 @@ use swc_next_ecma_ast::{Argument, AstUtf8, DUMMY_SP, Expr, GetSpan, RegExpLitera
 use swc_next_ecma_parser::decode_string_escapes;
 
 use crate::{
-    Feature, TransformerOptions,
+    Feature, FeatureSet,
     context::{HelperKind, TransformCtx},
 };
 
@@ -70,10 +70,10 @@ enum Kind<'p> {
 }
 
 impl<'p> Captures<'p> {
-    pub(super) fn new(options: &TransformerOptions, unicode: bool) -> Option<Box<Self>> {
-        let lower = options.should_lower(Feature::NamedCapturingGroupsRegex);
-        let unicode = !unicode && options.should_lower(Feature::UnicodeGroupNamesRegex);
-        let duplicates = options.should_lower(Feature::DuplicateNamedCapturingGroupsRegex);
+    pub(super) fn new(lowering: FeatureSet) -> Option<Box<Self>> {
+        let lower = lowering.contains(Feature::NamedCapturingGroupsRegex);
+        let unicode = lowering.contains(Feature::UnicodeGroupNamesRegex);
+        let duplicates = lowering.contains(Feature::DuplicateNamedCapturingGroupsRegex);
         (lower || unicode || duplicates).then(|| {
             Box::new(Self {
                 lower,
@@ -315,7 +315,7 @@ fn valid_escape(raw: &str) -> bool {
 
 // Engines that read group names one code unit at a time already accept
 // a plain BMP escape such as \u0078 in non-Unicode patterns.
-fn requires_unicode_name(name: &[u8]) -> bool {
+pub(super) fn requires_unicode_name(name: &[u8]) -> bool {
     name.iter().any(|&byte| byte >= 0xf0)
         || memchr::memchr_iter(b'\\', name).any(|pos| {
             matches!(

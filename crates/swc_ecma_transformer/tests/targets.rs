@@ -447,6 +447,11 @@ fn skip_lowering() {
     ));
 
     assert!(!needs_transform("const re = /plain/g", &es2018));
+    assert!(!needs_transform("const re = /(?:a)(?=b)(?!c)/", &es2015));
+    assert!(!needs_transform(r"const re = /\w+/u", &es2015));
+    assert!(!needs_transform("const re = /(?<name>x)/", &es2018));
+    assert!(needs_transform("const re = /(?<=a)b/", &es2015));
+    assert!(needs_transform(r"const re = /\p{Letter}/u", &es2015));
     assert!(!needs_transform("const re = /dot/s", &es2018));
     assert!(needs_transform("const re = /index/d", &es2018));
 

@@ -71,25 +71,41 @@ fn flag_features(flags: &str) -> impl Iterator<Item = Feature> + '_ {
     })
 }
 
-/// A cheap upper bound on syntax in the literal. Only the lowering hook
-/// needs to distinguish real groups from escapes and character classes.
 pub(crate) fn features(regex: RegExpLiteral, ast: &Ast<'_>) -> FeatureSet {
-    let mut present = FeatureSet::empty();
     let flags = ast.get_utf8(regex.flags(ast));
+    let pattern = ast.get_utf8(regex.pattern(ast));
+    let mut present = pattern_features(pattern, flags.contains(['u', 'v']));
     for flag in flag_features(flags) {
         present.insert(flag);
     }
-    let pattern = ast.get_utf8(regex.pattern(ast));
-    if pattern.contains("(?") {
-        present.insert(Feature::LookbehindAssertion);
-        present.insert(Feature::NamedCapturingGroupsRegex);
-        if !flags.contains(['u', 'v']) {
-            present.insert(Feature::UnicodeGroupNamesRegex);
+    present
+}
+
+/// An upper bound shared by preparation and the detailed regexp scan.
+/// Ordinary lookahead and noncapturing groups need no rewrite. Escapes,
+/// character classes and the actual group names are checked during lowering.
+fn pattern_features(pattern: &str, unicode: bool) -> FeatureSet {
+    let mut present = FeatureSet::empty();
+    for (offset, _) in pattern.match_indices("(?") {
+        match &pattern.as_bytes()[offset + 2..] {
+            [b'<', b'=' | b'!', ..] => present.insert(Feature::LookbehindAssertion),
+            [b'<', ..] => {
+                if present.contains(Feature::NamedCapturingGroupsRegex) {
+                    present.insert(Feature::DuplicateNamedCapturingGroupsRegex);
+                }
+                present.insert(Feature::NamedCapturingGroupsRegex);
+            }
+            [b'i' | b'm' | b's' | b'-', ..] => present.insert(Feature::RegexpModifiers),
+            _ => {}
         }
-        present.insert(Feature::DuplicateNamedCapturingGroupsRegex);
-        present.insert(Feature::RegexpModifiers);
     }
-    if flags.contains(['u', 'v']) && pattern.contains('\\') {
+    if !unicode
+        && present.contains(Feature::NamedCapturingGroupsRegex)
+        && captures::requires_unicode_name(pattern.as_bytes())
+    {
+        present.insert(Feature::UnicodeGroupNamesRegex);
+    }
+    if unicode && (pattern.contains(r"\p{") || pattern.contains(r"\P{")) {
         present.insert(Feature::UnicodePropertyRegex);
     }
     present
@@ -168,31 +184,14 @@ fn inspect<'p>(pattern: &'p str, flags: &str, options: &TransformerOptions) -> P
     }
     let sets = flags.contains('v');
     let unicode = sets || flags.contains('u');
-    let properties = unicode
-        && options.should_lower(Feature::UnicodePropertyRegex)
-        && (pattern.contains(r"\p{") || pattern.contains(r"\P{"));
-    // Allocate capture tracking only for a possible named group. The
-    // detailed scan skips escaped delimiters and character classes.
-    let mut named = false;
-    let mut modifiers = false;
-    let mut lookbehind = false;
-    for (offset, _) in pattern.match_indices("(?") {
-        match &pattern.as_bytes()[offset + 2..] {
-            [b'<', b'=' | b'!', ..] => {
-                lookbehind = options.should_lower(Feature::LookbehindAssertion)
-            }
-            [b'<', ..] => named = true,
-            [b'i' | b'm' | b's' | b'-', ..] => modifiers = true,
-            _ => {}
-        }
-    }
-    let strip_groups = modifiers && options.should_lower(Feature::RegexpModifiers);
+    let present = pattern_features(pattern, unicode);
+    let lowering = present.intersection(options.lowering());
+    let named = present.contains(Feature::NamedCapturingGroupsRegex);
+    let properties = lowering.contains(Feature::UnicodePropertyRegex);
+    let lookbehind = lowering.contains(Feature::LookbehindAssertion);
+    let strip_groups = lowering.contains(Feature::RegexpModifiers);
     let mut plan = Plan {
-        captures: if named {
-            Captures::new(options, unicode)
-        } else {
-            None
-        },
+        captures: Captures::new(lowering),
         modifiers: Modifiers::new(flags, remove_s, strip_groups, lower_sets),
         constructor,
     };
