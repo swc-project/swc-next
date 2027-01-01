@@ -108,9 +108,22 @@ impl super::State {
                 self.syntax.jsx = true;
                 return;
             },
+            TsEnumDeclaration(decl) => {
+                self.syntax.typescript.insert(if decl.is_const(ast) {
+                    TsSyntax::CONST_ENUM
+                } else {
+                    TsSyntax::ENUM
+                });
+                return;
+            },
             #[once]
-            TsEnumDeclaration(_) | TsModuleDeclaration(_) | TsImportEqualsDeclaration(_) => {
-                self.syntax.typescript.insert(TsSyntax::RUNTIME_DECLARATION);
+            TsModuleDeclaration(_) => {
+                self.syntax.typescript.insert(TsSyntax::NAMESPACE);
+                return;
+            },
+            #[once]
+            TsImportEqualsDeclaration(_) => {
+                self.syntax.typescript.insert(TsSyntax::IMPORT_EQUALS);
                 return;
             },
             // Recovered imports and exports can also appear in a block

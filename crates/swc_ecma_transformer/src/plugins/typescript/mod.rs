@@ -18,16 +18,21 @@ bitflags::bitflags! {
     /// File-wide reasons for inspecting a statement list or an expression.
     #[derive(Clone, Copy, Default)]
     pub(crate) struct Syntax: u8 {
+        const ENUM = 1 << 0;
+        const CONST_ENUM = 1 << 1;
+        const NAMESPACE = 1 << 2;
+        const IMPORT_EQUALS = 1 << 3;
+        const ERASABLE_DECLARATION = 1 << 4;
+        const EXPRESSION_WRAPPER = 1 << 5;
+        const PARAMETER_PROPERTY = 1 << 6;
+        const TYPE_ARGUMENTS = 1 << 7;
+
         // Namespaces and enums also introduce expression rewrites. Import
         // aliases can refer to those declarations in the runtime plan.
-        const RUNTIME_DECLARATION = 1 << 0;
-        const ERASABLE_DECLARATION = 1 << 1;
-        const EXPRESSION_WRAPPER = 1 << 2;
-        const PARAMETER_PROPERTY = 1 << 3;
-        const TYPE_ARGUMENTS = 1 << 4;
-
-        const STATEMENTS = Self::RUNTIME_DECLARATION.bits() | Self::ERASABLE_DECLARATION.bits();
-        const EXPRESSIONS = Self::RUNTIME_DECLARATION.bits() | Self::EXPRESSION_WRAPPER.bits();
+        const ENUMS = Self::ENUM.bits() | Self::CONST_ENUM.bits();
+        const RUNTIME_DECLARATIONS = Self::ENUMS.bits() | Self::NAMESPACE.bits() | Self::IMPORT_EQUALS.bits();
+        const STATEMENTS = Self::RUNTIME_DECLARATIONS.bits() | Self::ERASABLE_DECLARATION.bits();
+        const EXPRESSIONS = Self::RUNTIME_DECLARATIONS.bits() | Self::EXPRESSION_WRAPPER.bits();
     }
 }
 

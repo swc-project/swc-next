@@ -1085,6 +1085,44 @@ mod tests {
     }
 
     #[test]
+    fn typescript_features() {
+        let allocator = Allocator::default();
+        let options = TransformerOptions {
+            typescript: Some(Default::default()),
+            ..Default::default()
+        };
+        let syntax = |source| {
+            let mut ast = parse(&allocator, source, &options);
+            Transformer::prepare(&mut ast, &options)
+                .unwrap()
+                .syntax
+                .typescript
+        };
+
+        let ordinary = syntax("enum A { X }");
+        assert!(ordinary.contains(TsSyntax::ENUM));
+        assert!(!ordinary.contains(TsSyntax::CONST_ENUM));
+
+        let constant = syntax("const enum B { Y }");
+        assert!(constant.contains(TsSyntax::CONST_ENUM));
+        assert!(!constant.contains(TsSyntax::ENUM));
+
+        let mixed = syntax("enum A { X } const enum B { Y = A.X }");
+        assert!(mixed.contains(TsSyntax::ENUMS));
+
+        let mixed = syntax("const enum B { Y } enum A { X = B.Y }");
+        assert!(mixed.contains(TsSyntax::ENUMS));
+
+        let namespace = syntax("namespace N { export const x = 1 }");
+        assert!(namespace.contains(TsSyntax::NAMESPACE));
+        assert!(!namespace.intersects(TsSyntax::ENUMS));
+
+        let alias = syntax("import X = require('pkg')");
+        assert!(alias.contains(TsSyntax::IMPORT_EQUALS));
+        assert!(!alias.intersects(TsSyntax::ENUMS));
+    }
+
+    #[test]
     fn retained_expressions() {
         let options = TransformerOptions {
             supported: FeatureSet::from_edition(2019).unwrap(),

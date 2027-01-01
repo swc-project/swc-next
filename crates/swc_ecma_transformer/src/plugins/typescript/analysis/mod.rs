@@ -39,14 +39,14 @@ impl<'ast> TypeScriptAnalysis<'ast> {
     ) -> Self {
         // Ordinary imports use semantic reference flags directly during lowering.
         // Only enums, namespaces and import-equals need a precomputed emission plan.
-        if !syntax.contains(Syntax::RUNTIME_DECLARATION) {
+        if !syntax.intersects(Syntax::RUNTIME_DECLARATIONS) {
             return Self {
                 modules: ModuleAnalysis::with_implicit_usage(implicit_usage),
                 ..Self::default()
             };
         }
 
-        Self::build_runtime_plan(program, ast, semantic, options, implicit_usage)
+        Self::build_runtime_plan(program, ast, semantic, options, syntax, implicit_usage)
     }
 
     // Keep collector storage out of the path that only erases types.
@@ -56,9 +56,10 @@ impl<'ast> TypeScriptAnalysis<'ast> {
         ast: &Ast<'ast>,
         semantic: &Semantic<'ast>,
         options: &TypeScriptOptions,
+        syntax: Syntax,
         implicit_usage: FxHashSet<SymbolId>,
     ) -> Self {
-        let mut collector = AnalysisCollector::new(ast, semantic, options);
+        let mut collector = AnalysisCollector::new(ast, semantic, options, syntax);
         program.visit_with(&mut collector);
 
         let (enums, inlined_references) = EnumAnalysis::finish(

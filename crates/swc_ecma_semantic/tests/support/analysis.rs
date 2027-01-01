@@ -6,7 +6,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Ast, ScopeId};
 use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
 use swc_next_ecma_semantic::{
-    AnalyzeOptions, Declaration, Reference, Semantic, check_syntax, scope::Scope,
+    AnalyzeOptions, Declaration, Reference, Semantic, SymbolFlags, check_syntax, scope::Scope,
 };
 
 #[derive(Debug, Default, Eq, PartialEq, Serialize)]
@@ -216,6 +216,13 @@ fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
         }
     }
     assert!(extra.next().is_none());
+
+    let mut members = semantic.ts_enum_member_symbols().collect::<Vec<_>>();
+    members.sort_unstable();
+    let expected = semantic
+        .symbol_ids()
+        .filter(|&id| semantic.symbol_flags(id).contains(SymbolFlags::ENUM_MEMBER));
+    assert!(members.into_iter().eq(expected));
 
     let declaration_fields = |d: Declaration| (d.node, d.symbol, d.scope, d.flags);
     let mut by_symbol = BTreeMap::new();

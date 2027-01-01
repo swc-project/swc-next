@@ -1,4 +1,4 @@
-use super::super::TypeScriptOptions;
+use super::super::{Syntax, TypeScriptOptions};
 use super::{enums::EnumCollector, modules::ModuleCollector};
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, Ast, BlockStatement, CallExpression, ExprData, Function, Lang,
@@ -28,8 +28,9 @@ impl<'visit, 'ast> AnalysisCollector<'visit, 'ast> {
         ast: &'visit Ast<'ast>,
         semantic: &'visit Semantic<'ast>,
         options: &TypeScriptOptions,
+        syntax: Syntax,
     ) -> Self {
-        let enums = EnumCollector::new(ast, semantic, options);
+        let enums = EnumCollector::new(ast, semantic, options, syntax);
         let mut required_scopes = vec![false; semantic.scope_count()];
         let mut has_merged_runtime_bindings = false;
 
@@ -61,10 +62,23 @@ impl<'visit, 'ast> AnalysisCollector<'visit, 'ast> {
             for declaration in semantic.declarations(symbol) {
                 mark(declaration.scope);
             }
-            // A member read may start with a namespace or import alias as in N.E.A.
-            if enums.collect_const_enum_uses && flags.intersects(containers) {
-                for &id in semantic.uses(symbol) {
-                    mark(semantic.reference(id).scope);
+            if !enums.collect_const_enum_uses || !flags.intersects(containers) {
+                continue;
+            }
+            // In N.E.A, N must expose a container or alias. Checking the
+            // first step also covers longer paths without following cycles.
+            if !flags.intersects(SymbolFlags::CONST_ENUM | SymbolFlags::IMPORT_EQUALS)
+                && !semantic
+                    .ts_namespace_members(symbol)
+                    .chain(semantic.ts_enum_members(symbol))
+                    .any(|member| semantic.symbol_flags(member).intersects(containers))
+            {
+                continue;
+            }
+            for &id in semantic.uses(symbol) {
+                let reference = semantic.reference(id);
+                if reference.flags.is_read() {
+                    mark(reference.scope);
                 }
             }
         }

@@ -508,6 +508,14 @@ impl<'a> Semantic<'a> {
         self.ts_enum_member(owner, name)
     }
 
+    /// Iterate the member symbols of all TypeScript enums in unspecified order.
+    /// Use [`Self::declarations`] to inspect their merged declarations.
+    pub fn ts_enum_member_symbols(&self) -> impl Iterator<Item = SymbolId> + '_ {
+        self.ts_enum_members
+            .values()
+            .flat_map(|members| members.values())
+    }
+
     /// Members declared by any declaration merged into a TypeScript enum.
     pub fn ts_enum_members(&self, owner: SymbolId) -> impl Iterator<Item = SymbolId> + '_ {
         self.ts_enum_members

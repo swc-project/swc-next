@@ -6,13 +6,14 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
-use super::super::TypeScriptOptions;
+use super::super::{Syntax, TypeScriptOptions};
 use super::availability::AvailabilityBuilder;
 use super::constants::{
     ConstBinding, ConstBindings, EnumDeclaration, EnumMemberDeclaration, EnumMemberValue,
     TsEnumConstantValue, evaluate, resolve_constant_member,
 };
 
+#[derive(Default)]
 pub(super) struct EnumCollector {
     pub(super) collect_const_enum_uses: bool,
     remove_const_enums: bool,
@@ -27,37 +28,30 @@ pub(super) struct EnumCollector {
 }
 
 impl EnumCollector {
-    pub(super) fn new(ast: &Ast<'_>, semantic: &Semantic<'_>, options: &TypeScriptOptions) -> Self {
-        let inline_const_enum_uses = !options.verbatim_module_syntax;
-        let remove_const_enums = inline_const_enum_uses && !options.preserve_const_enums;
-        let mut collect_const_bindings = false;
-        let mut collect_const_enum_uses = false;
-        for (id, &flags) in semantic.symbol_flags_slice().iter_enumerated() {
-            if !collect_const_bindings && flags.contains(SymbolFlags::ENUM_MEMBER) {
-                collect_const_bindings = semantic.declarations(id).any(|declaration| {
-                    let NodeKindData::TsEnumMember(member) = ast.kind_data(declaration.node) else {
-                        return false;
-                    };
-                    member.initializer(ast).is_some_and(|initializer| {
-                        may_evaluate_const_binding(ast, semantic, initializer)
-                    })
-                });
-            }
-            if inline_const_enum_uses && flags.contains(SymbolFlags::CONST_ENUM) {
-                collect_const_enum_uses = true;
-            }
+    pub(super) fn new(
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        options: &TypeScriptOptions,
+        syntax: Syntax,
+    ) -> Self {
+        if !syntax.intersects(Syntax::ENUMS) {
+            return Self::default();
         }
+        let collect_const_enum_uses =
+            syntax.contains(Syntax::CONST_ENUM) && !options.verbatim_module_syntax;
+        let collect_const_bindings = semantic
+            .ts_enum_member_symbols()
+            .flat_map(|id| semantic.declarations(id))
+            .filter_map(|declaration| match ast.kind_data(declaration.node) {
+                NodeKindData::TsEnumMember(member) => member.initializer(ast),
+                _ => None,
+            })
+            .any(|initializer| may_evaluate_const_binding(ast, semantic, initializer));
         Self {
             collect_const_enum_uses,
-            remove_const_enums,
-            assignment_target: None,
-            enum_declarations: Vec::new(),
-            member_declarations: FxHashMap::default(),
-            availability: AvailabilityBuilder::default(),
-            removal_candidates: Vec::new(),
-            const_bindings: FxHashMap::default(),
+            remove_const_enums: collect_const_enum_uses && !options.preserve_const_enums,
             collect_const_bindings,
-            inline_candidates: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -228,6 +222,9 @@ impl<'ast> EnumAnalysis<'ast> {
         collector: EnumCollector,
         alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
     ) -> (Self, FxHashSet<NodeId>) {
+        if collector.enum_declarations.is_empty() {
+            return (Self::default(), FxHashSet::default());
+        }
         let availability = collector.availability.finish();
         let member_values = evaluate(
             ast,
