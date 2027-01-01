@@ -3633,6 +3633,20 @@ fn recording_scopes() {
 fn text_queries() {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);
+    writer.text("price$");
+    writer.soft_line();
+    writer.group(false, |w| w.if_flat("{amount}"));
+    let doc = writer.finish();
+    assert!(doc.may_join_text(b'$', b'{'));
+    assert!(!doc.may_join_text(b'{', b'$'));
+
+    let mut writer = Writer::new(&allocator);
+    writer.text("$");
+    writer.hard_line();
+    writer.text("{amount}");
+    assert!(!writer.finish().may_join_text(b'$', b'{'));
+
+    let mut writer = Writer::new(&allocator);
     let markers = record(&mut writer, |writer| writer.text("~~"));
     writer.write_fragment(markers);
     writer.soft_line();
@@ -7405,9 +7419,40 @@ fn transform_layout_alternatives() {
             });
         });
     });
+    assert!(!document.matches_blank_lines([false, true, false].into_iter()));
     let preserved = document.preserve_blank_indent();
     assert_decoded_prints(Doc { ..preserved }, narrow);
     assert_eq!(preserved.print(narrow), "a\n  \n  b");
+
+    let document = doc(&allocator, |writer| {
+        writer.text("first");
+        writer.line();
+        writer.text("second");
+        writer.if_break(",");
+        writer.if_flat(".");
+        writer.hard_line();
+        writer.hard_line();
+        writer.text("last");
+    });
+    assert!(document.matches_blank_lines([false, true, false].into_iter()));
+    assert!(!document.matches_blank_lines([false, false, true].into_iter()));
+
+    let document = doc(&allocator, |writer| {
+        writer.text("first");
+        writer.hard_line();
+        writer.if_break("conditional");
+        writer.hard_line();
+        writer.text("last");
+    });
+    assert!(!document.matches_blank_lines([false, true, false].into_iter()));
+
+    let document = doc(&allocator, |writer| {
+        writer.text("first");
+        writer.if_flat("\n");
+        writer.hard_line();
+        writer.text("last");
+    });
+    assert!(!document.matches_blank_lines([false, false].into_iter()));
 }
 
 #[test]

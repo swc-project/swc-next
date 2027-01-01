@@ -9,6 +9,13 @@ use crate::{
 };
 
 impl<'a> Formatter<'a, '_, '_> {
+    // Replacing a short or tabbed margin with four spaces can change the
+    // boundary of a footnote or the value of a literal inside it.
+    pub(super) fn irregular_footnote_blank(&self, line: SourceLine) -> bool {
+        let raw = self.text(line.raw_content());
+        !raw.is_empty() && !raw.starts_with("    ") && raw.trim_matches([' ', '\t']).is_empty()
+    }
+
     pub(super) fn footnote(
         &mut self,
         label: Span,
@@ -18,24 +25,11 @@ impl<'a> Formatter<'a, '_, '_> {
         in_item: bool,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        // Only whitespace left after the enclosing prefixes can be a short
-        // footnote blank. Other renderers may end the definition there.
-        if lines.iter().skip(1).any(|line| {
-            !line.raw_content().is_empty()
-                && self.text(line.content).trim_matches([' ', '\t']).is_empty()
-                && line.indent(self.document.source) < 4
+        // A partial margin can end the definition in another reader.
+        if lines.iter().skip(1).any(|&line| {
+            self.irregular_footnote_blank(line) && line.indent(self.document.source) < 4
         }) {
-            for (index, line) in lines.iter().enumerate() {
-                if index != 0 {
-                    writer.literal_line_with_indent();
-                }
-                if line.raw_content().is_empty() {
-                    writer.trim();
-                } else {
-                    writer.text(&"    "[..usize::from(line.virtual_spaces)]);
-                    writer.text(self.text(line.content));
-                }
-            }
+            self.footnote_source(lines, writer);
             return Ok(());
         }
         // Verbatim lines carry their original indent. A formatted definition
@@ -91,6 +85,20 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             Ok(())
         })
+    }
+
+    pub(super) fn footnote_source(&self, lines: &[SourceLine], writer: &mut Writer<'a>) {
+        for (index, line) in lines.iter().enumerate() {
+            if index != 0 {
+                writer.literal_line_with_indent();
+            }
+            if line.raw_content().is_empty() {
+                writer.trim();
+            } else {
+                writer.text(&"    "[..usize::from(line.virtual_spaces)]);
+                writer.text(self.text(line.content));
+            }
+        }
     }
 
     // Padding needed to keep a body line containing only "$$" past the closing

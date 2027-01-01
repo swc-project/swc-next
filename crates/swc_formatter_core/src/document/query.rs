@@ -20,6 +20,78 @@ pub(super) fn any_text(root: Fragment<'_>, predicate: impl Fn(&str) -> bool) -> 
     })
 }
 
+// A prefix from a source row is only safe to repeat when the guest retains
+// the same blank rows. A single optional break within text cannot make an
+// empty row. Reject ambiguous layouts rather than choosing a print width.
+pub(super) fn matches_blank_lines(
+    root: Fragment<'_>,
+    mut blanks: impl Iterator<Item = bool>,
+) -> bool {
+    #[derive(PartialEq, Eq)]
+    enum Row {
+        Empty,
+        Text,
+        OptionalBreak,
+    }
+
+    let mut pending = vec![root.elements().iter()];
+    let mut visited = FxHashSet::default();
+    let mut row = Row::Empty;
+    while let Some(elements) = pending.last_mut() {
+        let Some(&element) = elements.next() else {
+            pending.pop();
+            continue;
+        };
+        match element {
+            I::Text { source, width } => {
+                if !Text::from_parts(source, width).is_single_line() {
+                    return false;
+                }
+                if !source.as_str().trim_matches([' ', '\t']).is_empty() {
+                    row = Row::Text;
+                }
+            }
+            I::HardLine
+            | I::HardLineOnly
+            | I::LiteralLine
+            | I::LiteralLineOnly
+            | I::LiteralLineAtCurrentIndent => {
+                if row == Row::OptionalBreak || blanks.next() != Some(row == Row::Empty) {
+                    return false;
+                }
+                row = Row::Empty;
+            }
+            I::Fragment { elements, summary } => {
+                // Do not expand a shared fragment once per path through a DAG.
+                let child = Fragment { elements, summary }.elements();
+                if !visited.insert(key(child)) {
+                    return false;
+                }
+                pending.push(child.iter());
+            }
+            // Conditional text cannot make a row blank once the row contains
+            // unconditional text. Named groups store both spellings as fragments.
+            I::TextIfBreak { source, width } | I::TextIfFlat { source, width }
+                if row == Row::Text && Text::from_parts(source, width).is_single_line() => {}
+            I::Conditional(choice) | I::FlatConditional(choice)
+                if row == Row::Text
+                    && choice.yes.capabilities().is_neutral()
+                    && choice.no.capabilities().is_neutral() => {}
+            I::TextIfBreak { .. } | I::TextIfFlat { .. } => return false,
+            I::StartLineSuffix { .. } | I::LineSuffixBoundary => return false,
+            _ if has_children(element) => return false,
+            _ if is_line(element) => {
+                if row != Row::Text {
+                    return false;
+                }
+                row = Row::OptionalBreak;
+            }
+            _ => {}
+        }
+    }
+    row != Row::OptionalBreak && blanks.next() == Some(row == Row::Empty) && blanks.next().is_none()
+}
+
 fn has_children(element: I<'_>) -> bool {
     matches!(
         element,

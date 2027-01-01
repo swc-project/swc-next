@@ -957,7 +957,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// A raw multiline argument owns its callee. A formatted guest leaves the
-    /// callee to the fluent-chain printer. Only that choice needs host feedback.
+    /// callee to the fluent-chain printer.
     pub(super) fn multiline_argument_owns_callee(&self, list: &SourceArguments<'ast>) -> bool {
         if !list.has_multiline_template_frame() {
             return false;
@@ -1231,28 +1231,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             selected = self.select_argument_layout(arguments);
         }
         if let Some(selected) = selected {
-            self.format_selected_arguments(
-                SelectedArgumentSequence {
-                    arguments,
-                    first: first.node,
-                    content,
-                },
-                ArgumentHead {
-                    first_mode,
-                    source_opening,
-                    ordinary_group: group,
-                    closing,
-                    jsx_call,
-                    independent_callback: frame.independent_callback(),
-                    constructor,
-                    binary_indent,
-                },
-                selected,
-                recording
-                    .as_deref_mut()
-                    .map(|recording| &mut recording.facts),
-                writer,
-            )?;
+            let sequence = SelectedArgumentSequence {
+                arguments,
+                first: first.node,
+                content,
+            };
+            let head = ArgumentHead {
+                first_mode,
+                source_opening,
+                ordinary_group: group,
+                closing,
+                jsx_call,
+                independent_callback: frame.independent_callback(),
+                constructor,
+                binary_indent,
+            };
+            let facts = recording
+                .as_deref_mut()
+                .map(|recording| &mut recording.facts);
+            self.observe_template_breaks(|formatter| {
+                formatter.format_selected_arguments(sequence, head, selected, facts, writer)
+            })?;
             return Ok(FormattedArguments {
                 tail: None,
                 has_outside_prefix,

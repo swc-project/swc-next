@@ -1828,7 +1828,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut block = super::range::RangeCapture::begin(
                 self.allocator,
                 &mut self.embedded_templates,
-                range.formatted_arguments,
+                range.call_layouts,
             );
             self.write_braced_body(source, mode, &mut block.writer)?;
             self.range.as_mut().unwrap().finish_block(

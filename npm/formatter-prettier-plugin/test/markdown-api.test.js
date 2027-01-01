@@ -88,8 +88,11 @@ test("preserves the blank line policy of each deferred fence", () => {
   const source =
     "> [^x]:\n>     ```js\n>     first\n>     ```\n\n> ```js\n> second\n> ```\n";
   const { embeds } = formatDocSync(source);
-  assert.equal(embeds[0].blankLines, "preserve");
+  assert.equal(embeds[0].blankLines, "trimLiteral");
   assert.equal(embeds[1].blankLines, "trim");
+
+  const indented = "[^x]:\n    ```js\n    first\n    \n    last\n    ```\n";
+  assert.equal(formatDocSync(indented).embeds[0].blankLines, "preserve");
 });
 
 test("checks the bounds of deferred fence templates", () => {

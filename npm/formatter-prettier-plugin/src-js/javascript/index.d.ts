@@ -12,7 +12,11 @@ interface TemplateDocument {
   doc: Doc;
   embeds: EmbeddedTemplate[];
   layouts: (
-    | { site: number; holes: Doc[]; callArgument?: number }
+    | {
+        site: number;
+        holes: Doc[];
+        call?: { start: number; releaseCallee: boolean; sourceBreak?: boolean };
+      }
     | { template: number; alternate: Doc; separate?: Doc }
     | { expression: Doc; multiline: Doc }
   )[];
@@ -23,7 +27,7 @@ interface Root extends Partial<TemplateDocument> {
   source: string;
   lang: "jsx" | "ts" | "tsx";
   bounds?: { start: number; end: number } | null;
-  refineCalls?: (offsets: Uint8Array) => TemplateDocument;
+  refineCalls?: (decisions: Uint8Array) => TemplateDocument;
 }
 
 type Node = Root | EmbeddedTemplate;

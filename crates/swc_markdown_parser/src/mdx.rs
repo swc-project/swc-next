@@ -355,7 +355,10 @@ pub(super) fn continued_inline(
             }
             b'\x60' => {
                 let width = inline::run(bytes, pos, bytes.len());
-                pos = ticks.closing(bytes, pos, width, bytes.len()).unwrap_or(pos) + width;
+                pos = ticks
+                    .closing(tail, pos, width, bytes.len(), None)
+                    .unwrap_or(pos)
+                    + width;
             }
             b'<' if starts_tag(&tail[pos..]) => pos += tag_end(&tail[pos..])?,
             b'{' => pos += scan_expression(&tail[pos..])?.end,

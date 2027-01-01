@@ -704,6 +704,72 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Keep an unindented closing HTML tag outside nested list items",
+        fixtures: &[Fixture {
+            path: "markdown/html/html/problematic-1.md",
+            options: DEFAULT,
+            output: Some(ExpectedOutput::Sha256(
+                "cd3da30bae124c696c634ca978e34e4f4143bfdf7c663ec39a6f3278358ce283",
+            )),
+        }],
+    },
+    Divergence {
+        reason: "Keep GitHub alert markers on their own block quote line",
+        fixtures: &[
+            Fixture {
+                path: "markdown/blockquote/notext-end.md",
+                options: &[r#"{"proseWrap":"always"}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "066cac198b841380799dd9e83224c32f30de8f54533aacf7379d6498f30b8da8",
+                )),
+            },
+            Fixture {
+                path: "markdown/blockquote/notext-end.md",
+                options: &[r#"{"proseWrap":"never"}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "7857cd504ac663ea6211b785c735490d49928e2bd9ae0d6dc75ec89990b3705b",
+                )),
+            },
+        ],
+    },
+    Divergence {
+        reason: "Preserve explicitly empty Markdown link titles",
+        fixtures: &[
+            Fixture {
+                path: "markdown/linkReference/definition.md",
+                options: &[r#"{"proseWrap":"always"}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "ff277eea23db07956e31c8330ebb86b1fc4feb0ce8b744e980fc0d5ccf3965cc",
+                )),
+            },
+            Fixture {
+                path: "markdown/linkReference/definition.md",
+                options: &[r#"{"proseWrap":"never"}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "a56fb66eaa4164c4d6f835dfc340085e13ddce6693bb223183f681e69a0bb904",
+                )),
+            },
+        ],
+    },
+    Divergence {
+        reason: "Exclude paragraph indentation from reflowed Markdown code spans",
+        fixtures: &[
+            markdown_fixture(
+                "markdown/commonmark-test-suite-legacy/snippet: 0.28/example-318.md (Code spans)",
+                "`foo   bar baz`\n",
+            ),
+            markdown_fixture(
+                "markdown/inlineCode/inline-code-multiple-spaces.md",
+                concat!(
+                    "`   three   spaces   everywhere   `\n\n",
+                    "`   three   spaces everywhere   `\n\n",
+                    "`   three   spaces  everywhere   `\n",
+                ),
+            ),
+            markdown_fixture("markdown/inlineCode/snippet: #0", "`  `\n"),
+        ],
+    },
+    Divergence {
         reason: "Preserve whitespace in unformatted Markdown code blocks",
         fixtures: &[
             markdown_fixture(

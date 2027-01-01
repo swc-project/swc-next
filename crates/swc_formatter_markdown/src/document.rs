@@ -22,6 +22,7 @@ pub struct Document<'a> {
     pub lines: SourceLines,
     pub blocks: Vec<Block>,
     inline_store: InlineStore,
+    pub(super) has_html_candidate: bool,
     /// Every occurrence in document order, including duplicate definitions.
     pub definitions: Vec<DefinitionEntry>,
     first_definitions: Definitions,

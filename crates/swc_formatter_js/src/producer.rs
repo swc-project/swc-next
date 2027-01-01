@@ -11,7 +11,7 @@ use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession, TemplateRequest};
 
 use crate::{
-    FormatError, FormatErrorKind, LineEnding, SyntaxOptions,
+    FormatError, FormatErrorKind, LineEnding, SyntaxOptions, TemplateCallLayout,
     formatter::{EmbeddedTemplates, Formatter},
 };
 
@@ -497,9 +497,9 @@ fn prepare_document<'a>(
     ast: &'a AstCtx<'_>,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
-    formatted_arguments: Option<&'a [u32]>,
+    call_layouts: Option<&'a [TemplateCallLayout]>,
 ) -> Result<PluginDocument<'a>, FormatError> {
-    let mut formatter = program_formatter(ast, context, syntax, formatted_arguments);
+    let mut formatter = program_formatter(ast, context, syntax, call_layouts);
     let mut writer = Writer::new(context.allocator());
     formatter.format_program(&mut writer)?;
     Ok(PluginDocument {
@@ -519,11 +519,11 @@ fn program_formatter<'a, 'host>(
     ast: &'a AstCtx<'_>,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
-    formatted_arguments: Option<&'a [u32]>,
+    call_layouts: Option<&'a [TemplateCallLayout]>,
 ) -> Formatter<'a, 'host> {
     // SAFETY: The formatter only reads handles obtained from this AST.
     let ast = unsafe { ast.ast() };
-    let templates = formatted_arguments
+    let templates = call_layouts
         .filter(|_| contains_node_kind(&ast.node_kinds().raw, NodeKind::TemplateLiteral))
         .map(EmbeddedTemplates::new);
     Formatter::for_program(

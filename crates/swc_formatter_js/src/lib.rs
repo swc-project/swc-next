@@ -31,6 +31,18 @@ pub use producer::{
     format_to_doc_buffer, format_to_doc_buffer_with_embeds, mdx_to_doc, try_mdx_to_doc,
 };
 
+/// The independent call layout decisions for an accepted embedded template.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplateCallLayout {
+    /// UTF-8 byte offset of the opening backtick.
+    pub start: u32,
+    /// Whether the fluent chain may format the callee independently.
+    pub release_callee: bool,
+    /// Whether the guest requests a break before inserting JavaScript expressions.
+    /// Omit this to retain the source layout.
+    pub breaks: Option<bool>,
+}
+
 /// Prettier version used as the output oracle for [`FormatOptions::prettier`].
 pub const PRETTIER_COMPATIBILITY_VERSION: &str = "3.10.2";
 

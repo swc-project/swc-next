@@ -10,9 +10,9 @@ use swc_next_markdown_parser::{
     BlockMath, Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget,
     ReferenceKind, SourceLine, Span,
     syntax::{
-        bullet_forms_thematic_break, can_continue_link_definition, html_interrupts_paragraph,
+        alert_label, bullet_forms_thematic_break, can_continue_link_definition,
         interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
-        link_title_end, liquid_block_delimiter, rewrite, starts_block_math,
+        link_title_end, liquid_block_delimiter, rewrite, starts_block_math, starts_description,
         starts_footnote_definition, starts_mdx_esm,
     },
 };
@@ -374,9 +374,19 @@ impl<'a> InlineSource<'a> {
             let Some(fragment) = line.clipped(span) else {
                 continue;
             };
+            // Supplying a missing container prefix turns a lazy continuation
+            // into an ordinary paragraph line, whose indentation is stripped.
+            if i != 0
+                && line.lazy
+                && matches!(node.kind, InlineKind::CodeSpan(_))
+                && self.document.dialect() == Dialect::Markdown
+                && line.indent(self.document.source) != 0
+            {
+                return None;
+            }
             if i != 0 && self.literal_needs_indent(i, column) {
-                // Paragraph parsing strips continuation indentation. Code spans
-                // keep it as data, so those must use the parsed value instead.
+                // Code spans can keep indentation as data on lazy or MDX
+                // lines. Use the decoded value before adding new indentation.
                 if matches!(node.kind, InlineKind::CodeSpan(_)) {
                     return None;
                 }
@@ -838,9 +848,9 @@ impl<'a> Prose<'a> {
         }
         let syntax = self.source.document.syntax();
         match word.as_bytes().first() {
-            Some(b'<') => {
-                html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word))
-            }
+            Some(b'<') => rewrite::html_interrupts_after_reflow(
+                word.split(['\r', '\n']).next().unwrap_or(word),
+            ),
             Some(b'>') => true,
             Some(b'[') => syntax.extensions.footnotes && starts_footnote_definition(word),
             Some(b':') => syntax.extensions.description_lists && word == ":",
@@ -907,14 +917,31 @@ impl<'a> Prose<'a> {
             .split(['\r', '\n'])
             .next()
             .unwrap_or_default();
-        if interrupts_paragraph(line, self.source.document.syntax()) {
+        let syntax = self.source.document.syntax();
+        if interrupts_paragraph(line, syntax) {
             writer.text("    ");
             return;
         }
-        if !blank || starts_with_list_marker(line) {
+        // A fresh paragraph may open a description list. Check the lines
+        // that survived reflow, so a second pass chooses the same separator.
+        let description = syntax.extensions.description_lists
+            && self.words[1..].iter().any(|word| {
+                word.before >= Separation::SourceLine
+                    && word.prefix == LinePrefix::None
+                    && starts_description(word.text(&self.buffer))
+            });
+        if blank && !starts_with_list_marker(line) && !description {
+            writer.hard_line();
             return;
         }
-        writer.hard_line();
+        // Restoring a lazy list prefix can turn the definition into a GFM
+        // table header. Keep its attached paragraph outside the table grammar.
+        if self.starts_table_delimiter(0, line) && line.contains(['|', ':']) {
+            writer.text(match syntax.dialect {
+                Dialect::Markdown => "    ",
+                Dialect::Mdx => "\\",
+            });
+        }
     }
 
     fn into_buffers(self) -> ProseBuffers {
@@ -1082,6 +1109,12 @@ impl<'a> Prose<'a> {
         if self.words.len() < 2 {
             return;
         }
+        // Without a blank separator the first line terminates the table.
+        // Joining another word to it may turn it into a body row. The rest
+        // of the paragraph can still reflow normally.
+        if matches!(placement, InlinePlacement::AfterTable(_)) {
+            keep_source_break(&mut self.words[1..]);
+        }
         if self.wrap == ProseWrap::Preserve
             && !self.split_words
             && self.finish_preserved_lines(join_markers)
@@ -1108,6 +1141,14 @@ impl<'a> Prose<'a> {
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
         let first = previous_word.text(&self.buffer);
+        // GitHub consumes a standalone marker on the first quote line even
+        // when the formatter parses the rest as ordinary Markdown prose.
+        if matches!(placement, InlinePlacement::QuoteStart)
+            && self.words[1].before == Separation::SourceLine
+            && alert_label(first).is_some_and(|label| first.len() == label.len() + 3)
+        {
+            self.words[1].before = Separation::HardLine;
+        }
         let mut join_through = protect_line_start(
             first,
             &mut self.words[1..],
@@ -1241,7 +1282,38 @@ impl<'a> Prose<'a> {
 }
 
 impl<'a> Formatter<'a, '_, '_> {
+    #[inline]
     pub(super) fn inlines(
+        &mut self,
+        block: &Block,
+        nodes: &[Inline],
+        wrap: ProseWrap,
+        placement: InlinePlacement<'_>,
+        writer: &mut Writer<'a>,
+    ) {
+        if !self.html.is_empty()
+            && matches!(block.kind, BlockKind::Paragraph(_))
+            && let Some(raw) = self.html.overlap(block.span())
+        {
+            // A physical blank ends the paragraph as well as the HTML.
+            // Split only at a top-level break, never inside an inline node.
+            let before = nodes.partition_point(|node| node.span.end <= raw.span.start);
+            let end = nodes[..before].iter().rposition(|node| {
+                matches!(node.kind, InlineKind::SoftBreak | InlineKind::HardBreak)
+            });
+            let start = if let Some(end) = end {
+                self.prose(block, &nodes[..end], wrap, placement, writer);
+                nodes[end].span.start
+            } else {
+                block.span().start
+            };
+            writer.literal_text(self.text(start..block.span().end));
+        } else {
+            self.prose(block, nodes, wrap, placement, writer);
+        }
+    }
+
+    fn prose(
         &mut self,
         block: &Block,
         nodes: &[Inline],
@@ -1314,7 +1386,10 @@ impl<'a> Formatter<'a, '_, '_> {
         if !prose.split_words
             && matches!(
                 placement,
-                InlinePlacement::Body | InlinePlacement::Hanging(_) | InlinePlacement::ListItem(_)
+                InlinePlacement::Body
+                    | InlinePlacement::QuoteStart
+                    | InlinePlacement::Hanging(_)
+                    | InlinePlacement::ListItem(_)
             )
             && let Some(line) = block.lines.first()
         {
@@ -1407,7 +1482,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     || text.ends_with('[') && self.document.source[node.span.end as usize..].starts_with('[')
             };
             match &node.kind {
-                InlineKind::Text | InlineKind::Escape => is_opening(),
+                InlineKind::Text => is_opening(),
                 InlineKind::Link(id) => {
                     let link = self.document.link(*id);
                     matches!(&link.target, LinkTarget::Reference { identifier, .. }
@@ -1519,6 +1594,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 InlineKind::SoftBreak | InlineKind::HardBreak => {
                     let separation = if matches!(node.kind, InlineKind::SoftBreak)
+                        && !self.text(node.span).starts_with(' ')
                         && ends_with_unescaped_backslash(
                             &self.document.source[..node.span.start as usize],
                         ) {
@@ -1603,7 +1679,14 @@ impl<'a> Formatter<'a, '_, '_> {
                 InlineKind::Link(link) | InlineKind::Image(link) => {
                     let link = self.document.link(*link);
                     let protect = prose.reference_suffix_can_reflow(block, node, link);
-                    self.link(block, node, link, soft_break, context, prose);
+                    self.link(
+                        block,
+                        (node, link),
+                        nodes[..index].last(),
+                        soft_break,
+                        context,
+                        prose,
+                    );
                     if protect {
                         if prose.remaining.is_some() {
                             prose.materialize();
@@ -1654,8 +1737,8 @@ impl<'a> Formatter<'a, '_, '_> {
     fn link(
         &self,
         block: &Block,
-        node: &Inline,
-        link: &Link,
+        (node, link): (&Inline, &Link),
+        previous: Option<&Inline>,
         soft_break: Separation,
         context: Emphasis<'_>,
         prose: &mut Prose<'_>,
@@ -1705,13 +1788,7 @@ impl<'a> Formatter<'a, '_, '_> {
             || wrap_unresolved.unwrap_or_else(|| unresolved_reference(self.document, link));
         let wrap_label = !image
             && prose.wrap == ProseWrap::Always
-            && matches!(link.target, LinkTarget::Reference { .. })
-            && children.iter().all(|child| {
-                matches!(
-                    child.kind,
-                    InlineKind::Text | InlineKind::SoftBreak | InlineKind::Escape
-                )
-            });
+            && matches!(link.target, LinkTarget::Reference { .. });
         if let LinkTarget::Reference {
             kind: kind @ (ReferenceKind::Collapsed | ReferenceKind::Shortcut),
             ..
@@ -1719,7 +1796,15 @@ impl<'a> Formatter<'a, '_, '_> {
         {
             // A shortcut or collapsed reference uses its visible label as the lookup key.
             let label = self.inline_source(block, link.label);
-            let fold = wrap_label || !unresolved() && self.reference_label_can_fold(children);
+            let unresolved = unresolved();
+            let plain = !image
+                && children.iter().all(|child| {
+                    matches!(
+                        child.kind,
+                        InlineKind::Text | InlineKind::SoftBreak | InlineKind::Escape
+                    )
+                });
+            let fold = plain || !unresolved && self.reference_label_can_fold(children);
             let preserve_break = !image
                 && self.document.syntax().extensions.wiki_links
                 && self.reference_label_would_form_wiki_link(
@@ -1727,21 +1812,27 @@ impl<'a> Formatter<'a, '_, '_> {
                     kind,
                     node.span.end,
                     prose.current_text(),
+                    unresolved,
                 );
             prose.append(if image { "![" } else { "[" }, bracket_fragment);
-            if fold && !preserve_break {
-                // Like Prettier, `ProseWrap::Preserve` keeps the line breaks of a label.
-                let label =
-                    if !image && self.prose_wrap == ProseWrap::Preserve && label.contains('\n') {
-                        Cow::Owned(trim_line_ends(&label))
-                    } else {
-                        collapse_label(label)
-                    };
-                if wrap_label {
-                    prose.reflow_text(&label);
-                } else {
-                    prose.atom(&label);
-                }
+            let context = context.inside_unresolved_reference();
+            if !image
+                && unresolved
+                && !preserve_break
+                && children.iter().any(|child| {
+                    matches!(child.kind, InlineKind::Emphasis(_) | InlineKind::Strong(_))
+                })
+                && self.document.definitions.is_empty()
+            {
+                self.collect_inlines(block, children, soft_break, context, prose);
+            } else if !preserve_break
+                && !image
+                && fold
+                && (wrap_label || self.prose_wrap == ProseWrap::Preserve && label.contains('\n'))
+            {
+                self.reference_words(block, children, prose);
+            } else if fold && !preserve_break {
+                prose.atom(&collapse_label(label));
             } else if !image && self.document.definitions.is_empty() && label.contains('\n') {
                 // Without definitions the brackets are prose. Keep the breaks
                 // that prevent them from becoming a wiki link.
@@ -1750,13 +1841,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 } else {
                     soft_break
                 };
-                self.collect_inlines(
-                    block,
-                    children,
-                    soft_break,
-                    context.inside_unresolved_reference(),
-                    prose,
-                );
+                self.collect_inlines(block, children, soft_break, context, prose);
             } else {
                 prose.atom(&label);
             }
@@ -1769,10 +1854,49 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         }
 
+        // A visible label after literal brackets can double as their reference
+        // key. A resolved link has already consumed its own closing bracket.
+        let adjacent = !self.document.definitions.is_empty()
+            && prose.current_text().ends_with(']')
+            && previous.is_some_and(|before| match before.kind {
+                InlineKind::Text => true,
+                InlineKind::Link(id) | InlineKind::Image(id) => {
+                    unresolved_reference(self.document, self.document.link(id))
+                }
+                _ => false,
+            });
+        let write_label = |out: &mut Prose<'_>| {
+            out.append("[", bracket_fragment);
+            let opening = out.current;
+            let words = out.words.len();
+            let suffixes = out.reference_suffixes.len();
+            let scope = EmphasisScope::link_label(out.source, link);
+            let context = if unresolved() {
+                context.inside_unresolved_reference()
+            } else {
+                context.inside_resolved_link(&scope)
+            };
+            self.collect_inlines(block, children, soft_break, context, out);
+            // Each word boundary in the flat buffer is already a space, as
+            // required by reference lookup. Never lay out the subtree twice.
+            if adjacent
+                && self
+                    .document
+                    .definition(&out.buffer[opening.end..])
+                    .is_some()
+            {
+                out.words.truncate(words);
+                out.reference_suffixes.truncate(suffixes);
+                out.buffer.truncate(opening.end);
+                out.current = opening;
+                out.atom(&self.inline_source(block, link.label));
+            }
+            out.append("]", bracket_fragment);
+        };
+        // The second label of a full reference supplies the key. The first
+        // can wrap between inline atoms, independently of their contents.
         if wrap_label {
-            prose.append("[", bracket_fragment);
-            self.collect_inlines(block, children, soft_break, context, prose);
-            prose.append("]", bracket_fragment);
+            write_label(prose);
         } else if let Some(label) = self.source_link_label(block, node, link, children) {
             prose.append(&label, bracket_fragment);
         } else {
@@ -1792,15 +1916,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     ..Default::default()
                 },
             );
-            label.atom("[");
-            let scope = EmphasisScope::link_label(prose.source, link);
-            let context = if unresolved() {
-                context.inside_unresolved_reference()
-            } else {
-                context.inside_resolved_link(&scope)
-            };
-            self.collect_inlines(block, children, soft_break, context, &mut label);
-            label.atom("]");
+            write_label(&mut label);
             let label = label.into_text();
             prose.append(&label, bracket_fragment);
             prose.label_buffer = label;
@@ -1877,11 +1993,14 @@ impl<'a> Formatter<'a, '_, '_> {
         kind: ReferenceKind,
         end: u32,
         prefix: &str,
+        unresolved: bool,
     ) -> bool {
         let Some(prefix) = prefix.strip_suffix('[') else {
             return false;
         };
-        if ends_with_unescaped_backslash(prefix) || !label.contains('\n') {
+        // Escaping the outer bracket leaves a real reference free to wrap.
+        // An unresolved pair is still literal wiki-style text.
+        if !label.contains('\n') || !unresolved && ends_with_unescaped_backslash(prefix) {
             return false;
         }
         // The first closing bracket must start a pair, even in an escape.
@@ -1891,6 +2010,42 @@ impl<'a> Formatter<'a, '_, '_> {
             None => {
                 kind == ReferenceKind::Shortcut
                     && self.document.source.as_bytes().get(end as usize) == Some(&b']')
+            }
+        }
+    }
+
+    // The visible text of a shortcut or collapsed reference is also its
+    // identifier. Only break between words, keeping every inline delimiter
+    // and opaque value exactly as written.
+    fn reference_words(&self, block: &Block, nodes: &[Inline], prose: &mut Prose<'_>) {
+        for (index, node) in nodes.iter().enumerate() {
+            match node.kind {
+                InlineKind::Text => prose.source_text(node.span),
+                InlineKind::SoftBreak if prose.wrap == ProseWrap::Always => {
+                    // Identifier whitespace always folds to a space, even between CJK characters.
+                    prose.separate(Separation::Space);
+                }
+                InlineKind::SoftBreak => {
+                    prose.separate(Separation::SourceLine);
+                    if let Some(prefix) = prose.source.paragraph_break_prefix(
+                        node.span,
+                        Separation::SourceLine,
+                        nodes.get(index + 1),
+                    ) {
+                        prose.current.prefix = prefix;
+                    }
+                }
+                InlineKind::Emphasis(group)
+                | InlineKind::Strong(group)
+                | InlineKind::Delete(group) => {
+                    let children = self.document.inlines(group);
+                    if let (Some(first), Some(last)) = (children.first(), children.last()) {
+                        prose.atom(self.text(node.span.start..first.span.start));
+                        self.reference_words(block, children, prose);
+                        prose.atom(self.text(last.span.end..node.span.end));
+                    }
+                }
+                _ => prose.atom(&self.inline_source(block, node.span)),
             }
         }
     }
@@ -2118,21 +2273,6 @@ fn label_whitespace_is_normalized(label: &str) -> bool {
     normalized_spaces(label) && !label.as_bytes().contains(&0x0c)
 }
 
-fn trim_line_ends(label: &str) -> String {
-    let mut trimmed = String::with_capacity(label.len());
-    for ch in label.chars() {
-        if ch == '\n' {
-            trimmed.truncate(trimmed.trim_end_matches([' ', '\t']).len());
-            // A single trailing space keeps the source newline a soft break.
-            if ends_with_unescaped_backslash(&trimmed) {
-                trimmed.push(' ');
-            }
-        }
-        trimmed.push(ch);
-    }
-    trimmed
-}
-
 fn collapse_label(label: Cow<'_, str>) -> Cow<'_, str> {
     if label_whitespace_is_normalized(&label) {
         return label;
@@ -2294,7 +2434,7 @@ fn protect_trailing_backslash(word: &mut Word, previous: &str) {
     }
 }
 
-fn ends_with_unescaped_backslash(text: &str) -> bool {
+pub(super) fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 

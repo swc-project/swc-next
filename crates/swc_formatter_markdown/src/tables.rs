@@ -7,10 +7,28 @@ use swc_next_markdown_parser::Alignment;
 use crate::{Formatter, ProseWrap};
 
 const MIN_COLUMN_WIDTH: usize = 3;
+// Measure the formatted cells without alignment so the decision is stable
+// when the source already contains padding. A compact cell adds two spaces
+// and a separator. Allow ordinary uneven columns ample room to align.
+const MAX_PADDING_RATIO: usize = 8;
 
 struct Cell<'a> {
     text: Cow<'a, str>,
     width: usize,
+}
+
+fn excessive_padding(table: &Table, cells: &[Cell<'_>], widths: &[usize]) -> bool {
+    let compact = cells.iter().map(|cell| cell.width + 3).sum::<usize>();
+    let mut budget = compact.saturating_mul(MAX_PADDING_RATIO);
+    // Count only cells present in each row. Missing cells aren't printed.
+    let columns = table.rows().flat_map(|row| &widths[..row.len()]);
+    for (cell, &width) in cells.iter().zip(columns) {
+        let Some(remaining) = budget.checked_sub(width - cell.width) else {
+            return true;
+        };
+        budget = remaining;
+    }
+    false
 }
 
 struct ConditionalPadding<'a> {
@@ -42,13 +60,7 @@ impl<'a> ConditionalPadding<'a> {
 }
 
 impl<'a> Formatter<'a, '_, '_> {
-    pub(super) fn table(
-        &self,
-        block: &Block,
-        table: &Table,
-        omit_header_pipe: bool,
-        writer: &mut Writer<'a>,
-    ) {
+    pub(super) fn table(&self, block: &Block, table: &Table, writer: &mut Writer<'a>) {
         let mut widths = vec![MIN_COLUMN_WIDTH; table.header().len()];
         let mut cells = Vec::with_capacity(table.cell_count());
         for row in table.rows() {
@@ -63,7 +75,11 @@ impl<'a> Formatter<'a, '_, '_> {
             }
         }
         let aligned_width = widths.iter().map(|width| width + 3).sum::<usize>() + 1;
-        let responsive = self.prose_wrap == ProseWrap::Never;
+        // An outlier in a tall table can otherwise produce quadratic output
+        // before the printer even has a chance to choose the compact layout.
+        let widest = widths.iter().copied().max().unwrap_or(0);
+        let compact = widest > 3 * MAX_PADDING_RATIO && excessive_padding(table, &cells, &widths);
+        let responsive = !compact && self.prose_wrap == ProseWrap::Never;
         let scope = responsive.then(|| {
             // Break the parent, but let the header choose one padding mode for
             // the whole table. The other line breaks must not force that group.
@@ -71,8 +87,7 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.begin_group(GroupRequest::Auto, None)
         });
         let mut buffer = String::with_capacity(aligned_width);
-        let widest = widths.iter().copied().max().unwrap_or(0);
-        let padding = " ".repeat(1 + widest);
+        let padding = " ".repeat(if compact { 1 } else { 1 + widest });
         // The compact and aligned delimiters coincide at the minimum width.
         // Wider columns keep their padding separate so that one long cell
         // cannot expand every other row in the document.
@@ -124,30 +139,22 @@ impl<'a> Formatter<'a, '_, '_> {
                     buffer.push_str(&padding[..1 + extra]);
                 }
             };
-            let omit_pipe = header && omit_header_pipe;
             buffer.clear();
-            if !omit_pipe {
-                buffer.push('|');
-            }
+            buffer.push('|');
             for (column, cell) in row.iter().enumerate() {
-                let extra = widths[column] - cell.width;
+                let extra = if compact {
+                    0
+                } else {
+                    widths[column] - cell.width
+                };
                 let before = match table.alignment(column) {
                     Alignment::Right => extra,
                     Alignment::Center => extra / 2,
                     _ => 0,
                 };
-                // The parent counts the list marker as part of the first cell.
-                // An opening pipe would turn it into an extra column. Leading
-                // spaces would instead increase the item's continuation indent.
-                if omit_pipe && column == 0 {
-                    buffer.push_str(&cell.text);
-                    buffer.push_str("  ");
-                    pad(&mut buffer, extra);
-                } else {
-                    pad(&mut buffer, before);
-                    buffer.push_str(&cell.text);
-                    pad(&mut buffer, extra - before);
-                }
+                pad(&mut buffer, before);
+                buffer.push_str(&cell.text);
+                pad(&mut buffer, extra - before);
                 buffer.push('|');
             }
             if responsive && header && row.len() < widths.len() {
@@ -165,7 +172,7 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             if header {
                 line(writer);
-                delimiter_row(&mut buffer, table, &widths, false);
+                delimiter_row(&mut buffer, table, &widths, compact);
                 if responsive && !minimum_widths {
                     writer.if_flat(self.context.allocator().alloc_str(&buffer));
                     delimiter_row(&mut buffer, table, &widths, true);

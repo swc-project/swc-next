@@ -6,7 +6,7 @@ use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, FallbackReason, FormatContext, TemplateDocument,
     TemplateLayout, TemplateQuasi,
 };
-use swc_next_formatter_markdown::{BlockKind, SyntaxOptions, ast_to_writer};
+use swc_next_formatter_markdown::{BlockKind, Document, SyntaxOptions, ast_to_writer};
 
 pub(super) fn format<'a>(
     context: FormatContext<'a, '_>,
@@ -24,66 +24,45 @@ pub(super) fn format<'a>(
             layout: TemplateLayout::Ordinary,
         }));
     }
-    let Margin { indent, fixed } = margin(text, options);
-    let indented = !indent.is_empty();
-    // Only a shared margin on its own template lines can account for the
-    // original four columns of a code block.
-    let shared_margin = text.starts_with('\n') && code_indent(indent);
-    if indented && !shared_margin && all_indented_code(text) {
-        return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
-    }
-    let source = if indented {
-        let mut source = String::with_capacity(text.len());
-        for line in text.split_inclusive('\n') {
-            source.push_str(line.strip_prefix(indent).unwrap_or(line));
-        }
-        context.allocator().alloc_str(&source)
-    } else {
+    let indent = candidate_margin(text, options);
+    let source = if indent.is_empty() {
         text
+    } else {
+        context.allocator().alloc_str(&dedent(text, indent))
     };
     let document = options.parse(source);
-    // A second pass could strip residual code indentation as a new margin.
-    if document
-        .blocks
-        .iter()
-        .all(|block| matches!(block.kind, BlockKind::Blank | BlockKind::IndentedCode(_)))
-    {
+    let Some(layout) = layout(indent, &document) else {
         return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
-    }
-    let front_matter = document
-        .blocks
-        .first()
-        .is_some_and(|block| matches!(block.kind, BlockKind::FrontMatter(_)));
-    // Keep the original prefix if dedenting exposed a front matter opener
-    // or a layout newline would displace a byte order mark.
-    if (indented && front_matter) || source.starts_with('\u{feff}') {
-        return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
-    }
+    };
     let doc = ast_to_writer(&document, context, options)?.finish();
     let doc = escape_template(doc, &[quasi]);
     writer.text("`");
-    if front_matter {
-        // Front matter is recognized only at the very start of the guest.
-        writer.dedent_to_root(|w| w.write_doc(&doc));
-        if source.ends_with('\n') {
+    match layout {
+        Layout::FrontMatter => {
+            // Front matter is recognized only at the very start of the guest.
+            writer.dedent_to_root(|w| w.write_doc(&doc));
+            if source.ends_with('\n') {
+                writer.literal_line();
+            }
+        }
+        Layout::Indented { indent, fixed } => {
+            // A flat first pass would discard the template margin.
+            let body = |w: &mut Writer<'a>| {
+                w.hard_line();
+                w.write_doc(&doc);
+            };
+            if fixed {
+                writer.dedent_to_root(|w| w.align_text(indent, body));
+            } else {
+                writer.indent(body);
+            }
+            writer.hard_line();
+        }
+        Layout::Root => {
             writer.literal_line();
+            writer.dedent_to_root(|w| w.write_doc(&doc));
+            writer.hard_line();
         }
-    } else if indented {
-        // A flat first pass would discard the template margin.
-        let body = |w: &mut Writer<'a>| {
-            w.hard_line();
-            w.write_doc(&doc);
-        };
-        if fixed {
-            writer.dedent_to_root(|w| w.align_text(indent, body));
-        } else {
-            writer.indent(body);
-        }
-        writer.hard_line();
-    } else {
-        writer.literal_line();
-        writer.dedent_to_root(|w| w.write_doc(&doc));
-        writer.soft_line();
     }
     writer.text("`");
     Ok(DispatchOutcome::Formatted(TemplateDocument {
@@ -109,24 +88,127 @@ fn code_indent(line: &str) -> bool {
     line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t')
 }
 
-fn all_indented_code(text: &str) -> bool {
-    text.lines()
-        .all(|line| line.trim().is_empty() || code_indent(line))
+fn dedent(text: &str, indent: &str) -> String {
+    let mut source = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        source.push_str(line.strip_prefix(indent).unwrap_or(line));
+    }
+    source
 }
 
-pub(crate) struct Margin<'a> {
-    pub indent: &'a str,
-    pub fixed: bool,
+pub(crate) enum Layout<'a> {
+    Root,
+    Indented { indent: &'a str, fixed: bool },
+    FrontMatter,
 }
 
-pub(crate) fn margin(text: &str, options: SyntaxOptions) -> Margin<'_> {
+impl<'a> Layout<'a> {
+    fn body(indent: &'a str) -> Self {
+        if indent.is_empty() {
+            Self::Root
+        } else {
+            Self::Indented {
+                indent,
+                fixed: !code_indent(indent),
+            }
+        }
+    }
+}
+
+// Only move a guest that has Markdown structure outside indented code.
+// Headings and thematic breaks alone can also be comments in a listing.
+fn layout<'a>(indent: &'a str, document: &Document<'_>) -> Option<Layout<'a>> {
+    if document.source().starts_with('\u{feff}') {
+        return None;
+    }
+    if header_end(document).is_some() {
+        // Dedenting must not turn ordinary text into a header.
+        return indent.is_empty().then_some(Layout::FrontMatter);
+    }
+    let code_margin = code_indent(indent);
+    let markdown = document.blocks.iter().any(|block| match block.kind {
+        BlockKind::Blank | BlockKind::IndentedCode(_) | BlockKind::Recovery(_) => false,
+        BlockKind::Paragraph(_)
+        | BlockKind::Html
+        | BlockKind::Heading(_)
+        | BlockKind::ThematicBreak
+        | BlockKind::Ignore(_) => !code_margin,
+        _ => true,
+    });
+    markdown.then(|| Layout::body(indent))
+}
+
+fn header_end(document: &Document<'_>) -> Option<usize> {
+    let BlockKind::FrontMatter(header) = &document.blocks.first()?.kind else {
+        return None;
+    };
+    Some(header.closing.end as usize)
+}
+
+#[cfg(feature = "bridge")]
+pub(crate) fn plugin_layout(quasi: TemplateQuasi<'_>) -> Option<Layout<'_>> {
+    let text = markdown_text(quasi)?;
+    let options = SyntaxOptions::default();
+    let indent = candidate_margin(text, options);
+    // Ordinary prose needs no second Markdown parse before delegation.
+    let start = text.strip_prefix(indent).unwrap_or(text);
+    let header = swc_next_formatter_host::FrontMatter::has_prefix(start);
+    if !header
+        && !start.starts_with('\u{feff}')
+        && text
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .is_some_and(|line| !code_indent(line))
+    {
+        return Some(Layout::body(indent));
+    }
+    let body;
+    let source = if indent.is_empty() {
+        text
+    } else {
+        body = dedent(text, indent);
+        &body
+    };
+    let document = options.parse(source);
+    let layout = layout(indent, &document)?;
+    // Prettier looks for a delimiter prefix, even inside a longer
+    // thematic break. Delegate only if both parsers agree on the boundary.
+    if header && prettier_header_end(source) != header_end(&document) {
+        return None;
+    }
+    Some(layout)
+}
+
+#[cfg(feature = "bridge")]
+fn prettier_header_end(source: &str) -> Option<usize> {
+    let (opening, _) = source.split_once('\n')?;
+    let closing = if opening.starts_with("---") {
+        "\n---"
+    } else {
+        "\n+++"
+    };
+    if let Some(start) = source.find(closing) {
+        return Some(start + closing.len());
+    }
+    let tag = opening.strip_prefix("---")?.trim();
+    if matches!(tag, "" | "yaml") {
+        return source.find("\n...").map(|start| start + "\n...".len());
+    }
+    None
+}
+
+fn candidate_margin(text: &str, options: SyntaxOptions) -> &str {
     let indent = common_indent(text);
-    // A JS tab or several levels of JS indentation can turn one to three
-    // spaces before a heading into a CommonMark code block. Keep the existing
-    // layout for documents that already contain top-level indented code.
-    let fixed =
-        !indent.is_empty() && !code_indent(indent) && !has_top_level_indented_code(text, options);
-    Margin { indent, fixed }
+    let fixed = !code_indent(indent);
+    // Even a short prefix can be part of a later code block's four columns.
+    // Format those documents at the Markdown root, with their original spaces.
+    if indent.is_empty()
+        || fixed && has_top_level_indented_code(text, options)
+        || !fixed && !text.starts_with('\n')
+    {
+        return "";
+    }
+    indent
 }
 
 fn has_top_level_indented_code(text: &str, options: SyntaxOptions) -> bool {

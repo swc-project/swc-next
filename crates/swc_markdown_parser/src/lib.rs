@@ -1029,6 +1029,105 @@ mod tests {
     }
 
     #[test]
+    fn description_lists() {
+        let notes = gfm_with_notes();
+        let source = "Term\n: first\n\n: second\n\noutside";
+        assert_eq!(
+            spans(source, notes, SyntaxKind::DescriptionList),
+            ["Term\n: first\n\n: second"]
+        );
+        assert_eq!(
+            spans(source, notes, SyntaxKind::Description),
+            [": first", ": second"]
+        );
+
+        let source = "Term\r\n\r\n: first\r\n\r\n    continuation";
+        assert_eq!(
+            spans(source, notes, SyntaxKind::Description),
+            [": first\r\n\r\n    continuation"]
+        );
+
+        let source = "Term\n: first\n\n[id]: /url\n\n: text";
+        assert_eq!(
+            spans(source, notes, SyntaxKind::DescriptionList),
+            ["Term\n: first"]
+        );
+        assert_eq!(
+            spans(source, notes, SyntaxKind::LinkDefinition),
+            ["[id]: /url"]
+        );
+    }
+
+    #[test]
+    fn alerts() {
+        let notes = gfm_with_notes();
+        let source = "> [!nOtE]\n> text";
+        let output = blocks(source, notes);
+        let [
+            BlockEvent::Paragraph,
+            BlockEvent::Alert { label, children: 1 },
+        ] = &output.blocks[..]
+        else {
+            panic!();
+        };
+        assert_eq!(span_text(source, *label), "nOtE");
+
+        let source = "> [!TIP]\n>\n> text";
+        let output = blocks(source, notes);
+        assert!(matches!(
+            output.blocks.as_slice(),
+            [
+                BlockEvent::Blank,
+                BlockEvent::Paragraph,
+                BlockEvent::Alert { children: 2, .. }
+            ]
+        ));
+
+        let source = "- > [!CAUTION]\n  > - item";
+        assert!(spans(source, notes, SyntaxKind::Blank).is_empty());
+
+        let source = "> [!INFO]\n> text";
+        assert_eq!(spans(source, notes, SyntaxKind::Quote), [source]);
+    }
+
+    #[test]
+    fn container_continuations() {
+        let markdown = ParseOptions::default();
+        let notes = gfm_with_notes();
+        for options in [markdown, notes] {
+            let source = "> -\n>\n>     code\noutside";
+            assert_eq!(
+                spans(source, options, SyntaxKind::Quote),
+                ["> -\n>\n>     code"]
+            );
+
+            let source = "> -\n>     text\ncontinued";
+            assert_eq!(spans(source, options, SyntaxKind::Quote), [source]);
+
+            let source = "> [docs]: /guide\n> ===\ncontinued";
+            assert_eq!(spans(source, options, SyntaxKind::Quote), [source]);
+
+            let source = "- [a]:\n  /url\n  [b]: /docs\n  ===\ncontinued";
+            assert_eq!(spans(source, options, SyntaxKind::ListItem), [source]);
+
+            let source = "> [docs]: /guide\n> Title\n> ===\noutside";
+            assert_eq!(
+                spans(source, options, SyntaxKind::Quote),
+                ["> [docs]: /guide\n> Title\n> ==="]
+            );
+        }
+
+        let source = "> - [^a]: text\ncontinued";
+        assert_eq!(
+            spans(source, notes, SyntaxKind::FootnoteDefinition),
+            ["[^a]: text\ncontinued"]
+        );
+
+        let source = "> [^a]:\noutside";
+        assert_eq!(spans(source, notes, SyntaxKind::Quote), ["> [^a]:"]);
+    }
+
+    #[test]
     fn templates_and_wiki_links() {
         let plain = ParseOptions::default();
         let templates = options(Extensions {
@@ -1054,6 +1153,16 @@ mod tests {
         let source = "[[guide]](/docs \"Quick start\")";
         assert_eq!(spans(source, wiki, inline), [source]);
         assert_eq!(spans(source, plain, inline), [source]);
+
+        let source = "Type [[ then `]]` to close. See `a` and `b`.";
+        assert!(spans(source, wiki, SyntaxKind::Raw).is_empty());
+        assert_eq!(
+            spans(source, wiki, SyntaxKind::CodeSpan),
+            ["`]]`", "`a`", "`b`"]
+        );
+
+        let source = "See [[run `cargo`]] here.";
+        assert_eq!(spans(source, wiki, SyntaxKind::Raw), ["[[run `cargo`]]"]);
 
         let source = "[[guide]](not a link)";
         assert_eq!(spans(source, wiki, SyntaxKind::Raw), ["[[guide]]"]);
@@ -1174,6 +1283,8 @@ mod tests {
         assert!(header(FrontMatterStyle::YamlAndToml, toml));
         assert!(!header(FrontMatterStyle::YamlAndToml, tagged));
         assert!(header(FrontMatterStyle::Tagged, tagged));
+        assert!(header(FrontMatterStyle::Tagged, "---custom-lang\nx\n---"));
+        assert!(!header(FrontMatterStyle::Tagged, "--- --\n\ntext\n\n---"));
     }
 
     #[test]
@@ -1237,6 +1348,19 @@ mod tests {
         let result = tokens("Read file_name.txt", markdown);
         assert_eq!(result, [(SyntaxKind::Text, "Read file_name.txt")]);
 
+        let result = tokens("foo \r\nbar", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "foo"),
+                (SyntaxKind::SoftBreak, " \r\n"),
+                (SyntaxKind::Text, "bar"),
+            ]
+        );
+
+        let result = spans("> *foo* \n> bar", markdown, SyntaxKind::Text);
+        assert_eq!(result, ["foo", "bar"]);
+
         let source = "*first* \t   \r\nsecond";
         assert_eq!(spans(source, markdown, SyntaxKind::HardBreak), ["   \r\n"]);
         #[cfg(feature = "mdx")]
@@ -1296,6 +1420,46 @@ mod tests {
             ..gfm
         };
         let recovery = SyntaxKind::Recovery(RecoveryReason::InlineWork);
+        let result = tokens("`cargo test`", limited);
+        assert_eq!(result, [(SyntaxKind::Text, "`"), (recovery, "cargo test`")]);
+
+        let result = tokens("``a `b` c``", limited);
+        assert_eq!(result, [(SyntaxKind::Text, "``"), (recovery, "a `b` c``")]);
+
+        let result = tokens("``a`b``", limited);
+        assert_eq!(result, [(SyntaxKind::CodeSpan, "``a`b``")]);
+
+        let short = ParseOptions {
+            limits: Limits {
+                max_inline_steps: Some(6),
+                ..Default::default()
+            },
+            ..markdown
+        };
+        let result = tokens("`中文示例`", short);
+        assert_eq!(result, [(SyntaxKind::CodeSpan, "`中文示例`")]);
+
+        // Crossing the threshold for a mixed-width lookahead must not
+        // consume work already available for the suffix.
+        for limit in 13..=24 {
+            let bounded = ParseOptions {
+                limits: Limits {
+                    max_inline_steps: Some(limit),
+                    ..Default::default()
+                },
+                ..markdown
+            };
+            let result = tokens("``a`b`` *ok*", bounded);
+            assert_eq!(
+                result,
+                [
+                    (SyntaxKind::CodeSpan, "``a`b``"),
+                    (SyntaxKind::Text, " "),
+                    (SyntaxKind::Text, "ok")
+                ]
+            );
+        }
+
         let result = tokens("Send mail@example.org", limited);
         assert_eq!(
             result,
@@ -1304,6 +1468,22 @@ mod tests {
 
         let result = tokens("Résumé 😀`x`", limited);
         assert_eq!(result, [(SyntaxKind::Text, "Résumé 😀"), (recovery, "`x`")]);
+
+        let limited = ParseOptions {
+            limits: Limits {
+                max_inline_steps: Some(17),
+                ..Default::default()
+            },
+            ..gfm
+        };
+        let result = tokens("https://a.com/文書", limited);
+        assert_eq!(result, [(SyntaxKind::Autolink, "https://a.com/文書")]);
+
+        let result = tokens("https://a.com/文書集", limited);
+        assert_eq!(
+            result,
+            [(SyntaxKind::Text, "h"), (recovery, "ttps://a.com/文書集")]
+        );
 
         // Move the email marker across vector boundaries and stop at the
         // same character boundary when the work limit ends before the email.
@@ -1551,6 +1731,46 @@ mod tests {
 
     #[test]
     fn event_sources() {
+        let source = "\u{feff}   * * *  \r\n";
+        let mut parts = Vec::new();
+        let mut document = String::new();
+        let mut markers = Vec::new();
+        parse(
+            source,
+            ParseOptions::default(),
+            crate::events(|event| match event.kind {
+                EventKind::Start(SyntaxKind::Document) => {
+                    document.extend(event.fragments().map(|span| span_text(source, span)));
+                }
+                EventKind::Token(SyntaxKind::ThematicBreak) => {
+                    for part in event.parts(&mut parts) {
+                        if part.role == SyntaxRole::Marker {
+                            markers.push(span_text(source, part.span));
+                        }
+                    }
+                }
+                _ => {}
+            }),
+        );
+        assert_eq!(document, source);
+        assert_eq!(markers, ["* * *"]);
+
+        let source = "- first\n- ~~~\n  code\n\n";
+        let mut items = Vec::new();
+        parse(
+            source,
+            ParseOptions::default(),
+            crate::events(|event| {
+                if let EventKind::Start(SyntaxKind::ListItem) = event.kind {
+                    items.push((
+                        event.lines().len(),
+                        event.container_lines().unwrap().count(),
+                    ));
+                }
+            }),
+        );
+        assert_eq!(items, [(1, 1), (3, 3)]);
+
         let source = "[see][ID](/fallback)\n\n> [id]: /first\n\n[ID]: /second";
         let mut links = Vec::new();
         crate::parse(

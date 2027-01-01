@@ -3,11 +3,11 @@ formatter * prettier 3.10.2 * markdown
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: physical Markdown and MDX files and snapshot snippets
 Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages
-Passed: 1492/1513 (98.61%)
-Snapshot matched: 1492/1513
+Passed: 1484/1513 (98.08%)
+Snapshot matched: 1484/1513
 Source and AST output parity: 1513/1513
-Mismatched: 21/1513
-Known mismatches: 21/1513
+Mismatched: 29/1513
+Known mismatches: 29/1513
 Unclassified mismatches: 0/1513
 Not idempotent: 0/1513
 Migration from Prettier: 3/1513 changed (0.20%)
@@ -18,7 +18,7 @@ Unsupported cases: 2
 # Suites
 
 auto-link: 289/289 matched, 0 not idempotent, 0 unsupported
-blockquote: 30/30 matched, 0 not idempotent, 0 unsupported
+blockquote: 28/30 matched, 0 not idempotent, 0 unsupported
 blockquote/prose-wrap-always: 5/5 matched, 0 not idempotent, 0 unsupported
 break: 1/2 matched, 0 not idempotent, 0 unsupported
 break/list-item: 2/2 matched, 0 not idempotent, 0 unsupported
@@ -27,7 +27,7 @@ code: 31/31 matched, 0 not idempotent, 0 unsupported
 code/angular: 8/8 matched, 0 not idempotent, 0 unsupported
 code/lwc: 4/4 matched, 0 not idempotent, 0 unsupported
 commonmark-test-suite: 636/650 matched, 0 not idempotent, 0 unsupported
-commonmark-test-suite-legacy: 66/67 matched, 0 not idempotent, 0 unsupported
+commonmark-test-suite-legacy: 65/67 matched, 0 not idempotent, 0 unsupported
 cursor: 0/0 matched, 0 not idempotent, 1 unsupported
 definition: 3/3 matched, 0 not idempotent, 0 unsupported
 delete: 2/2 matched, 0 not idempotent, 0 unsupported
@@ -41,17 +41,17 @@ gfm-test-suite: 47/47 matched, 0 not idempotent, 0 unsupported
 heading: 5/5 matched, 0 not idempotent, 0 unsupported
 heading/setext: 10/10 matched, 0 not idempotent, 0 unsupported
 html: 24/24 matched, 0 not idempotent, 0 unsupported
-html/html: 6/6 matched, 0 not idempotent, 0 unsupported
+html/html: 5/6 matched, 0 not idempotent, 0 unsupported
 ignore: 3/3 matched, 0 not idempotent, 0 unsupported
 image: 3/3 matched, 0 not idempotent, 0 unsupported
 imageReference: 4/4 matched, 0 not idempotent, 0 unsupported
 indentation: 1/1 matched, 0 not idempotent, 0 unsupported
-inlineCode: 18/18 matched, 0 not idempotent, 0 unsupported
+inlineCode: 16/18 matched, 0 not idempotent, 0 unsupported
 jsx-semi: 2/2 matched, 0 not idempotent, 0 unsupported
 link: 7/7 matched, 0 not idempotent, 0 unsupported
 link/parser-regression: 2/2 matched, 0 not idempotent, 0 unsupported
 link/quotes: 4/4 matched, 0 not idempotent, 0 unsupported
-linkReference: 14/14 matched, 0 not idempotent, 0 unsupported
+linkReference: 12/14 matched, 0 not idempotent, 0 unsupported
 linkReference/case-and-space: 3/3 matched, 0 not idempotent, 0 unsupported
 liquid: 26/26 matched, 0 not idempotent, 0 unsupported
 list: 23/23 matched, 0 not idempotent, 0 unsupported
@@ -88,15 +88,35 @@ mdx/mdx: 12/16 matched, 0 not idempotent, 0 unsupported
 
 # Known divergences
 
+## Exclude paragraph indentation from reflowed Markdown code spans
+
+- markdown/commonmark-test-suite-legacy/snippet: 0.28/example-318.md (Code spans) - {"proseWrap":"always"}
+- markdown/inlineCode/inline-code-multiple-spaces.md - {"proseWrap":"always"}
+- markdown/inlineCode/snippet: #0 - {"proseWrap":"always"}
+
+## Keep GitHub alert markers on their own block quote line
+
+- markdown/blockquote/notext-end.md - {"proseWrap":"always"}
+- markdown/blockquote/notext-end.md - {"proseWrap":"never"}
+
 ## Keep MDX prose and inline tags in their Markdown paragraph across JSX boundaries
 
 - mdx/mdx/jsx.mdx - {"semi":false}
 - mdx/mdx/jsx.mdx
 
+## Keep an unindented closing HTML tag outside nested list items
+
+- markdown/html/html/problematic-1.md
+
 ## Preserve explicit MDX space children and their adjacent text inside nested JSX
 
 - mdx/mdx/levels.mdx - {"semi":false}
 - mdx/mdx/levels.mdx
+
+## Preserve explicitly empty Markdown link titles
+
+- markdown/linkReference/definition.md - {"proseWrap":"always"}
+- markdown/linkReference/definition.md - {"proseWrap":"never"}
 
 ## Preserve literal emphasis markers and their surrounding emphasis pairs
 

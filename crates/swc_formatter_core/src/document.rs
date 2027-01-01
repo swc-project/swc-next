@@ -568,12 +568,37 @@ impl<'a> Doc<'a> {
         query::runs::maximum(self.root, marker)
     }
 
+    /// Whether separate text fragments may form an ASCII pair in any
+    /// layout. Use [`Self::any_text`] for pairs inside a single fragment.
+    pub fn may_join_text(&self, left: u8, right: u8) -> bool {
+        assert!(left.is_ascii_graphic() && right.is_ascii_graphic());
+        query::runs::may_join(self.root, left, right)
+    }
+
     /// Keeps the current indentation on hard lines, including blank ones.
     pub fn preserve_blank_indent(mut self) -> Self {
         self.root = transform::rewrite(
             self.allocator,
             self.root,
             transform::Operation::PreserveBlankIndent,
+        );
+        self
+    }
+
+    /// Whether required lines have the supplied blank/nonblank pattern.
+    /// Returns false for alternatives or optional breaks that could create
+    /// another blank line. Normalize physical line endings before calling.
+    pub fn matches_blank_lines(&self, blanks: impl Iterator<Item = bool>) -> bool {
+        query::matches_blank_lines(self.root, blanks)
+    }
+
+    /// Drop generated indentation between consecutive literal lines.
+    /// Explicit whitespace in the guest text remains significant.
+    pub fn trim_blank_indent(mut self) -> Self {
+        self.root = transform::rewrite(
+            self.allocator,
+            self.root,
+            transform::Operation::TrimBlankIndent,
         );
         self
     }
@@ -612,6 +637,24 @@ impl<'a> Doc<'a> {
     /// table when encoding the result.
     pub fn replace_end_of_line_with(self, replacement: Self) -> Self {
         transform::replace_end_of_line(self, Some(replacement))
+    }
+
+    /// Interpret CR, LF and CRLF in each text fragment as physical lines,
+    /// as in [`Writer::literal_text`]. In particular a rendered guest's last
+    /// CR must stay separate from a line break supplied by its parent.
+    pub fn normalize_literal_lines(mut self) -> Self {
+        if !self.root.summary.has_multiline_text() {
+            return self;
+        }
+        let allocator = self.allocator;
+        let replace = |source: &'a str| {
+            memchr::memchr2(b'\r', b'\n', source.as_bytes())?;
+            let mut writer = Writer::new(allocator);
+            writer.literal_text(source);
+            Some(writer.finish().root)
+        };
+        self.root = transform::rewrite(allocator, self.root, transform::Operation::Text(&replace));
+        self
     }
 
     /// Maps string Docs in every layout, retaining group scopes and recomputing widths.

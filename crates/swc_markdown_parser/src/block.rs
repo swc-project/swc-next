@@ -9,8 +9,11 @@ use self::container::{ContainerCursor, ContainerInput, ProjectedDelimiters};
 use self::delimited::{DelimitedBlocks, math_open};
 pub use self::delimited::{liquid_block_delimiter, starts_block_math};
 use self::html::{HtmlEnd, complete_html_tag, html_mode};
-pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
+pub use self::html::{
+    html_interrupts_after_reflow, html_interrupts_paragraph, is_standalone_html_tag,
+};
 pub use self::table::is_table_delimiter_row;
+pub(crate) use self::table::table_pipes;
 use crate::{
     Block, BlockEvent, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Dialect, Fence,
     FrontMatter, FrontMatterStyle, Heading, Ignore, ParseOptions, RecoveryReason, SourceLine,
@@ -67,6 +70,8 @@ impl<'a> PreviousModules<'a> {
 #[derive(Default)]
 struct BlockLookahead {
     delimited: DelimitedBlocks,
+    /// A delimiter can promote the last line of a longer paragraph to a header.
+    table: Option<table::Header>,
     #[cfg(feature = "mdx")]
     projected: Option<crate::mdx::Projection>,
     #[cfg(feature = "mdx")]
@@ -197,6 +202,8 @@ impl<'a> Parser<'a> {
             };
             let (n, kind) = if depth >= self.options.limits.max_nesting {
                 (rest.len(), BlockEvent::Recovery(RecoveryReason::Nesting))
+            } else if let Some(header) = lookahead.table.take() {
+                self.table(rest, p, header, &mut lookahead.delimited)
             } else if definition_paragraph
                 && continues_paragraph(source, line, &self.options.syntax)
             {
@@ -246,6 +253,7 @@ impl<'a> Parser<'a> {
                 && let Some(special) = self.footnote_definition(
                     ContainerInput::new(&lines[p..], p, &mut projected_delimiters),
                     depth,
+                    containers.as_mut().map(|scan| scan.at(p)),
                 )
             {
                 special
@@ -469,9 +477,11 @@ impl<'a> Parser<'a> {
                 }
                 ParagraphContinuation::Table(header) => {
                     if n == 1 {
-                        return self.table(lines, header);
+                        return self.table(lines, start, header, &mut lookahead.delimited);
                     }
-                    // The last paragraph line is the header of the next block.
+                    // The header already passed the paragraph interruption rules.
+                    // Dispatching it again could turn a numbered cell into a list.
+                    lookahead.table = Some(header);
                     n -= 1;
                     break;
                 }
@@ -880,25 +890,40 @@ impl SourceLine {
 
     /// Whether the first non-space text is a description list marker.
     pub fn has_description_marker(self, source: &str) -> bool {
-        let mut text = self.content_bytes(source);
-        while let [b' ' | b'\t', rest @ ..] = text {
-            text = rest;
-        }
-        matches!(text, [b':'] | [b':', b' ' | b'\t', ..])
+        starts_description(self.content_text(source).trim_start_matches([' ', '\t']))
     }
 }
 
-fn can_continue(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
-    !line.blank(source) && !interrupts(source, line, syntax)
+/// Whether text at a term boundary starts a description.
+pub fn starts_description(text: &str) -> bool {
+    matches!(text.as_bytes(), [b':'] | [b':', b' ' | b'\t', ..])
 }
-fn lazy_candidate(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
+
+fn can_continue(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
+    !line.blank(source) && !interrupts(source, line, syntax, |_| true)
+}
+// Both unmarked container continuations and table rows exclude all list
+// markers, but a delimited extension must first claim a complete block.
+fn can_continue_row(
+    source: &str,
+    line: SourceLine,
+    syntax: &Syntax,
+    opens_block: impl FnOnce(SourceLine) -> bool,
+) -> bool {
     // Even an empty item or a list starting after one can open a sibling block.
-    can_continue(source, line, syntax) && list_marker(source, line, syntax.dialect).is_none()
+    !line.blank(source)
+        && !interrupts(source, line, syntax, opens_block)
+        && list_marker(source, line, syntax.dialect).is_none()
 }
 fn continues_paragraph(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
     can_continue(source, line, syntax) && !line.starts_lazy_html(source)
 }
-fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
+fn interrupts(
+    source: &str,
+    line: SourceLine,
+    syntax: &Syntax,
+    opens_block: impl FnOnce(SourceLine) -> bool,
+) -> bool {
     let dialect = syntax.dialect;
     let Some(v) = visible(source, line, dialect) else {
         return false;
@@ -916,9 +941,9 @@ fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
         {
             !inline
         }
-        b'{' => syntax.extensions.liquid && liquid_block_delimiter(s).is_some(),
+        b'{' => syntax.extensions.liquid && liquid_block_delimiter(s).is_some() && opens_block(v),
         b'[' => syntax.extensions.footnotes && starts_footnote_definition(s),
-        b'$' => math_open(s, syntax.extensions.block_math).is_some(),
+        b'$' => math_open(s, syntax.extensions.block_math).is_some() && opens_block(v),
         b'>' => true,
         b'#' => {
             let run = s.bytes().take_while(|&b| b == b'#').count();
@@ -948,7 +973,11 @@ pub fn front_matter_opener(line: &str, style: FrontMatterStyle) -> Option<(&str,
         FrontMatterStyle::Yaml => tag.is_empty() && delimiter == "---",
         FrontMatterStyle::Toml => tag.is_empty() && delimiter == "+++",
         FrontMatterStyle::YamlAndToml => tag.is_empty(),
-        FrontMatterStyle::Tagged => true,
+        // A bare delimiter may open metadata. Extra dashes in a thematic
+        // break are not a language tag, even if another delimiter follows.
+        FrontMatterStyle::Tagged => {
+            tag.is_empty() || !thematic(line, SourceLine::single(line), Dialect::Markdown)
+        }
     };
     accepted.then_some((delimiter, tag))
 }
@@ -1005,7 +1034,7 @@ fn definition_continuation(
 /// Whether an unindented line can interrupt an open paragraph.
 pub fn interrupts_paragraph(text: &str, syntax: &Syntax) -> bool {
     let line = SourceLine::single(text);
-    interrupts(text, line, syntax)
+    interrupts(text, line, syntax, |_| true)
 }
 
 /// Whether the contents of a single line can continue a link definition without opening a block.
@@ -1013,8 +1042,6 @@ pub fn can_continue_link_definition(text: &str, syntax: &Syntax) -> bool {
     let line = SourceLine::single(text);
     definition_continuation(text, line, None, syntax)
 }
-
-const DEFINITION_LOOKAHEAD: usize = 32;
 
 fn parse_definition(
     source: &str,
@@ -1048,7 +1075,7 @@ fn parse_definition(
             Some(b']') => break,
             Some(_) => close += 1,
             None => {
-                let line = continuation(n).filter(|_| n < DEFINITION_LOOKAHEAD)?;
+                let line = continuation(n)?;
                 input.push_line(source, lines[0], line);
                 n += 1;
             }
@@ -1063,7 +1090,7 @@ fn parse_definition(
     let after = close + 2;
     let mut begin = link::skip_space(input.text.as_bytes(), after);
     if begin == input.text.len() {
-        let line = continuation(n).filter(|_| n < DEFINITION_LOOKAHEAD)?;
+        let line = continuation(n)?;
         input.push_line(source, lines[0], line);
         n += 1;
         begin = link::skip_space(input.text.as_bytes(), begin);
@@ -1072,8 +1099,8 @@ fn parse_definition(
     if destination.is_empty() {
         return None;
     }
-    let (used, title) =
-        definition_title(source, lines, &mut input, destination.end, n, continuation)?;
+    let destination = input.span(destination.start, destination.end);
+    let (used, title) = definition_title(source, lines, destination.end, n, continuation)?;
     Some((
         used,
         Definition {
@@ -1081,56 +1108,53 @@ fn parse_definition(
             separator: input.span(close + 1, after),
             label: input.span(start + 1, close),
             identifier: link::identifier(&input.text[start + 1..close]),
-            destination: input.span(destination.start, destination.end),
+            destination,
             title,
         },
     ))
 }
 
-fn definition_title<'a>(
-    source: &'a str,
+fn definition_title(
+    source: &str,
     lines: &[SourceLine],
-    input: &mut inline::Input<'a>,
-    destination_end: usize,
+    destination_end: u32,
     mut used: usize,
     continuation: impl Fn(usize) -> Option<SourceLine>,
 ) -> Option<(usize, Option<Span>)> {
-    let mut start = link::skip_space(input.text.as_bytes(), destination_end);
+    let mut body = Span::from(destination_end..lines[used - 1].content.end);
+    let mut start = trim(source, body).start;
     // Only a title starting on a later line can fail without rejecting the definition.
-    let fallback = (start == input.text.len()).then_some((used, None));
-    let limit = if fallback.is_some() {
+    let fallback = (start == body.end).then_some((used, None));
+    if fallback.is_some() {
         let Some(line) = lines.get(used).and_then(|line| {
             link::title_closer(line.first_content_byte(source)?)?;
             continuation(used)
         }) else {
             return fallback;
         };
-        let limit = used + DEFINITION_LOOKAHEAD;
-        input.push_line(source, lines[0], line);
+        body = line.content;
+        start = trim(source, body).start;
         used += 1;
-        start = link::skip_space(input.text.as_bytes(), start);
-        limit
-    } else if start != destination_end {
-        DEFINITION_LOOKAHEAD
-    } else {
+    } else if start == destination_end {
         return None;
-    };
-    let close = link::title_closer(*input.text.as_bytes().get(start)?)?;
-    let mut following = (used..limit).map_while(continuation);
-    let mut pos = start + 1;
+    }
+    let close = link::title_closer(source.as_bytes()[start as usize])?;
+    body.start = start + 1;
+    // A title has no line-count limit. Its delimiters cannot cross a
+    // line ending, so scan each projected line without joining the body.
     loop {
-        let bytes = input.text.as_bytes();
-        match link::delimited_end(bytes, pos, close) {
+        let bytes = span_bytes(source, body);
+        match link::delimited_end(bytes, 0, close) {
             Ok(end) if link::skip_space(bytes, end) == bytes.len() => {
-                return Some((used, Some(input.span(start, end))));
+                return Some((used, Some(Span::from(start..body.start + end as u32))));
             }
-            Err(at) if at == bytes.len() => pos = at,
+            Err(at) if at == bytes.len() => {}
             _ => return fallback,
         }
-        let Some(line) = following.next() else {
+        let Some(line) = continuation(used) else {
             return fallback;
         };
-        input.push_line(source, lines[0], line);
+        body = line.content;
         used += 1;
     }
 }
@@ -1165,7 +1189,9 @@ fn html_block(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(u
 /// The label at the start of a line immediately after a block quote marker when alerts are enabled.
 pub fn alert_label(text: &str) -> Option<&str> {
     let (name, tail) = text.strip_prefix("[!")?.split_once(']')?;
-    (matches!(name, "NOTE" | "TIP" | "CAUTION" | "WARNING" | "IMPORTANT")
+    (["NOTE", "TIP", "CAUTION", "WARNING", "IMPORTANT"]
+        .iter()
+        .any(|label| name.eq_ignore_ascii_case(label))
         && tail
             .as_bytes()
             .first()
@@ -1185,22 +1211,6 @@ fn footnote_label(text: &str) -> Option<&str> {
 }
 
 impl Parser<'_> {
-    fn footnote_definition(
-        &mut self,
-        input: ContainerInput<'_>,
-        depth: usize,
-    ) -> Option<(usize, BlockEvent)> {
-        let first = visible(self.source, input.lines[0], self.options.syntax.dialect)?;
-        let label = footnote_label(first.content_text(self.source))?;
-        self.definition_index
-            .footnotes
-            .insert(link::lookup_key(label));
-        let after = first.marker_with_columns(label.len() + 4, label.chars().count() + 4);
-        let start = first.content.start + 2;
-        let label = Span::from(start..start + label.len() as u32);
-        Some(self.footnote(input, after, label, depth))
-    }
-
     fn description_list(
         &mut self,
         lines: &[SourceLine],
@@ -1212,6 +1222,13 @@ impl Parser<'_> {
             let line = visible(source, line, syntax.dialect)?;
             (!line.lazy && line.has_description_marker(source)).then_some(line)
         };
+        let skip_blanks = |start: usize| {
+            start
+                + lines[start..]
+                    .iter()
+                    .take_while(|line| line.blank(source))
+                    .count()
+        };
         // Bound the lookahead to one candidate paragraph. A blank before the
         // first definition is permitted, but it cannot connect unrelated terms.
         let terms_end = |start: usize| -> Option<(usize, usize)> {
@@ -1220,6 +1237,7 @@ impl Parser<'_> {
                 if !can_continue(source, line, syntax)
                     || marker(line).is_some()
                     || setext(source, line, syntax.dialect).is_some()
+                    || is_table_header(source, line, lines.get(end + 1).copied(), syntax)
                 {
                     break;
                 }
@@ -1228,7 +1246,7 @@ impl Parser<'_> {
             if end == start {
                 return None;
             }
-            let definition = end + lines[end..].iter().take_while(|l| l.blank(source)).count();
+            let definition = skip_blanks(end);
             marker(*lines.get(definition)?)?;
             Some((end, definition))
         };
@@ -1247,14 +1265,19 @@ impl Parser<'_> {
                 }));
             count = definition;
             let mut descriptions = 0;
-            while let Some(start) = lines.get(count).and_then(|&line| marker(line)) {
+            loop {
+                // A blank can separate descriptions of one term. Consume
+                // the gap only when another marker follows.
+                let begin = skip_blanks(count);
+                let Some(start) = lines.get(begin).and_then(|&line| marker(line)) else {
+                    break;
+                };
                 let colon = start.content_prefix(1);
                 let first = start.marker(1);
                 let pad = first.indent(source).clamp(1, 4);
                 let mut body = vec![first.strip(source, pad)];
                 let mut body_indent = pad + 1;
-                let begin = count;
-                count += 1;
+                count = begin + 1;
                 for (i, &next) in lines.iter().enumerate().skip(count) {
                     if next.blank(source) {
                         continue;
@@ -1291,11 +1314,17 @@ impl Parser<'_> {
                 descriptions,
             };
             groups += 1;
-            let next = count
-                + lines[count..]
-                    .iter()
-                    .take_while(|l| l.blank(source))
-                    .count();
+            let next = skip_blanks(count);
+            // A subsequent term has the same precedence as the first one.
+            // Leave a leading reference definition to the outer block parser.
+            if lines
+                .get(next)
+                .and_then(|line| line.first_content_byte(source))
+                == Some(b'[')
+                && parse_definition(source, &lines[next..], syntax).is_some()
+            {
+                break;
+            }
             let Some(next_group) = terms_end(next) else {
                 break;
             };

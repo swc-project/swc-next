@@ -7,7 +7,7 @@ use super::{
     EmbeddedTemplates, Formatter,
     source::{is_source_horizontal_whitespace, is_source_whitespace},
 };
-use crate::FormatError;
+use crate::{FormatError, TemplateCallLayout};
 
 type Templates<'a> = Option<Box<EmbeddedTemplates<'a>>>;
 
@@ -21,11 +21,11 @@ impl<'a> RangeCapture<'a> {
     pub(super) fn begin(
         allocator: &'a Allocator,
         active: &mut Templates<'a>,
-        formatted_arguments: Option<&'a [u32]>,
+        call_layouts: Option<&'a [TemplateCallLayout]>,
     ) -> Self {
         Self {
             writer: Writer::new(allocator),
-            outside: std::mem::replace(active, formatted_arguments.map(EmbeddedTemplates::new)),
+            outside: std::mem::replace(active, call_layouts.map(EmbeddedTemplates::new)),
         }
     }
 
@@ -41,7 +41,7 @@ impl<'a> RangeCapture<'a> {
 }
 
 pub(super) struct RangeFormatting<'a> {
-    pub(super) formatted_arguments: Option<&'a [u32]>,
+    pub(super) call_layouts: Option<&'a [TemplateCallLayout]>,
     requested: Span,
     whitespace_only: bool,
     innermost_list: Option<Span>,
@@ -73,7 +73,7 @@ impl<'ast> RangeFormatting<'ast> {
             requested: self.requested,
             select_statements: !self.whitespace_only,
             capture: None,
-            formatted_arguments: self.formatted_arguments,
+            call_layouts: self.call_layouts,
         })
     }
 
@@ -118,7 +118,7 @@ pub(super) struct StatementRange<'a> {
     sequence: Span,
     requested: Span,
     select_statements: bool,
-    formatted_arguments: Option<&'a [u32]>,
+    call_layouts: Option<&'a [TemplateCallLayout]>,
     capture: Option<Box<(u32, RangeCapture<'a>)>>,
 }
 
@@ -153,7 +153,7 @@ impl<'ast> StatementRange<'ast> {
         let mut capture = RangeCapture::begin(
             formatter.allocator,
             &mut formatter.embedded_templates,
-            self.formatted_arguments,
+            self.call_layouts,
         );
         // Extend only to the previous statement's end. The gap can contain
         // trailing comments already claimed by that unformatted statement.
@@ -237,10 +237,10 @@ impl<'ast> Formatter<'ast, '_> {
         };
         self.range = Some(Box::new(RangeFormatting {
             requested,
-            formatted_arguments: self
+            call_layouts: self
                 .embedded_templates
                 .take()
-                .map(|templates| templates.formatted_arguments),
+                .map(|templates| templates.call_layouts),
             whitespace_only,
             innermost_list: None,
             selected: None,

@@ -1431,7 +1431,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         // The head stays on the targeted line. Each later call can move with
         // its group, even when an earlier callback expands only at print time.
-        self.format_grouped_chain(chain, writer)
+        self.observe_template_breaks(|formatter| formatter.format_grouped_chain(chain, writer))
     }
 
     fn format_grouped_chain(

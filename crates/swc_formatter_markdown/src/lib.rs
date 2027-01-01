@@ -61,7 +61,9 @@ pub struct SyntaxOptions {
     ///
     /// With [`ProseWrap::Never`], the printer also removes extra column padding
     /// when an aligned table would exceed the available width. Other modes
-    /// keep columns aligned. Table cells never wrap to fit the line width.
+    /// keep columns aligned. Every mode uses compact rows if a few long
+    /// cells would make padding exceed eight times the compact cell widths.
+    /// Table cells never wrap to fit the line width.
     pub prose_wrap: ProseWrap,
     /// Prefer single quotes for link titles when both quote styles fit.
     pub single_quote: bool,
@@ -254,6 +256,7 @@ impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
             lists_aligned: u16::MAX,
             shared_blocks: Default::default(),
             original_item_widths: true,
+            html: blocks::HtmlRanges::new(document),
             prose_buffers: inline::ProseBuffers::default(),
         }
     }
@@ -273,6 +276,7 @@ struct Formatter<'a, 'services, 'slots> {
     lists_aligned: u16,
     shared_blocks: std::collections::HashMap<u32, Fragment<'a>>,
     original_item_widths: bool,
+    html: blocks::HtmlRanges,
     prose_buffers: inline::ProseBuffers,
 }
 

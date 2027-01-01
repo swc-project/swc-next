@@ -4,6 +4,9 @@ import { utf16Cursor } from "../positions.js";
 const invalid = () => new Error("Invalid SWC embedded template record");
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const languages = ["css", "graphql", "html", "angular", "markdown"];
+const releaseCallee = 0x80;
+const checkGuestBreak = 0x40;
+const sourceBreak = 0x20;
 const holeIndex = Symbol("SWC template interpolation");
 export const interpolationSlot = (index) =>
   builders.label({ [holeIndex]: index }, "");
@@ -48,7 +51,8 @@ export function decodeTemplates(records, fragments, source) {
       };
     }
     const flags = bytes[offset++];
-    const language = languages[flags & 0x7f];
+    const language = languages[flags & 0x1f];
+    if (flags & sourceBreak && !(flags & checkGuestBreak)) throw invalid();
     const count = word();
     if (bytes[0] !== 0 || !language || !count) throw invalid();
     const ranges = [];
@@ -75,20 +79,25 @@ export function decodeTemplates(records, fragments, source) {
     }
     let margin;
     if (language === "markdown") {
-      // Markdown has one quasi. Rust supplies its layout and common prefix.
-      if (count !== 1 || offset >= bytes.length || bytes[offset] > 1)
-        throw invalid();
-      const fixed = bytes[offset++] === 1;
+      // The host classifies the dedented Markdown for both printers.
+      const mode = ["indent", "fixed", "frontMatter", "verbatim"][
+        bytes[offset++]
+      ];
       const prefix = utf8.decode(bytes.subarray(offset));
-      if (/[^\t ]/u.test(prefix)) throw invalid();
-      margin = { fixed, prefix };
+      if (count !== 1 || !mode || /[^\t ]/u.test(prefix)) throw invalid();
+      margin = { mode, prefix };
     } else if (offset !== bytes.length) throw invalid();
     return {
       language,
       margin,
       ranges,
       holes,
-      callArgument: flags & 0x80 ? ranges[0].start - 1 : undefined,
+      call: {
+        start: ranges[0].start - 1,
+        releaseCallee: Boolean(flags & releaseCallee),
+        sourceBreak:
+          flags & checkGuestBreak ? Boolean(flags & sourceBreak) : undefined,
+      },
     };
   });
   const sourcePosition = utf16Cursor(source);
@@ -104,10 +113,9 @@ export function decodeTemplates(records, fragments, source) {
   const byStart = new Map();
   const layouts = templates.map((record) => {
     if (!("ranges" in record)) return record;
-    const { language, ranges, holes, callArgument } = record;
+    const { language, ranges, holes, call } = record;
     const start = positions.get(ranges[0].start);
-    if (byStart.has(start))
-      return { site: byStart.get(start), holes, callArgument };
+    if (byStart.has(start)) return { site: byStart.get(start), holes, call };
     const quasis = ranges.map((range) => {
       const a = positions.get(range.start),
         b = positions.get(range.end);
@@ -125,7 +133,7 @@ export function decodeTemplates(records, fragments, source) {
       end: positions.get(ranges.at(-1).end) + 1,
       quasis,
     });
-    return { site, holes, callArgument };
+    return { site, holes, call };
   });
   return { embeds, layouts };
 }
@@ -143,24 +151,36 @@ function mapNestedPositions(source, positions) {
   }
 }
 
-// A raw multiline argument can own the callee until its guest supplies a valid
-// template Doc. Only these calls need a layout decision from the actual host.
-export function formattedCallArguments(layouts, guests) {
-  const offsets = new Set();
-  for (const { site, holes, callArgument } of layouts) {
-    if (callArgument === undefined || offsets.has(callArgument)) continue;
+// The host can release a callee without introducing a break. Compare the
+// substituted Doc with the source but send the guest's own break separately,
+// so Rust can observe nested JS expressions again in the selected layout.
+export function templateCallLayouts(layouts, guests) {
+  const decisions = new Map();
+  let changed = false;
+  for (const { site, holes, call } of layouts) {
+    if (!call) continue;
     const guest = guests[site];
-    if (
-      guest &&
-      typeof guest !== "string" &&
-      (!holes.length || insertInterpolations(guest, holes))
-    )
-      offsets.add(callArgument);
+    if (!guest) continue;
+    const body = holes.length ? insertInterpolations(guest, holes) : guest;
+    if (!body) continue;
+    const breaks = utils.willBreak(guest);
+    const layoutBreaks = holes.length ? utils.willBreak(body) : breaks;
+    const release =
+      call.releaseCallee && (typeof guest !== "string" || !layoutBreaks);
+    changed ||=
+      release ||
+      (call.sourceBreak !== undefined && call.sourceBreak !== layoutBreaks);
+    decisions.set(call.start, Number(release) | (Number(breaks) << 1));
   }
-  const bytes = new Uint8Array(offsets.size * 4);
+  if (!changed) return;
+  const bytes = new Uint8Array(decisions.size * 5);
   const view = new DataView(bytes.buffer);
-  let index = 0;
-  for (const offset of offsets) view.setUint32(index++ * 4, offset, true);
+  let offset = 0;
+  for (const [start, flags] of decisions) {
+    view.setUint32(offset, start, true);
+    bytes[offset + 4] = flags;
+    offset += 5;
+  }
   return bytes;
 }
 

@@ -426,6 +426,7 @@ pub mod bridge {
     use crate::bridge::{decode_layout, field, utf8_range, utf16_range_record};
 
     pub use crate::bridge::FormatDocOutput;
+    pub use swc_next_formatter_js::TemplateCallLayout;
 
     /// Inputs for an unprinted JS document. The target line ending matters for
     /// preserving literal newlines inside JSX attributes.
@@ -482,10 +483,16 @@ pub mod bridge {
 
     fn encode_template_data(request: TemplateRequest<'_, '_>, data: &mut Vec<u8>) {
         if let ("markdown", [quasi]) = (request.language, request.quasis) {
-            let text = quasi.cooked.expect("validated cooked text");
-            let margin = crate::builtins::markdown_template::margin(text, Default::default());
-            data.push(u8::from(margin.fixed));
-            data.extend_from_slice(margin.indent.as_bytes());
+            use crate::builtins::markdown_template::{Layout, plugin_layout};
+            match plugin_layout(*quasi) {
+                Some(Layout::Root) => data.push(0),
+                Some(Layout::Indented { indent, fixed }) => {
+                    data.push(u8::from(fixed));
+                    data.extend_from_slice(indent.as_bytes());
+                }
+                Some(Layout::FrontMatter) => data.push(2),
+                None => data.push(3),
+            }
         }
     }
 
@@ -494,7 +501,7 @@ pub mod bridge {
         Native,
         Prettier {
             input_origin: InputOrigin,
-            formatted_arguments: Option<&'a [u32]>,
+            call_layouts: Option<&'a [TemplateCallLayout]>,
         },
     }
 
@@ -514,13 +521,13 @@ pub mod bridge {
         let selected = match host {
             RangeHost::Prettier {
                 input_origin,
-                formatted_arguments,
-            } => producer.produce_range_for_plugin(
+                call_layouts,
+            } => producer.produce_range_with_template_layouts(
                 session.context().with_input_origin(input_origin),
                 &source,
                 bytes,
                 options.syntax,
-                formatted_arguments,
+                call_layouts,
             ),
             RangeHost::Native => {
                 let builtins = crate::BuiltinFormatters::from(options.syntax);

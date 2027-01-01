@@ -83,6 +83,7 @@ pub(super) fn import_doc<'a>(
 pub(super) enum Operation<'a, 'op> {
     RemoveLines,
     PreserveBlankIndent,
+    TrimBlankIndent,
     Inline,
     Unwrap { anonymous: bool },
     ReplaceEndOfLine(Fragment<'a>),
@@ -103,7 +104,7 @@ impl Operation<'_, '_> {
             Self::Labels(_) => flags & FragmentSummary::HAS_LABELS == 0,
             // Only hard and literal lines can affect blank indentation. A
             // non-primary candidate may contain either without propagating it.
-            Self::PreserveBlankIndent => {
+            Self::PreserveBlankIndent | Self::TrimBlankIndent => {
                 flags & (FragmentSummary::INTRINSIC_LINES | FragmentSummary::HAS_ALTERNATIVES) == 0
             }
             _ => false,
@@ -330,6 +331,13 @@ pub(super) fn rewrite<'a>(
                 Scope::Copy([item]) => updated.push(*item),
                 Scope::Copy(run) => updated.extend_from_slice(run),
                 Scope::Element(element) => {
+                    if matches!(operation, Operation::TrimBlankIndent)
+                        && literal_line(element)
+                        && updated.last().is_some_and(literal_line)
+                    {
+                        updated.push(Instruction::Trim);
+                        changed = true;
+                    }
                     if matches!(operation, Operation::PreserveBlankIndent)
                         && matches!(element, Instruction::HardLine | Instruction::Trim)
                         && restore_blank_root(&mut updated)
@@ -398,6 +406,14 @@ pub(super) fn rewrite<'a>(
         mapped.insert(id, result);
     }
     mapped[&key(root.elements())]
+}
+
+fn literal_line(element: &Instruction<'_>) -> bool {
+    use Instruction as I;
+    matches!(
+        element,
+        I::LiteralLine | I::LiteralLineOnly | I::LiteralLineAtCurrentIndent
+    )
 }
 
 // A blank row belongs to the host. Discard the guest's pending indentation

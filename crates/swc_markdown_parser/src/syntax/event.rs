@@ -447,9 +447,15 @@ impl<'a> Event<'a> {
 
     /// Lines including fence delimiters and excluding outer container prefixes.
     pub fn surface_lines(&self) -> &'a [SourceLine] {
-        if matches!(self.origin, Origin::Inline(_))
-            || matches!(self.kind, EventKind::Start(K::ListItem | K::Description))
-        {
+        if matches!(self.kind, EventKind::Start(K::ListItem | K::Description)) {
+            // These containers borrow their parent's lines. Their extents
+            // end at the last content end, even for an empty physical row.
+            let first = self
+                .lines
+                .partition_point(|line| line.raw.end < self.span.start);
+            let lines = &self.lines[first..];
+            &lines[..lines.partition_point(|line| line.raw.end <= self.span.end)]
+        } else if matches!(self.origin, Origin::Inline(_)) {
             covering_lines(self.lines, self.span)
         } else {
             self.lines
@@ -469,7 +475,18 @@ impl<'a> Event<'a> {
         } else {
             self.surface_lines()
         };
-        fragments_in(lines, span)
+        // Parsing skips an initial BOM. The document still owns those
+        // bytes, unlike a child projected through a container prefix.
+        let prefix = if matches!(self.origin, Origin::Document)
+            && !span.is_empty()
+            && let Some(first) = lines.first()
+            && span.start < first.content.start
+        {
+            Some(Span::from(span.start..span.end.min(first.content.start)))
+        } else {
+            None
+        };
+        prefix.into_iter().chain(fragments_in(lines, span))
     }
 
     /// Project a quote, alert or list item through its own prefix, including lazy rows.

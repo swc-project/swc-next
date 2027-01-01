@@ -2,7 +2,7 @@
 //! need to project container lines or normalize line endings.
 use std::{borrow::Cow, range::Range};
 
-use crate::{Fence, SourceLine, SourceLines, Span, source, span_text};
+use crate::{Dialect, Fence, SourceLine, SourceLines, Span, source, span_text};
 
 /// Body lines stripped of enclosing prefixes and code indentation.
 #[derive(Debug, Clone)]
@@ -172,6 +172,7 @@ pub struct CodeSpan {
     /// Byte length of each bounding backtick run.
     pub width: u32,
     pub(crate) table_cell: bool,
+    pub(crate) dialect: Dialect,
 }
 
 impl CodeSpan {
@@ -188,11 +189,17 @@ impl CodeSpan {
             };
         }
 
-        // Continuation indentation belongs to the code. Clip the original
-        // container lines, before paragraph parsing strips that indentation.
+        // Reproduce the paragraph projection before normalizing line endings.
+        // MDX and lazy lines retain the original continuation indentation.
         let first = lines.partition_point(|line| line.ending().end <= body.start);
         let mut text = String::with_capacity(raw.len());
-        for line in lines[first..].iter().take_while(|l| l.raw.start < body.end) {
+        for &line in lines[first..].iter().take_while(|l| l.raw.start < body.end) {
+            let line =
+                if self.dialect == Dialect::Markdown && !line.lazy && line.raw.start > body.start {
+                    line.strip(source, usize::MAX)
+                } else {
+                    line
+                };
             if let Some(part) = line.clipped(body) {
                 part.append(source, &mut text);
                 if !part.ending().is_empty() {

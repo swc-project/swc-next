@@ -16,19 +16,20 @@ use swc_next_formatter_host::{
 };
 
 use super::Formatter;
-use crate::FormatError;
+use crate::{FormatError, TemplateCallLayout};
 
 type Guests<'a> = HashMap<u32, DispatchOutcome<TemplateDocument<'a>>>;
 
 #[derive(Default)]
 pub(crate) struct EmbeddedTemplates<'a> {
-    pub(super) formatted_arguments: &'a [u32],
+    pub(super) call_layouts: &'a [TemplateCallLayout],
     // Inspect direct operands once, only if printing this argument list reaches a template.
     pub(super) pending_call: Cell<Option<CallExpression>>,
     contextual: RefCell<HashMap<u32, TemplateLanguage>>,
     records: Vec<Record<'a>>,
     guests: Guests<'a>,
     call_arguments: RefCell<HashSet<u32>>,
+    observe_breaks: bool,
     last_template: Option<(TemplateLiteral, LabelId, Fragment<'a>)>,
 }
 
@@ -69,10 +70,26 @@ impl<'a> TemplateSite<'a> {
     }
 }
 
+// Whole programs can consult the guest while recording. Ranges and the JS
+// bridge must defer dispatch until the host knows which sites survived.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TemplateBreak {
+    Unobserved,
+    // The host will compare its Doc with the original JavaScript layout.
+    Pending(bool),
+    // The guest's own break, independent of its JavaScript expressions.
+    Guest(bool),
+}
+
+fn template_breaks(guest: bool, holes: &[Fragment<'_>]) -> bool {
+    guest || holes.iter().any(|hole| hole.preferred_breaks())
+}
+
 enum Record<'a> {
     Template {
         site: TemplateSite<'a>,
         holes: Vec<Fragment<'a>>,
+        line: TemplateBreak,
     },
     Parent {
         template: LabelId,
@@ -103,11 +120,28 @@ fn template_quasis<'a>(ast: &'a Ast<'_>, template: TemplateLiteral) -> Vec<Templ
 }
 
 impl<'a> Formatter<'a, '_> {
-    pub(super) fn register_template(
+    /// Chains and grouped arguments choose their layouts from complete operand
+    /// fragments. A template can contribute a break through a nested expression.
+    #[inline]
+    pub(super) fn observe_template_breaks<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        let enter = self
+            .embedded_templates
+            .as_deref_mut()
+            .is_some_and(|records| !std::mem::replace(&mut records.observe_breaks, true));
+        let result = write(self);
+        if enter {
+            self.template_records().observe_breaks = false;
+        }
+        result
+    }
+
+    pub(super) fn write_template_label(
         &mut self,
         template: TemplateLiteral,
         language: TemplateLanguage,
         holes: Vec<Fragment<'a>>,
+        fallback: Fragment<'a>,
+        writer: &mut Writer<'a>,
     ) -> Result<Option<LabelId>, FormatError> {
         let site = TemplateSite::new(self.ast, template, language);
         let host = self.template_host;
@@ -115,16 +149,40 @@ impl<'a> Formatter<'a, '_> {
             .embedded_templates
             .as_deref_mut()
             .expect("embedding is enabled");
-        if let Some(context) = host
-            && matches!(
-                site.dispatch(*context, &mut records.guests)
-                    .map_err(FormatError::embedded)?,
-                DispatchOutcome::Fallback(_)
-            )
-        {
-            return Ok(None);
-        }
-        Ok(Some(records.label(Record::Template { site, holes })))
+        let guest_break = if let Some(context) = host {
+            let DispatchOutcome::Formatted(guest) = site
+                .dispatch(*context, &mut records.guests)
+                .map_err(FormatError::embedded)?
+            else {
+                writer.write_fragment(fallback);
+                return Ok(None);
+            };
+            (records.observe_breaks && guest.doc.has_interpolation_slots(holes.len()))
+                .then(|| guest.doc.will_break())
+        } else {
+            records
+                .layout(site.span.start)
+                .and_then(|layout| layout.breaks)
+        };
+        let source_break = fallback.preferred_breaks();
+        let line = match (records.observe_breaks, guest_break) {
+            (false, _) => TemplateBreak::Unobserved,
+            (true, Some(breaks)) => TemplateBreak::Guest(breaks),
+            (true, None) => TemplateBreak::Pending(source_break),
+        };
+        let breaks = matches!(line, TemplateBreak::Guest(guest) if template_breaks(guest, &holes));
+        let id = records.label(Record::Template { site, holes, line });
+        writer.label(id, |w| {
+            // A validated guest replaces the entire label. Its layout must
+            // supply both break propagation and flat-view eligibility.
+            // Undecided or declined sites keep the complete JS fallback.
+            if !matches!(line, TemplateBreak::Guest(_)) {
+                w.write_fragment(fallback);
+            } else if breaks {
+                w.hard_line();
+            }
+        });
+        Ok(Some(id))
     }
 
     pub(super) fn template_records(&mut self) -> &mut EmbeddedTemplates<'a> {
@@ -135,15 +193,25 @@ impl<'a> Formatter<'a, '_> {
 }
 
 impl<'a> EmbeddedTemplates<'a> {
-    pub(crate) fn new(formatted_arguments: &'a [u32]) -> Box<Self> {
+    pub(crate) fn new(call_layouts: &'a [TemplateCallLayout]) -> Box<Self> {
         Box::new(Self {
-            formatted_arguments,
+            call_layouts,
             ..Default::default()
         })
     }
 
+    fn layout(&self, start: u32) -> Option<&TemplateCallLayout> {
+        self.call_layouts
+            .binary_search_by_key(&start, |layout| layout.start)
+            .ok()
+            .map(|index| &self.call_layouts[index])
+    }
+
     pub(super) fn raw_argument_owns_callee(&self, start: u32) -> bool {
-        if self.formatted_arguments.binary_search(&start).is_ok() {
+        if self
+            .layout(start)
+            .is_some_and(|layout| layout.release_callee)
+        {
             return false;
         }
         self.call_arguments.borrow_mut().insert(start);
@@ -222,30 +290,59 @@ impl<'a> EmbeddedTemplates<'a> {
         mut self,
         mut root: Doc<'a>,
         context: FormatContext<'a, '_>,
-        with_call_layouts: impl FnOnce(&'a [u32]) -> Result<(Doc<'a>, Box<Self>), FormatError>,
+        with_call_layouts: impl FnOnce(
+            &'a [TemplateCallLayout],
+        ) -> Result<(Doc<'a>, Box<Self>), FormatError>,
     ) -> Result<Writer<'a>, FormatError> {
         // Range selection is final here. Only its surviving guests may call the
         // host. A declined range keeps every ordinary JS interpolation layout.
         let mut formatted = false;
-        let mut call_arguments = context.allocator().vec();
+        let mut refine_calls = false;
+        // Releasing a callee can bring earlier templates into a chain that
+        // did not observe them on the first pass. Carry every accepted site
+        // if the host may have to reconsider the call layout.
+        let collect_layouts = !self.call_arguments.get_mut().is_empty()
+            || self.records.iter().any(|record| {
+                matches!(
+                    record,
+                    Record::Template {
+                        line: TemplateBreak::Pending(_),
+                        ..
+                    }
+                )
+            });
+        let mut layouts = context.allocator().vec();
         for record in &self.records {
-            if let Record::Template { site, holes } = record
+            if let Record::Template { site, holes, line } = record
                 && let DispatchOutcome::Formatted(guest) = site
                     .dispatch(context, &mut self.guests)
                     .map_err(FormatError::embedded)?
             {
                 formatted = true;
-                if self.call_arguments.get_mut().remove(&site.span.start)
-                    && guest.layout != TemplateLayout::Ordinary
-                    && guest.doc.has_interpolation_slots(holes.len())
-                {
-                    call_arguments.push(site.span.start);
+                if !collect_layouts || !guest.doc.has_interpolation_slots(holes.len()) {
+                    continue;
                 }
+                let start = site.span.start;
+                let breaks = match line {
+                    TemplateBreak::Guest(breaks) => *breaks,
+                    _ => guest.doc.will_break(),
+                };
+                let layout_breaks = template_breaks(breaks, holes);
+                let release_callee = self.call_arguments.get_mut().contains(&start)
+                    && (guest.layout != TemplateLayout::Ordinary || !layout_breaks);
+                refine_calls |= release_callee
+                    || matches!(line, TemplateBreak::Pending(source) if *source != layout_breaks);
+                layouts.push(TemplateCallLayout {
+                    start,
+                    release_callee,
+                    breaks: Some(breaks),
+                });
             }
         }
-        if !call_arguments.is_empty() {
-            call_arguments.sort_unstable();
-            let (doc, mut records) = with_call_layouts(call_arguments.into_bump_slice())?;
+        if refine_calls {
+            layouts.sort_unstable_by_key(|layout| layout.start);
+            layouts.dedup_by_key(|layout| layout.start);
+            let (doc, mut records) = with_call_layouts(layouts.into_bump_slice())?;
             records.guests = self.guests;
             self = *records;
             root = doc;
@@ -261,7 +358,7 @@ impl<'a> EmbeddedTemplates<'a> {
         let mut layouts = Vec::with_capacity(self.records.len());
         for record in &mut self.records {
             let (fragment, layout) = match record {
-                Record::Template { site, holes } => {
+                Record::Template { site, holes, .. } => {
                     let guest = site
                         .dispatch(context, &mut self.guests)
                         .map_err(FormatError::embedded)?;
@@ -326,14 +423,17 @@ impl<'a> EmbeddedTemplates<'a> {
             .records
             .iter()
             .map(|record| match record {
-                Record::Template { site, holes } => {
+                Record::Template { site, holes, line } => {
                     let TemplateSite {
                         language,
                         span,
                         quasis,
                     } = site;
                     let needs_call_layout = self.call_arguments.borrow().contains(&span.start);
-                    let mut data = vec![0, *language as u8 | (u8::from(needs_call_layout) << 7)];
+                    let flags = (u8::from(needs_call_layout) << 7)
+                        | (u8::from(matches!(line, TemplateBreak::Pending(_))) << 6)
+                        | (u8::from(*line == TemplateBreak::Pending(true)) << 5);
+                    let mut data = vec![0, *language as u8 | flags];
                     data.extend((quasis.len() as u32).to_le_bytes());
                     for (index, quasi) in quasis.iter().enumerate() {
                         data.extend(quasi.start.to_le_bytes());

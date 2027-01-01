@@ -1,6 +1,9 @@
 use std::borrow::Cow;
 
-use crate::document::{Block, CodeBlock};
+use crate::{
+    blocks::Container,
+    document::{Block, CodeBlock},
+};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
@@ -48,7 +51,9 @@ pub enum FenceBlankLines {
     Unindented,
     /// Ordinary line breaks trim trailing spaces. Literal lines keep them.
     Trim,
-    /// Quoted footnotes require their full indentation even on empty lines.
+    /// Empty source rows should stay empty even in multiline literals.
+    TrimLiteral,
+    /// Repeat the source indentation only if the guest preserves blank rows.
     Preserve,
 }
 
@@ -60,12 +65,13 @@ pub struct FenceLayout<'a> {
 }
 
 impl<'a> FenceLayout<'a> {
-    /// Labels are local to this template. Both delimiters use 0, the guest uses 1.
+    /// Both delimiters use label 0. Label 1 holds the separator to append
+    /// to the guest unless its last line already ends in a line break.
     pub fn write_template(self, writer: &mut Writer<'a>) {
         self.write(
             writer,
             |writer| writer.label(LabelId(0), |writer| writer.text(self.info.short())),
-            |writer| writer.label(LabelId(1), |_| {}),
+            |writer| writer.label(LabelId(1), |writer| writer.literal_line_with_indent()),
         );
     }
 
@@ -79,9 +85,6 @@ impl<'a> FenceLayout<'a> {
             self.info.write(writer, delimiter, |writer| {
                 writer.hard_line();
                 guest(writer);
-                // The guest owns the last line's content. This separator
-                // places the closing delimiter on its own line.
-                writer.literal_line_with_indent();
             });
         });
     }
@@ -103,9 +106,10 @@ impl<'a> Formatter<'a, '_, '_> {
 }
 
 #[derive(Clone, Copy)]
-enum CodeLayout {
-    Fence,
-    Indented,
+pub(super) enum LiteralLayout<'a> {
+    Fence { footnote: &'a [SourceLine] },
+    Verbatim(&'a [SourceLine]),
+    Body,
 }
 
 // The guest consumes a whole document. Literal printing instead walks the
@@ -154,6 +158,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         code: &CodeBlock<Fence>,
+        container: Container<'_>,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let fence = &code.syntax;
@@ -187,20 +192,29 @@ impl<'a> Formatter<'a, '_, '_> {
             None => self.fence_info(language, meta),
         };
 
+        let rows = &code.original().lines;
+        let footnote = if code.replacement.is_none() {
+            container.footnote_rows(rows)
+        } else {
+            &[]
+        };
         if language.is_empty() || (self.slots.is_none() && !self.context.embedding_enabled()) {
-            self.source_fence(writer, info, code);
+            self.source_fence(writer, info, code, footnote);
             return Ok(());
         }
 
-        let body = fence_document(self.document.source, code);
-        let layout = FenceLayout {
-            info,
-            blank_lines: match self.blank_prefix {
-                BlankPrefix::QuotedFootnote => FenceBlankLines::Preserve,
-                _ if self.prefix_columns > 0 => FenceBlankLines::Trim,
-                _ => FenceBlankLines::Unindented,
-            },
+        let Some(blank_lines) = self.fence_blank_lines(rows, footnote) else {
+            self.source_fence(writer, info, code, footnote);
+            return Ok(());
         };
+        let body = fence_document(self.document.source, code);
+        // With no code lines, the opening line break already puts the closing
+        // delimiter on its own line. A single blank line has a nonempty LF.
+        if body.is_empty() {
+            self.source_fence(writer, info, code, footnote);
+            return Ok(());
+        }
+        let layout = FenceLayout { info, blank_lines };
         if let Some(slots) = self.slots.as_mut() {
             let id = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
             slots.push(DeferredBlock {
@@ -214,37 +228,93 @@ impl<'a> Formatter<'a, '_, '_> {
                 }),
                 fence: Some(layout),
             });
-            writer.label(id, |writer| self.source_fence(writer, info, code));
+            writer.label(id, |writer| self.source_fence(writer, info, code, footnote));
             return Ok(());
         }
 
         match self.context.embed_code_fence(language, body)? {
             DispatchOutcome::Formatted(guest) => {
-                let guest = guest.replace_end_of_line();
+                let guest = guest.normalize_literal_lines();
+                if blank_lines == FenceBlankLines::Preserve
+                    && !guest
+                        .matches_blank_lines(rows.iter().map(|line| line.raw_content().is_empty()))
+                {
+                    self.source_fence(writer, info, code, footnote);
+                    return Ok(());
+                }
                 // The same delimiters must enclose every layout of the guest.
                 let longest = guest.max_text_run(info.marker);
                 // Shared fragments can describe much more text than the input.
                 // Keep a pathological estimate from expanding the host syntax.
                 if longest > self.text(block.span()).len().saturating_add(1024) {
-                    self.source_fence(writer, info, code);
+                    self.source_fence(writer, info, code, footnote);
                     return Ok(());
                 }
                 let delimiter = self.delimiter(info, longest);
                 layout.write(
                     writer,
                     |writer| writer.text(delimiter),
-                    |writer| match layout.blank_lines {
-                        FenceBlankLines::Trim if guest.is_empty() => writer.trim(),
-                        FenceBlankLines::Preserve => {
-                            writer.write_doc(&guest.preserve_blank_indent())
+                    |writer| {
+                        match layout.blank_lines {
+                            FenceBlankLines::Trim | FenceBlankLines::TrimLiteral
+                                if guest.is_empty() =>
+                            {
+                                writer.trim()
+                            }
+                            FenceBlankLines::TrimLiteral => {
+                                writer.write_doc(&guest.trim_blank_indent())
+                            }
+                            FenceBlankLines::Preserve => {
+                                writer.write_doc(&guest.preserve_blank_indent())
+                            }
+                            _ => writer.write_doc(&guest),
                         }
-                        _ => writer.write_doc(&guest),
+                        // Native producers leave the final separator to the host.
+                        writer.literal_line_with_indent();
                     },
                 );
             }
-            DispatchOutcome::Fallback(_) => self.source_fence(writer, info, code),
+            DispatchOutcome::Fallback(_) => self.source_fence(writer, info, code, footnote),
         }
         Ok(())
+    }
+
+    fn fence_blank_lines(
+        &self,
+        rows: &[SourceLine],
+        footnote: &[SourceLine],
+    ) -> Option<FenceBlankLines> {
+        // micromark accepts a blank continuation before consuming the four
+        // spaces. Adding or removing them can change a multiline string.
+        if footnote.is_empty() {
+            return Some(if self.prefix_columns > 0 {
+                FenceBlankLines::Trim
+            } else {
+                FenceBlankLines::Unindented
+            });
+        }
+        let mut style = None;
+        for (row, original) in rows.iter().zip(footnote) {
+            if !self.text(row.content).trim_matches([' ', '\t']).is_empty() {
+                continue;
+            }
+            // The guest would see only the excess columns of this blank row.
+            if !row.raw_content().is_empty() {
+                return None;
+            }
+            let blank = if original.raw_content().is_empty() {
+                FenceBlankLines::TrimLiteral
+            } else {
+                FenceBlankLines::Preserve
+            };
+            if style.is_some_and(|previous| previous != blank) {
+                // A guest may reorder lines, so keep mixed prefixes verbatim.
+                return None;
+            }
+            style = Some(blank);
+        }
+        // A newly introduced blank line has no source indentation to copy.
+        Some(style.unwrap_or(FenceBlankLines::TrimLiteral))
     }
 
     fn code_lines<'b, T: AsRef<CodeSource>>(&self, code: &'b CodeBlock<T>) -> CodeLines<'a, 'b> {
@@ -259,7 +329,7 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 
     pub(super) fn unlabelled_fence(&self, code: &CodeBlock<CodeSource>, writer: &mut Writer<'a>) {
-        self.source_fence(writer, self.fence_info("", None), code);
+        self.source_fence(writer, self.fence_info("", None), code, &[]);
     }
 
     fn source_fence<T: AsRef<CodeSource>>(
@@ -267,6 +337,7 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
         info: FenceInfo<'a>,
         code: &CodeBlock<T>,
+        footnote: &[SourceLine],
     ) {
         let lines = self.code_lines(code);
         // Projected lines only remove source bytes or add spaces. When
@@ -289,7 +360,7 @@ impl<'a> Formatter<'a, '_, '_> {
         info.write(
             writer,
             |writer| writer.text(delimiter),
-            |writer| self.write_code_lines(writer, lines, CodeLayout::Fence),
+            |writer| self.write_literal_lines(writer, lines, LiteralLayout::Fence { footnote }),
         );
     }
 
@@ -310,7 +381,7 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         writer.text("    ");
         self.aligned(Prefix::Columns(4), writer, |formatter, writer| {
-            formatter.write_code_lines(writer, lines, CodeLayout::Indented);
+            formatter.write_literal_lines(writer, lines, LiteralLayout::Body);
         });
     }
 
@@ -325,35 +396,53 @@ impl<'a> Formatter<'a, '_, '_> {
         }
     }
 
-    fn write_code_lines(
+    pub(super) fn write_literal_lines(
         &self,
         writer: &mut Writer<'a>,
-        lines: CodeLines<'a, '_>,
-        layout: CodeLayout,
+        lines: impl Iterator<Item = (u8, &'a str)>,
+        layout: LiteralLayout<'_>,
     ) {
-        let fenced = matches!(layout, CodeLayout::Fence);
-        let mut previous_blank = true;
+        let fenced = matches!(layout, LiteralLayout::Fence { .. });
+        let mut keep_indent = matches!(self.blank_prefix, BlankPrefix::QuotedFootnote);
         for (i, (spaces, text)) in lines.enumerate() {
+            // With verbatim content, restoring a missing prefix can activate
+            // syntax within the block, for example a description marker.
+            if i != 0
+                && let LiteralLayout::Verbatim(rows) = layout
+                && rows[i].lazy
+            {
+                self.lazy_line(rows[i], writer);
+                keep_indent = true;
+                continue;
+            }
             if fenced || i != 0 {
-                self.line_after_code(writer, previous_blank);
+                line_after_literal(writer, keep_indent);
             }
             if spaces != 0 {
-                writer.text(&"   "[..usize::from(spaces)]);
+                // Four code columns and up to three columns left by a partial tab.
+                writer.text(&"       "[..usize::from(spaces)]);
             }
             writer.text(text);
-            previous_blank = spaces == 0 && text.is_empty();
+            keep_indent = spaces != 0
+                || !text.is_empty()
+                || match layout {
+                    LiteralLayout::Fence { footnote } if i < footnote.len() => {
+                        !footnote[i].raw_content().is_empty()
+                    }
+                    _ => matches!(self.blank_prefix, BlankPrefix::QuotedFootnote),
+                };
         }
         if fenced {
-            self.line_after_code(writer, previous_blank);
+            line_after_literal(writer, keep_indent);
         }
     }
+}
 
-    fn line_after_code(&self, writer: &mut Writer<'_>, blank: bool) {
-        if blank {
-            self.blank_line(writer);
-        } else {
-            writer.literal_line_with_indent();
-        }
+fn line_after_literal(writer: &mut Writer<'_>, keep_indent: bool) {
+    if keep_indent {
+        writer.literal_line_with_indent();
+    } else {
+        writer.hard_line();
     }
 }
 

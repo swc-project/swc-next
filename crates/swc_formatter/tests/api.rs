@@ -1314,12 +1314,12 @@ fn markdown_template_syntax() {
     host.markdown.extensions_mut().inline_math = markdown::InlineMath::SingleOrMore;
     check(&host, "md`$a *b* c$`;", "md`\n$a *b* c$\n`;\n");
 
-    // With math fences disabled the code block determines the template margin.
+    // With math fences disabled the fifth column is part of the code.
     host.markdown.extensions_mut().block_math = markdown::BlockMath::Off;
     check(
         &host,
         "md`\n $$\n\n     x\n\n $$\n`;",
-        "md`\n  $$\n\n      x\n\n  $$\n`;\n",
+        "md`\n$$\n\n     x\n\n$$\n`;\n",
     );
 
     let mut mdx = BuiltinFormatters::for_markdown(mdx_options().syntax);
@@ -1341,6 +1341,15 @@ fn markdown_template_layout() {
         ..options
     };
     for layout in [options, tabs, four_spaces] {
+        let source = "md`\n    const x = 1;\n    const y = 2;\n`;\n";
+        assert_eq!(format_checked(source, parser, layout), source);
+
+        let source = "md`\n    # Setup\n    npm  ci\n    # Build\n    npm  run build\n`;\n";
+        assert_eq!(format_checked(source, parser, layout), source);
+
+        let output = format_checked("md`  Example:\n\n    npm install\n`;", parser, layout);
+        assert_eq!(output, "md`\nExample:\n\n    npm install\n`;\n");
+
         let output = format_checked("md`\n  # Title\n`;", parser, layout);
         assert_eq!(output, "md`\n  # Title\n`;\n");
 
@@ -1353,6 +1362,39 @@ fn markdown_template_layout() {
         let source = "md`\n   ~~~\n     x\n   ~~~\n`;\n";
         assert_eq!(format_checked(source, parser, layout), source);
     }
+
+    let output = format_checked("md`# Title`.toString().trim();", parser, options);
+    assert_eq!(output, "md`\n# Title\n`\n  .toString()\n  .trim();\n");
+
+    let output = format_checked("md`\n`.toString().trim();", parser, options);
+    assert_eq!(output, "md``.toString().trim();\n");
+
+    let output = format_checked("a.d(md`\n`).e(md`Title`);", parser, options);
+    assert_eq!(output, "a.d(md``).e(md`\nTitle\n`);\n");
+
+    let source = "const x=1;\nrender(html`\n<b>Hi</b>\n`, {name});\n";
+    let edit = range_edit(source, text_range(source, "Hi"), options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "const x=1;\nrender(html` <b>Hi</b> `, { name });\n"
+    );
+
+    let output = format_checked("render(1, md`Hi`, {name});", parser, options);
+    assert_eq!(output, "render(\n  1,\n  md`\nHi\n  `,\n  { name },\n);\n");
+
+    let source = "render([md`Hi`], {name});";
+    let output = format_checked(source, parser, options);
+    assert_eq!(
+        output,
+        "render(\n  [\n    md`\nHi\n    `,\n  ],\n  { name },\n);\n"
+    );
+
+    let source = "const x=1;\nrender([md`Hi`], {name});\n";
+    let edit = range_edit(source, text_range(source, "Hi"), options).unwrap();
+    assert_eq!(apply_edit(source, edit), format!("const x=1;\n{output}"));
+
+    let output = format_checked("render(md``, {name});", parser, options);
+    assert_eq!(output, "render(md``, { name });\n");
 
     let source = "function f() { return md`\n  # Title\n`; }";
     let output = format_checked(source, parser, options);
@@ -1378,6 +1420,10 @@ fn markdown_template_layout() {
     let source = "md`\n\tconst input = read();\n    const output = parse(input);\n`;";
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source}\n"));
+
+    let source = "md`~~~jsx\nconst el = <A>\\${1}</A>;\n~~~`;\n";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, source);
 }
 
 #[test]
@@ -5288,6 +5334,12 @@ fn markdown_yaml() {
     use swc_next_formatter::markdown::{FormatOptions, format};
 
     let options = FormatOptions::default();
+    let source = "```yaml\na: 1\n# comment\n\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "> ```yaml\n> a: 1\n> # comment\n>\n> ```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
     let output = format("```yaml\nmessage:   |+\n  value\n\n```\n", options).unwrap();
     assert_eq!(output, "```yaml\nmessage: |+\n  value\n\n```\n");
     assert_eq!(format(&output, options).unwrap(), output);
@@ -5947,6 +5999,11 @@ fn markdown_range_embeds() {
         .unwrap()
         .unwrap();
     assert_eq!(edit.replacement, "## title");
+
+    let source = "[^x]:\n    ```js\n    const t=`a\n\n    b`;\n    ```\n\nNote.[^x]\n";
+    let edit = markdown_edit(source, "const", options).unwrap();
+    assert_eq!(apply_edit(source, edit), source.replace("t=", "t = "));
+    assert_eq!(markdown_edit(source, "const", disabled), None);
 }
 
 #[test]
@@ -5991,20 +6048,34 @@ fn markdown_fence_dispatch() {
     use swc_next_formatter::markdown::{FormatOptions, ProseWrap, format};
 
     let mut options = FormatOptions::default();
+    let source = "```js\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "> ```js\n> ```\n\nNext.\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "> ```js\n>\n> ```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
     let source = "[^demo]:\n    ```js\n    const t=`one\n\n    two`;\n    ```\n";
     let result = format(source, options).unwrap();
     assert_eq!(
         result,
-        "[^demo]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n"
+        "[^demo]:\n    ```js\n    const t = `one\n\n    two`;\n    ```\n"
     );
     assert_eq!(format(&result, options).unwrap(), result);
 
-    let source = "> [^x]:\n>     ```js\n>     const a=1\n>     \n>     const b=2\n>     ```\n";
+    let source = "> [^x]:\n>     ```js\n>     const a=1\n>     \n>     foo( 1,2,3 )\n>     ```\n";
     let result = format(source, options).unwrap();
     assert_eq!(
         result,
-        "> [^x]:\n>     ```js\n>     const a = 1;\n>     \n>     const b = 2;\n>     ```\n"
+        "> [^x]:\n>     ```js\n>     const a = 1;\n>     \n>     foo(1, 2, 3);\n>     ```\n"
     );
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "[^x]:\n    ```js\n    const a=[1,2,3]\n    \n    foo(a)\n    ```\n";
+    let result = format(source, options).unwrap();
+    assert!(result.contains("const a = [1, 2, 3];\n    \n    foo(a);"));
     assert_eq!(format(&result, options).unwrap(), result);
 
     let source = "> [^x]: first\n>\n>     ```js\n>     const a=1\n>     ```\n";
@@ -6018,7 +6089,18 @@ fn markdown_fence_dispatch() {
     let source =
         "> [^x]:\n>     ```js\n>     function f(){const a=1;\n>\n>     const b=2;}\n>     ```\n";
     let result = format(source, options).unwrap();
-    assert!(result.contains("const a = 1;\n>     \n>       const b = 2;"));
+    assert!(result.contains("const a = 1;\n>\n>       const b = 2;"));
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "[^x]:\n    ```js\n    const t=`a\n\n    b\n    \n    c`;\n    ```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "[^x]:\n    ```yaml\n    x: 1\n    \n    msg: |-\n      hi\n    # next\n    ```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "> [^x]:\n>     ```yaml\n>     msg: |-\n>       hi\n>     # next\n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert!(result.contains("hi\n>\n>     # next"));
     assert_eq!(format(&result, options).unwrap(), result);
 
     let source = "> [^x]:\n>     ```yaml\n>     message: |+\n>       value\n>     \n>     ```\n";
@@ -6124,6 +6206,28 @@ fn markdown_fence_syntax() {
 }
 
 #[test]
+fn markdown_quotes() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let double = FormatOptions::default();
+    let mut single = double;
+    single.syntax.single_quote = true;
+
+    let source = "```js\nconst value = \"text\";\n```\n";
+    assert_eq!(format(source, double).unwrap(), source);
+    assert_eq!(
+        format(source, single).unwrap(),
+        "```js\nconst value = 'text';\n```\n"
+    );
+
+    let output = format("```tsx\nconst el = <A x=\"a\" y={\"b\"} />;\n```\n", single).unwrap();
+    assert_eq!(output, "```tsx\nconst el = <A x=\"a\" y={'b'} />;\n```\n");
+
+    let output = format("```hbs\n{{foo \"bar\"}}\n```\n", single).unwrap();
+    assert_eq!(output, "```hbs\n{{foo 'bar'}}\n```\n");
+}
+
+#[test]
 fn markdown_embedded_host() {
     use swc_next_formatter::{BuiltinFormatters, markdown};
 
@@ -6223,8 +6327,12 @@ fn markdown_front_matter_dispatch() {
         ) -> DispatchResult<Doc<'a>> {
             assert!(matches!(request.language, "yaml" | "toml"));
             let mut writer = Writer::new(context.allocator());
-            let body = self.0.strip_suffix(['\r', '\n']).unwrap_or(self.0);
-            writer.literal_text(context.allocator().alloc_str(body));
+            let body = self
+                .0
+                .strip_suffix("\r\n")
+                .or_else(|| self.0.strip_suffix(['\r', '\n']))
+                .unwrap_or(self.0);
+            writer.text_copied(body);
             Ok(DispatchOutcome::Formatted(writer.finish()))
         }
     }
@@ -6262,6 +6370,12 @@ fn markdown_front_matter_dispatch() {
     assert_eq!(body_after_formatting(source, body), original);
 
     let body = "message: |+\r  value\r\r";
+    assert_eq!(
+        body_after_formatting(source, body),
+        "message: |+\n  value\n\n"
+    );
+
+    let body = "message: |+\r\n  value\r\n\r\n";
     assert_eq!(
         body_after_formatting(source, body),
         "message: |+\n  value\n\n"

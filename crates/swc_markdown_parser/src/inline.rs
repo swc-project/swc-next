@@ -293,6 +293,18 @@ pub(super) fn hard_break_spaces(text: &[u8], dialect: Dialect) -> usize {
     }
 }
 
+// A trailing space belongs to the break even when it isn't enough
+// to make the break hard. Keep the original bytes available to visitors.
+fn line_break(text: &[u8], dialect: Dialect) -> (usize, InlineKind) {
+    let spaces = hard_break_spaces(text, dialect);
+    if spaces != 0 {
+        (spaces, InlineKind::HardBreak)
+    } else {
+        let space = dialect == Dialect::Markdown && text.ends_with(b" ");
+        (usize::from(space), InlineKind::SoftBreak)
+    }
+}
+
 /// Emit fully scanned lines and return their length in the projected paragraph.
 fn push_plain_lines(
     source: &str,
@@ -308,25 +320,19 @@ fn push_plain_lines(
         let last = index + 1 == lines.len();
         // The projection uses one logical newline even for CRLF.
         bytes += text.len() + usize::from(!last);
-        let spaces = if last {
-            0
-        } else {
-            hard_break_spaces(text, dialect)
-        };
-        let end = line.content.end - spaces as u32;
+        let ending = (!last).then(|| line_break(text, dialect));
+        let end = line.content.end - ending.as_ref().map_or(0, |(spaces, _)| *spaces as u32);
         if end > line.content.start {
             nodes.push(Inline {
                 span: Span::from(line.content.start..end),
                 kind: InlineKind::Text,
             });
         }
-        if !last {
-            let (span, kind) = if spaces > 0 {
-                (Span::from(end..line.ending().end), InlineKind::HardBreak)
-            } else {
-                (line.ending(), InlineKind::SoftBreak)
-            };
-            nodes.push(Inline { span, kind });
+        if let Some((_, kind)) = ending {
+            nodes.push(Inline {
+                span: Span::from(end..line.ending().end),
+                kind,
+            });
         }
     }
     bytes
@@ -362,7 +368,7 @@ pub(crate) fn parse<'s>(
     let urls = options.parse.syntax.extensions.autolink_literals;
     let first_marker = |bytes: &[u8]| {
         if urls {
-            marker_or_url(bytes)
+            marker_or_url(bytes, &INLINE_CANDIDATES)
         } else {
             INLINE_MARKERS.find(bytes)
         }
@@ -417,12 +423,15 @@ pub(crate) fn parse<'s>(
         return &[];
     }
     let bytes = input.text.as_bytes();
-    let (ascii, emails) = if urls {
+    let (ascii, has_at) = if urls {
         ascii_and_at(bytes)
     } else {
         (bytes.is_ascii(), false)
     };
-    let autolinks = LiteralAutolinks { urls, emails };
+    let autolinks = LiteralAutolinks {
+        urls,
+        emails: has_at && autolink::has_email_candidate(bytes),
+    };
     let budget = bytes
         .len()
         .saturating_mul(24)
@@ -458,29 +467,17 @@ pub(crate) fn parse<'s>(
         label_angles: HashMap::new(),
         link_openers: SmallVec::new(),
         inactive_links: HashMap::new(),
+        url_end: bytes.len(),
         options: options.parse,
         table_cell: options.table_cell,
         references: options.references,
         work,
-        reference_emphasis: ReferenceEmphasis::default(),
     };
     // Resume at the candidate, keeping preceding text on that line pending.
     let remaining = (start..bytes.len()).into();
-    let checkpoint = parser.store.checkpoint();
-    let retained = nodes.len();
     parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
-    if !parser.reference_emphasis.closers.is_empty() {
-        // Replay only ambiguous paragraphs, now that actual delimiter pairs are known.
-        parser.store.rewind(checkpoint);
-        parser.inactive_links.clear();
-        parser.label_angles.clear();
-        parser.work = work;
-        nodes.truncate(retained);
-        parser.reference_emphasis.replay = true;
-        parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
-    }
     let group = if parser.needs_text_merge {
-        merged_text(nodes)
+        merged_text(source, nodes)
     } else {
         nodes
     };
@@ -488,99 +485,116 @@ pub(crate) fn parse<'s>(
     group
 }
 
-/// Consecutive equal-width runs pair directly. A link label often revisits
-/// exactly the pair found by lookahead. Only index older or mixed-width runs.
+/// Like ordinary inline text, a scan costs one step per Unicode scalar.
+/// Return byte offsets, and never accept a budget boundary as a terminator.
+fn scan_until(text: &str, work: &mut usize, stop: impl Fn(char) -> bool) -> Option<usize> {
+    for (offset, ch) in text.char_indices() {
+        *work = work.checked_sub(1)?;
+        if stop(ch) {
+            return Some(offset);
+        }
+    }
+    Some(text.len())
+}
+
+/// The last match ends at the forward scan cursor. A miss leaves an empty
+/// range at that cursor. Only earlier openers need the index.
 #[derive(Default)]
 pub(super) struct RunClosers<const MARK: u8> {
-    /// Opener and closer offsets, or an empty range at the end of a failed scan.
     last: Range<usize>,
-    pairs: Option<HashMap<usize, usize>>,
+    index: Option<Box<RunIndex>>,
 }
 
 impl<const MARK: u8> RunClosers<MARK> {
     pub(super) fn closing(
         &mut self,
-        bytes: &[u8],
+        text: &str,
         start: usize,
         width: usize,
         end: usize,
+        mut steps: Option<&mut usize>,
     ) -> Option<usize> {
-        if self.pairs.is_none() && start >= self.last.end {
-            let after = start + width;
-            let Some(offset) = memchr::memchr(MARK, &bytes[after..end]) else {
+        let bytes = text.as_bytes();
+        let mut pos = start + width;
+        if pos < self.last.end {
+            if matches!(steps, Some(0)) {
+                return None;
+            }
+            if start == self.last.start {
+                return (self.last.end <= end).then_some(self.last.end - width);
+            }
+            if let Some(close) = self.indexed(bytes, start) {
+                return (close + width <= end).then_some(close);
+            }
+            pos = self.last.end;
+        }
+        while pos < end {
+            // Forward scans are disjoint. Only an explicit limit needs
+            // to count the Unicode scalars in the skipped text.
+            let next = match steps.as_deref_mut() {
+                Some(work) => Self::limited_run(text, pos, end, work),
+                None => memchr::memchr(MARK, &bytes[pos..end])
+                    .map(|n| (pos + n, run(bytes, pos + n, end))),
+            };
+            let Some((close, size)) = next else {
                 self.last = (end..end).into();
                 return None;
             };
-            let next = after + offset;
-            if run(bytes, next, bytes.len()) == width {
-                self.last = (start..next).into();
-                return (next + width <= end).then_some(next);
+            pos = close + size;
+            if bytes.get(pos) == Some(&MARK) {
+                // Neither a range nor a budget can truncate a closing run.
+                self.last = (close..close).into();
+                return None;
             }
-        } else if self.pairs.is_none() && start == self.last.start {
-            return (self.last.end + width <= end).then_some(self.last.end);
+            if size == width {
+                self.last = (start..pos).into();
+                return Some(close);
+            }
+            self.last = (pos..pos).into();
         }
-        self.indexed_closer(bytes, start)
-            .filter(|&next| next + width <= end)
+        None
     }
 
     #[cold]
-    fn indexed_closer(&mut self, bytes: &[u8], start: usize) -> Option<usize> {
-        self.pairs
-            .get_or_insert_with(|| Self::index(bytes))
-            .get(&start)
-            .copied()
+    fn limited_run(text: &str, pos: usize, end: usize, work: &mut usize) -> Option<(usize, usize)> {
+        let at = pos + scan_until(&text[pos..end], work, |ch| ch == char::from(MARK))?;
+        (at < end).then(|| (at, inline_run(text.as_bytes(), at, end, work)))
     }
 
-    fn index(bytes: &[u8]) -> HashMap<usize, usize> {
-        let mut pairs = HashMap::new();
-        let mut last = HashMap::new();
-        let mut pos = bytes.len();
-        while let Some(marker) = memchr::memrchr(MARK, &bytes[..pos]) {
-            let end = marker + 1;
-            pos = marker;
-            while pos > 0 && bytes[pos - 1] == MARK {
-                pos -= 1;
-            }
-            let width = end - pos;
-            // An escape can consume the first byte of an opener. Only complete
-            // runs can close it because the contents are literal.
-            if width > 1
-                && pos > 0
-                && bytes[pos - 1] == b'\\'
-                && let Some(&next) = last.get(&(width - 1))
-            {
-                pairs.insert(pos + 1, next);
-            }
-            if let Some(next) = last.insert(width, pos) {
-                pairs.insert(pos, next);
-            }
-        }
-        pairs
+    #[cold]
+    fn indexed(&mut self, bytes: &[u8], start: usize) -> Option<usize> {
+        let index = self.index.get_or_insert_with(Box::default);
+        index.extend::<MARK>(&bytes[..self.last.end]);
+        index.pairs.get(&start).copied()
     }
 }
 
-/// An unresolved label normally retains its source node. First expose its loose
-/// openers to the ordinary delimiter stack, then keep the label unless one of
-/// those runs actually paired beyond it.
 #[derive(Default)]
-struct ReferenceEmphasis {
-    closers: HashMap<usize, usize>,
-    replay: bool,
+struct RunIndex {
+    through: usize,
+    pairs: HashMap<usize, usize>,
+    pending: HashMap<usize, SmallVec<[usize; 1]>>,
 }
 
-impl ReferenceEmphasis {
-    fn crosses(&mut self, openers: &[Opening], after: usize) -> bool {
-        if self.replay {
-            return openers.iter().any(|opener| {
-                self.closers
-                    .get(&opener.start)
-                    .is_some_and(|&close| close >= after)
-            });
+impl RunIndex {
+    #[cold]
+    fn extend<const MARK: u8>(&mut self, bytes: &[u8]) {
+        while let Some(offset) = memchr::memchr(MARK, &bytes[self.through..]) {
+            let start = self.through + offset;
+            let width = run(bytes, start, bytes.len());
+            let openers = self.pending.entry(width).or_default();
+            for opener in openers.drain(..) {
+                self.pairs.insert(opener, start);
+            }
+            openers.push(start);
+            // An escape can consume the first byte of an opener. Only full
+            // runs can close a span because its contents are literal.
+            if width > 1 && start > 0 && bytes[start - 1] == b'\\' {
+                self.pending.entry(width - 1).or_default().push(start + 1);
+            }
+            self.through = start + width;
         }
-        for opener in openers {
-            self.closers.entry(opener.start).or_default();
-        }
-        !openers.is_empty()
+        self.through = bytes.len();
     }
 }
 
@@ -618,7 +632,23 @@ impl CandidateTarget<'_> {
 
 struct InlineRange<'a> {
     end: usize,
-    single_math: &'a mut Option<SingleMathLookahead>,
+    extensions: &'a mut ExtensionLookahead,
+}
+
+#[derive(Default)]
+struct ExtensionLookahead {
+    // Overlapping wiki openers share both the next bracket or line
+    // boundary and its eligibility in this inline range.
+    wiki: WikiLookahead,
+    single_math: Option<SingleMathLookahead>,
+    // Overlapping Liquid openers share the first possible closer.
+    liquid_misses: [Range<usize>; 2],
+}
+
+#[derive(Default)]
+struct WikiLookahead {
+    body: Range<usize>,
+    closes: bool,
 }
 
 struct SingleMathLookahead {
@@ -626,6 +656,7 @@ struct SingleMathLookahead {
     limit: usize,
     /// From the first checked body offset to the next matching closer.
     matched: Range<usize>,
+    in_code: bool,
     /// First possible label marker after the cached closer.
     next_label_marker: Option<usize>,
 }
@@ -634,7 +665,7 @@ impl InlineRange<'_> {
     fn reborrow(&mut self) -> InlineRange<'_> {
         InlineRange {
             end: self.end,
-            single_math: self.single_math,
+            extensions: self.extensions,
         }
     }
 }
@@ -677,9 +708,10 @@ struct Parser<'a> {
     label_angles: HashMap<usize, (usize, AngleKind)>,
     /// Open non-image link labels while parsing their contents.
     link_openers: SmallVec<[usize; 2]>,
-    /// Openers deactivated by an inner link stay literal when scanning resumes.
+    /// Openers deactivated by an inner link or lacking a closing bracket.
     inactive_links: HashMap<usize, InactiveLink>,
-    reference_emphasis: ReferenceEmphasis,
+    /// A still-open label suppresses bare URLs for the rest of the paragraph.
+    url_end: usize,
     work: usize,
     options: &'a ParseOptions,
     table_cell: bool,
@@ -699,17 +731,21 @@ const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
 // Scan for punctuation, so ordinary words containing H or W don't
 // interrupt the vectorized text scan. A URL prefix cannot cross a marker.
 #[inline]
-fn marker_or_url(bytes: &[u8]) -> Option<usize> {
-    let pos = INLINE_CANDIDATES.find(bytes)?;
+fn marker_or_url(bytes: &[u8], candidates: &AsciiByteSet) -> Option<usize> {
+    let pos = candidates.find(bytes)?;
     if INLINE_MARKERS.contains(bytes[pos]) {
         return Some(pos);
     }
-    scan_autolink_punctuation(bytes, pos)
+    scan_autolink_punctuation(bytes, pos, candidates)
 }
 
 // Keep the initial marker search small enough to inline in the text loop.
 #[inline(never)]
-fn scan_autolink_punctuation(bytes: &[u8], mut pos: usize) -> Option<usize> {
+fn scan_autolink_punctuation(
+    bytes: &[u8],
+    mut pos: usize,
+    candidates: &AsciiByteSet,
+) -> Option<usize> {
     // Only the plain-line check can encounter '@'. An email
     // requires a dot, so an isolated mention still counts as text.
     if bytes[pos] == b'@' {
@@ -720,7 +756,7 @@ fn scan_autolink_punctuation(bytes: &[u8], mut pos: usize) -> Option<usize> {
             return Some(begin);
         }
         let next = pos + 1;
-        pos = next + INLINE_CANDIDATES.find(&bytes[next..])?;
+        pos = next + candidates.find(&bytes[next..])?;
     }
     Some(pos)
 }
@@ -750,7 +786,9 @@ impl LiteralAutolinks {
         let scan_end = bytes
             .len()
             .min(limit.saturating_add(autolink::MAX_PREFIX - 1));
-        marker_or_url(&bytes[..scan_end])
+        // Emails were ruled out for this range. Skip all mentions in the
+        // same scan instead of probing the suffix at each '@'.
+        marker_or_url(&bytes[..scan_end], &URL_MARKERS)
             .unwrap_or(limit)
             .min(limit)
     }
@@ -763,7 +801,7 @@ impl<'a> Parser<'a> {
         prefix: usize,
         depth: usize,
         link_opener: Option<usize>,
-        autolinks: LiteralAutolinks,
+        mut autolinks: LiteralAutolinks,
         nodes: &mut PendingNodes,
     ) -> SmallVec<[Opening; 2]> {
         let Range { start, end } = span;
@@ -784,11 +822,11 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let starts = autolinks.starts();
         let mut openings = SmallVec::new();
-        let mut single_math = None;
+        let mut extensions = ExtensionLookahead::default();
         let mut wiki_targets = true;
         let mut range = InlineRange {
             end,
-            single_math: &mut single_math,
+            extensions: &mut extensions,
         };
         let mut text_start = start;
         let mut p = start + prefix;
@@ -840,20 +878,17 @@ impl<'a> Parser<'a> {
                     Some((p, p + 2, InlineKind::Escape))
                 }
                 b'\n' => {
-                    let spaces =
-                        hard_break_spaces(&bytes[text_start..p], self.options.syntax.dialect);
-                    if spaces > 0 {
-                        Some((p - spaces, p + 1, InlineKind::HardBreak))
-                    } else {
-                        Some((p, p + 1, InlineKind::SoftBreak))
-                    }
+                    let (spaces, kind) =
+                        line_break(&bytes[text_start..p], self.options.syntax.dialect);
+                    Some((p - spaces, p + 1, kind))
                 }
                 b'\x60' => {
-                    let size = run(bytes, p, end);
-                    if let Some(close) = self.ticks.closing(bytes, p, size, end) {
+                    let size = inline_run(bytes, p, end, &mut self.work);
+                    if let Some(close) = self.code_closer(p, size, end) {
                         let code = crate::CodeSpan {
                             width: size as u32,
                             table_cell: self.table_cell,
+                            dialect: self.options.syntax.dialect,
                         };
                         Some((p, close + size, InlineKind::CodeSpan(code)))
                     } else {
@@ -862,7 +897,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 b'*' | b'_' | b'~' => {
-                    let size = run(bytes, p, end);
+                    let size = inline_run(bytes, p, end, &mut self.work);
                     if self.can_delimit(bytes[p], size) {
                         let flanks = self.delimiter_flanks(p, size, bytes[p]);
                         if flanks == (false, false) {
@@ -898,7 +933,7 @@ impl<'a> Parser<'a> {
                     }
                     Some(b'[')
                         if self.options.syntax.extensions.wiki_links
-                            && let Some(wiki) = self.wiki_link(p, end) =>
+                            && let Some(wiki) = self.wiki_link(p, range.reborrow()) =>
                     {
                         let (_, next, _) = wiki;
                         if wiki_targets && matches!(bytes[..end].get(next), Some(b'(' | b']')) {
@@ -918,19 +953,42 @@ impl<'a> Parser<'a> {
                     };
                     (p, next, kind)
                 }),
-                b if autolink::EMAIL_LOCAL_BYTES.contains(b) => autolink::literal(
-                    &self.input.text[p..end],
-                    (p > start).then(|| bytes[p - 1]),
-                    autolinks,
-                    || {
-                        nodes.last().and_then(|node| {
-                            (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
-                                .then(|| span_text(self.source, node.span))
-                        })
-                    },
-                    &mut self.work,
-                )
-                .map(|size| (p, p + size, InlineKind::Autolink)),
+                b if autolink::EMAIL_LOCAL_BYTES.contains(b) => {
+                    // An opening underscore is still tentative. Parse the
+                    // address after it, then attach any unpaired prefix when
+                    // the surrounding delimiter stack is settled.
+                    let previous = (p > start).then(|| bytes[p - 1]).filter(|&ch| {
+                        ch != b'_'
+                            || p != text_start
+                            || !nodes
+                                .last()
+                                .is_some_and(|node| matches!(node.kind, InlineKind::Text))
+                    });
+                    autolink::literal(
+                        &self.input.text[p..end],
+                        previous,
+                        autolinks,
+                        || {
+                            nodes.last().and_then(|node| {
+                                (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
+                                    .then(|| span_text(self.source, node.span))
+                            })
+                        },
+                        &mut self.work,
+                    )
+                    .filter(|link| {
+                        if link.underscores == 0 {
+                            return true;
+                        }
+                        let (opens, closes) =
+                            self.delimiter_flanks(p + link.len, link.underscores, b'_');
+                        closes
+                            && self
+                                .opener(&openings, b'_', link.underscores, opens)
+                                .is_some()
+                    })
+                    .map(|link| (p, p + link.len, InlineKind::Autolink))
+                }
                 _ => None,
             };
             if let Some((begin, next, kind)) = value {
@@ -948,6 +1006,9 @@ impl<'a> Parser<'a> {
                 p = next;
             } else {
                 // Only ASCII start bytes reach the token dispatch above.
+                if p >= self.url_end {
+                    autolinks.urls = false;
+                }
                 p += 1;
                 // literal() rejects every start preceded by an ASCII letter.
                 // Charge the rest of this word without probing each letter.
@@ -1005,12 +1066,15 @@ impl<'a> Parser<'a> {
         let next = body + length;
         let label = self.input.span(body, next - 1);
         if next < end
-            && bytes[next] == b'('
+            && matches!(bytes[next], b'(' | b'[')
             && !matches!(self.inactive_links.get(&start), Some(InactiveLink::All))
             && !self
                 .references
                 .resolves_footnote(span_text(self.source, label))
-            && let Some(link) = self.explicit_link_at(next - 1, end)
+            && let Some(link) = self.explicit_link_at(next - 1, end).or_else(|| {
+                self.reference_link_at(start + 1, next - 1, end, false)
+                    .filter(|link| link.target.may_resolve(self.references))
+            })
         {
             return self.finish_link(
                 LinkContext {
@@ -1071,7 +1135,7 @@ impl<'a> Parser<'a> {
             crossed_closes: SmallVec::new(),
             range: InlineRange {
                 end: close + 1,
-                single_math: &mut None,
+                extensions: &mut ExtensionLookahead::default(),
             },
         };
         let (label_end, _) = self.scan_link_label(start + 1, &SmallVec::new(), &mut lookahead)?;
@@ -1092,22 +1156,31 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn wiki_link(&mut self, start: usize, end: usize) -> Option<(usize, usize, InlineKind)> {
+    fn wiki_link(
+        &mut self,
+        start: usize,
+        range: InlineRange<'_>,
+    ) -> Option<(usize, usize, InlineKind)> {
         let body = start + 2;
+        let end = range.end;
         if body >= end {
             return None;
         }
-        let limit = end.min(body.saturating_add(self.work));
         let bytes = self.input.text.as_bytes();
-        let stop = bytes[body..limit]
-            .iter()
-            .position(|b| matches!(b, b']' | b'\n'));
-        self.work = self
-            .work
-            .saturating_sub(stop.map_or(limit - body, |n| n + 1));
-        let close = body + stop?;
-        (close + 2 <= end
-            && &bytes[close..close + 2] == b"]]"
+        let scan = &mut range.extensions.wiki;
+        if !(scan.body.start..=scan.body.end).contains(&body) {
+            let limit = end.min(body.saturating_add(self.work));
+            let stop = memchr::memchr2(b']', b'\n', &bytes[body..limit]);
+            self.work -= stop.map_or(limit - body, |n| n + 1);
+            let close = body + stop.unwrap_or(limit - body);
+            scan.body = (body..close).into();
+            scan.closes = stop.is_some()
+                && close + 2 <= end
+                && &bytes[close..close + 2] == b"]]"
+                && !self.closes_in_code(body, close, end, false);
+        }
+        let close = scan.body.end;
+        (scan.closes
             && bytes[body..close]
                 .iter()
                 .any(|b| !matches!(b, b' ' | b'\t')))
@@ -1116,6 +1189,11 @@ impl<'a> Parser<'a> {
             close + 2,
             InlineKind::Extension(InlineExtension::WikiLink),
         ))
+    }
+
+    fn code_closer(&mut self, pos: usize, width: usize, end: usize) -> Option<usize> {
+        let steps = self.options.limits.max_inline_steps.map(|_| &mut self.work);
+        self.ticks.closing(&self.input.text, pos, width, end, steps)
     }
 
     fn delimited_inline(
@@ -1127,13 +1205,20 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let syntax = &self.options.syntax;
         if bytes[p] == b'$' {
-            let width = run(bytes, p, end);
+            let width = inline_run(bytes, p, end, &mut self.work);
             let next = match (syntax.extensions.inline_math, width) {
                 (InlineMath::Off, _) | (InlineMath::DoubleOrMore, 1) => None,
                 (InlineMath::SingleOrMore, 1) => self.single_math(p, range),
                 _ => self
                     .dollars
-                    .closing(bytes, p, width, end)
+                    .closing(
+                        &self.input.text,
+                        p,
+                        width,
+                        end,
+                        self.options.limits.max_inline_steps.map(|_| &mut self.work),
+                    )
+                    .filter(|&close| !self.closes_in_code(p + width, close, end, false))
                     .map(|close| close + width),
             };
             return match next {
@@ -1167,18 +1252,62 @@ impl<'a> Parser<'a> {
         if !liquid || p + 2 > end {
             return (p + 1, None);
         }
-        let close = match bytes[p + 1] {
-            b'{' => "}}",
-            b'%' => "%}",
+        let (index, close) = match bytes[p + 1] {
+            b'{' => (0, "}}"),
+            b'%' => (1, "%}"),
             _ => return (p + 1, None),
         };
-        match self.find(p + 2, end, close) {
-            Some(next) => (
+        let misses = &mut range.extensions.liquid_misses[index];
+        if misses.contains(&p) {
+            return (p + 1, None);
+        }
+        let next = self.find(p + 2, end, close);
+        if let Some(next) = next
+            && !self.closes_in_code(p + 2, next, end, true)
+        {
+            return (
                 next + close.len(),
                 Some(InlineKind::Extension(InlineExtension::Liquid)),
-            ),
-            None => (p + 1, None),
+            );
         }
+        *misses = (p..next.unwrap_or(end)).into();
+        (p + 1, None)
+    }
+
+    // Documentation often quotes the closing delimiter in a code span.
+    // A complete pair inside the extension is harmless, but consuming just
+    // its opener would change every subsequent backtick pairing.
+    fn closes_in_code(&mut self, mut pos: usize, close: usize, end: usize, liquid: bool) -> bool {
+        let bytes = self.input.text.as_bytes();
+        if !bytes[pos..close].contains(&b'\x60') {
+            return false;
+        }
+        while pos < close && self.work > 0 {
+            self.work -= 1;
+            match bytes[pos] {
+                b'\\' => pos += 2,
+                quote @ (b'\'' | b'"') if liquid => {
+                    // A quoted Liquid argument can itself contain backticks.
+                    pos += 1;
+                    if let Some(n) = memchr::memchr(quote, &bytes[pos..close]) {
+                        pos += n + 1;
+                    }
+                }
+                b'\x60' => {
+                    let width = inline_run(bytes, pos, close, &mut self.work);
+                    if let Some(next) = self.code_closer(pos, width, end) {
+                        if next > close {
+                            return true;
+                        }
+                        pos = next + width;
+                    } else {
+                        pos += width;
+                    }
+                }
+                _ => pos += 1,
+            }
+        }
+        false
     }
 
     fn single_math(&mut self, p: usize, range: InlineRange<'_>) -> Option<usize> {
@@ -1188,15 +1317,19 @@ impl<'a> Parser<'a> {
         if body >= end || bytes[body].is_ascii_whitespace() {
             return None;
         }
-        let scan = range.single_math.get_or_insert(SingleMathLookahead {
-            limit: end,
-            matched: Range::default(),
-            next_label_marker: None,
-        });
+        let scan = range
+            .extensions
+            .single_math
+            .get_or_insert(SingleMathLookahead {
+                limit: end,
+                matched: Range::default(),
+                in_code: false,
+                next_label_marker: None,
+            });
         // A later single-dollar opener inside the checked interval was
         // already consumed as a run, an escape or a rejected closer.
         if scan.matched.contains(&body) {
-            return Some(scan.matched.end + 1);
+            return (!scan.in_code).then_some(scan.matched.end + 1);
         }
         let limit = scan.limit;
         if body >= limit {
@@ -1208,7 +1341,7 @@ impl<'a> Parser<'a> {
             match bytes[i] {
                 b'\\' => i = (i + 2).min(end),
                 b'$' => {
-                    let count = run(bytes, i, end);
+                    let count = inline_run(bytes, i, end, &mut self.work);
                     let after = i + count;
                     if count == 1
                         && i > body
@@ -1216,8 +1349,9 @@ impl<'a> Parser<'a> {
                         && !bytes.get(after).is_some_and(u8::is_ascii_digit)
                     {
                         scan.matched = (body..i).into();
+                        scan.in_code = self.closes_in_code(body, i, end, false);
                         scan.next_label_marker = None;
-                        return Some(after);
+                        return (!scan.in_code).then_some(after);
                     }
                     i = after;
                 }
@@ -1312,11 +1446,6 @@ impl<'a> Parser<'a> {
                 break;
             };
             let opening = &mut openings[index];
-            if !self.reference_emphasis.replay
-                && let Some(close) = self.reference_emphasis.closers.get_mut(&opening.start)
-            {
-                *close = (*close).max(start);
-            }
             let count = if mark == b'~' {
                 width
             } else {
@@ -1333,7 +1462,9 @@ impl<'a> Parser<'a> {
                 self.store.rewind(opening.checkpoint);
                 InlineKind::Recovery(RecoveryReason::Nesting)
             } else {
-                let children = self.store.append(merged_text(&mut nodes[first_child..]));
+                let children = self
+                    .store
+                    .append(merged_text(self.source, &mut nodes[first_child..]));
                 if mark == b'~' {
                     InlineKind::Delete(children)
                 } else if count == 2 {
@@ -1478,6 +1609,7 @@ impl<'a> Parser<'a> {
         markers: &AsciiByteSet,
     ) -> Option<usize> {
         let bytes = self.input.text.as_bytes();
+        let mut pending = SmallVec::<[usize; 4]>::new();
         while pos < end {
             if self.work == 0 {
                 return None;
@@ -1497,17 +1629,12 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 b'\x60' => {
-                    let n = run(bytes, pos, end);
-                    pos = self
-                        .ticks
-                        .closing(bytes, pos, n, end)
-                        .map_or(pos + n, |c| c + n);
+                    let n = inline_run(bytes, pos, end, &mut self.work);
+                    pos = self.code_closer(pos, n, end).map_or(pos + n, |c| c + n);
                     continue;
                 }
                 mark @ (b'*' | b'_' | b'~') => {
-                    let limit = pos.saturating_add(self.work).saturating_add(1).min(end);
-                    let width = run(bytes, pos, limit);
-                    self.work -= width - 1;
+                    let width = inline_run(bytes, pos, end, &mut self.work);
                     if self.can_delimit(mark, width) {
                         let (can_open, can_close) = self.delimiter_flanks(pos, width, mark);
                         if can_close && self.opener(openings, mark, width, can_open).is_some() {
@@ -1531,12 +1658,34 @@ impl<'a> Parser<'a> {
                     pos = self.skip_label_extension(pos, nested, lookahead)?;
                     continue;
                 }
-                b'[' => nested += 1,
+                b'[' => {
+                    pending.push(pos);
+                    nested += 1;
+                }
                 b']' if nested == 0 => break,
-                b']' => nested -= 1,
+                b']' => {
+                    pending.pop();
+                    nested -= 1;
+                    // Brackets in a nested link's destination or title cannot
+                    // close the enclosing label.
+                    if let Some(link) = self.explicit_link_at(pos, end) {
+                        pos = link.next;
+                        continue;
+                    }
+                }
                 _ => {}
             }
             pos += 1;
+        }
+        if pos == bytes.len() && lookahead.crossed_closes.is_empty() {
+            // The same scan proved that none of these inner openers can
+            // close. Do not scan the suffix again for each literal bracket.
+            for open in pending {
+                self.inactive_links.insert(open, InactiveLink::All);
+                if bytes[open - 1] == b'!' {
+                    self.inactive_links.insert(open - 1, InactiveLink::All);
+                }
+            }
         }
         Some(pos)
     }
@@ -1559,7 +1708,7 @@ impl<'a> Parser<'a> {
                 if matches!(
                     kind,
                     Some(InlineKind::Extension(InlineExtension::Math { width: 1 }))
-                ) && let Some(scan) = lookahead.range.single_math
+                ) && let Some(scan) = &mut lookahead.range.extensions.single_math
                 {
                     // Candidate labels can resume after the same math closer.
                     // Share the plain run even when their label stacks differ.
@@ -1610,6 +1759,13 @@ impl<'a> Parser<'a> {
             range,
         };
         let (label_end, plain_label) = self.scan_link_label(open + 1, openings, &mut lookahead)?;
+        if label_end == self.input.text.len() && lookahead.crossed_closes.is_empty() {
+            self.url_end = self.url_end.min(p);
+            if image {
+                self.inactive_links.insert(open, InactiveLink::All);
+            }
+            return None;
+        }
         let link = self.select_link_target(
             open + 1,
             label_end,
@@ -1691,7 +1847,7 @@ impl<'a> Parser<'a> {
         &mut self,
         context: LinkContext,
         link: LinkCandidate<'a>,
-        emphasis_closers: &[Span],
+        mut emphasis_closers: &[Span],
     ) -> Option<(usize, usize, InlineKind)> {
         let LinkContext {
             start,
@@ -1720,7 +1876,7 @@ impl<'a> Parser<'a> {
             urls: false,
             emails: !plain_label
                 && autolinks.emails
-                && raw.contains('@')
+                && autolink::has_email_candidate(raw.as_bytes())
                 && (image || !may_resolve()),
         };
         let (label_openers, checkpoint) = if plain_label
@@ -1764,22 +1920,29 @@ impl<'a> Parser<'a> {
             }
             (openers, Some(checkpoint))
         };
-        if let CandidateTarget::Reference { kind, .. } = target {
+        if let CandidateTarget::Reference { kind, raw } = target {
             let after = pos + 1;
             let full_reference = *kind == ReferenceKind::Full;
-            let crosses_left = has_text_delimiter(&children, emphasis_closers);
+            let crosses_left = has_label_closer(self.store, &children, &mut emphasis_closers);
             let crosses_right = next < end && !label_openers.is_empty();
-            let adjacent_target =
-                full_reference && next < end && matches!(bytes[next], b'(' | b'[');
-            if (crosses_left || crosses_right || adjacent_target)
+            let adjacent_target = *kind != ReferenceKind::Shortcut
+                && next < end
+                && matches!(bytes[next], b'(' | b'[');
+            // Use the same candidate set as the ordinary inline scan. A
+            // footnote may own the opening bracket itself.
+            let competing_target = full_reference
+                && (INLINE_CANDIDATES.find(raw.as_bytes()).is_some()
+                    || self.options.syntax.extensions.footnotes && raw.starts_with('^'));
+            // Only an unresolved reference can yield to another link. Don't
+            // spend the inline budget on its neighbor before the lookup.
+            let competing = crosses_left || crosses_right || competing_target;
+            if (competing || adjacent_target)
                 && !may_resolve()
-                && (crosses_left
-                    || adjacent_target && self.overlapping_link(after, next, end)
-                    || crosses_right && self.reference_emphasis.crosses(&label_openers, next))
+                && (competing || self.overlapping_link(after, next, end))
             {
                 // The second label has already failed resolution. It may still
                 // introduce its own inline or full link when scanning resumes.
-                if full_reference {
+                if full_reference && !competing_target {
                     self.inactive_links
                         .entry(after)
                         .or_insert(InactiveLink::Shortcut);
@@ -1827,7 +1990,7 @@ impl<'a> Parser<'a> {
                 kind,
             },
         };
-        let children = self.store.append(merged_text(children));
+        let children = self.store.append(merged_text(self.source, children));
         // Each delimiter occupies one source byte, even across projected lines.
         let delimiters = |start, end| {
             let span = self.input.span(start, end);
@@ -1854,7 +2017,7 @@ impl<'a> Parser<'a> {
         )
     }
 
-    // A full reference's second label can also start a link with its own target.
+    // A second label, even an empty one, can start a link with its own target.
     // Look up that target before keeping the unresolved reference as a source node.
     fn overlapping_link(&mut self, start: usize, after: usize, end: usize) -> bool {
         if self.input.text.as_bytes()[after] == b'(' {
@@ -1908,7 +2071,7 @@ impl<'a> Parser<'a> {
         let raw = &text[raw];
         let (next, raw, kind) = match link::check_label(raw) {
             Ok(()) => (next, raw, kind),
-            Err(link::LabelError::TooLong) if kind == ReferenceKind::Full => {
+            Err(_) if kind == ReferenceKind::Full => {
                 let first = &text[label_start..close];
                 link::check_label(first).ok()?;
                 (after, first, ReferenceKind::Shortcut)
@@ -1918,10 +2081,11 @@ impl<'a> Parser<'a> {
         if !allow_shortcut && kind == ReferenceKind::Shortcut {
             return None;
         }
+        let target = CandidateTarget::Reference { raw, kind };
         Some(LinkCandidate {
             label_end: close,
             next,
-            target: CandidateTarget::Reference { raw, kind },
+            target,
         })
     }
 
@@ -1956,24 +2120,35 @@ enum AngleKind {
     Autolink,
 }
 
-/// An unpaired closer in a tentative reference label can belong to an outer run.
-fn has_text_delimiter(children: &[Inline], candidates: &[Span]) -> bool {
-    if candidates.is_empty() {
-        return false;
-    }
-    let mut candidates = candidates.iter().peekable();
-    children.iter().any(|child| {
+/// A delimiter closes earlier runs before it can open a new one. An
+/// unresolved label can hide such a closer inside a tentative emphasis
+/// pair. Walk the candidate runs and the children in source order.
+fn has_label_closer(store: &InlineStore, children: &[Inline], candidates: &mut &[Span]) -> bool {
+    for child in children {
         while candidates
-            .peek()
+            .first()
             .is_some_and(|span| span.end <= child.span.start)
         {
-            candidates.next();
+            *candidates = &candidates[1..];
         }
-        matches!(child.kind, InlineKind::Text)
-            && candidates
-                .peek()
-                .is_some_and(|span| span.start < child.span.end)
-    })
+        let Some(candidate) = candidates.first() else {
+            break;
+        };
+        if candidate.start >= child.span.end {
+            continue;
+        }
+        match child.kind {
+            InlineKind::Text => return true,
+            InlineKind::Emphasis(group) | InlineKind::Strong(group) | InlineKind::Delete(group)
+                if candidate.start <= child.span.start
+                    || has_label_closer(store, store.nodes(group), candidates) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 struct Opening {
@@ -2002,25 +2177,38 @@ fn inline_depth(store: &InlineStore, node: &Inline) -> usize {
         .unwrap_or_default()
 }
 
-/// Coalesce adjacent physical text runs before publishing a sibling group.
-fn merged_text(nodes: &mut [Inline]) -> &[Inline] {
-    let joins = |left: &Inline, right: &Inline| {
-        matches!(left.kind, InlineKind::Text)
-            && matches!(right.kind, InlineKind::Text)
-            && left.span.end == right.span.start
-    };
-    let Some(mut last) = nodes.windows(2).position(|pair| joins(&pair[0], &pair[1])) else {
+/// Coalesce adjacent physical text and unpaired email prefixes before
+/// publishing a sibling group.
+fn merged_text<'a>(source: &str, nodes: &'a mut [Inline]) -> &'a [Inline] {
+    if nodes.len() < 2 {
         return nodes;
-    };
-    for index in last + 1..nodes.len() {
-        if joins(&nodes[last], &nodes[index]) {
-            nodes[last].span.end = nodes[index].span.end;
-        } else {
-            last += 1;
-            nodes[last] = nodes[index];
-        }
     }
-    &nodes[..=last]
+    let mut written = 1;
+    for index in 1..nodes.len() {
+        let (before, rest) = nodes.split_at_mut(index);
+        let node = &mut rest[0];
+        let last = &mut before[written - 1];
+        if matches!(last.kind, InlineKind::Text) && last.span.end == node.span.start {
+            if matches!(node.kind, InlineKind::Text) {
+                last.span.end = node.span.end;
+                continue;
+            }
+            if matches!(node.kind, InlineKind::Autolink)
+                && span_text(source, last.span).ends_with('_')
+                && autolink::accepts_email_prefix(span_text(source, node.span))
+            {
+                let prefix = span_text(source, last.span).trim_end_matches('_');
+                last.span.end = last.span.start + prefix.len() as u32;
+                node.span.start = last.span.end;
+                written -= usize::from(prefix.is_empty());
+            }
+        }
+        if written != index {
+            before[written] = *node;
+        }
+        written += 1;
+    }
+    &nodes[..written]
 }
 
 pub(crate) fn starts_html_declaration(source: &str) -> bool {
@@ -2190,6 +2378,14 @@ pub fn emphasis_runs_match(
     close_can_open: bool,
 ) -> bool {
     !(open_can_close || close_can_open) || open % 3 + close % 3 != 3
+}
+
+// The caller has already charged the first marker.
+fn inline_run(bytes: &[u8], start: usize, end: usize, work: &mut usize) -> usize {
+    let limit = (start + 1).saturating_add(*work).min(end);
+    let width = run(bytes, start, limit);
+    *work -= width - 1;
+    width
 }
 
 pub(crate) fn run(bytes: &[u8], start: usize, end: usize) -> usize {

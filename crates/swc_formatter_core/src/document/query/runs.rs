@@ -210,7 +210,35 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
     if !may_join {
         return longest;
     }
+    reduce(root, may_trim, |text| {
+        contains_marker(text.as_bytes(), marker).then(|| Runs::text(text, marker))
+    })
+}
 
+pub(in super::super) fn may_join(root: Fragment<'_>, left: u8, right: u8) -> bool {
+    let may_trim = root.extended_print() || root.has_source_groups();
+    if !super::any_text(root, |text| {
+        trimmed_text(text, may_trim).as_bytes().last() == Some(&left)
+    }) {
+        return false;
+    }
+    // Each exposed edge contributes one. Only an empty fragment can
+    // pass through both edges; a bound of two allows the pair to form.
+    reduce(root, may_trim, |text| {
+        let bytes = text.as_bytes();
+        let first = usize::from(bytes.first() == Some(&right));
+        let last = usize::from(bytes.last() == Some(&left));
+        let longest = first.max(last);
+        (longest > 0).then_some(Runs {
+            first,
+            last,
+            longest,
+            ..Runs::default()
+        })
+    }) >= 2
+}
+
+fn reduce(root: Fragment<'_>, may_trim: bool, measure: impl Fn(&str) -> Option<Runs>) -> usize {
     let mut summaries = FxHashMap::<_, Runs>::default();
     let mut pending = Vec::new();
     let mut scopes = Vec::new();
@@ -230,13 +258,12 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                 | I::TextIfFlat { source, .. }
                 | I::TextIfBreak { source, .. } => {
                     let text = trimmed_text(source.as_str(), trims);
-                    if !contains_marker(text.as_bytes(), marker) {
+                    let Some(value) = measure(text) else {
                         if !text.is_empty() && matches!(item, I::Text { .. }) {
                             runs.separate();
                         }
                         continue;
-                    }
-                    let value = Runs::text(text, marker);
+                    };
                     if matches!(item, I::Text { .. }) {
                         value
                     } else {
@@ -249,7 +276,9 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                 }
                 I::StartAlignText(prefix) => {
                     // Trim can expose the end of a pending prefix before the next text.
-                    let runs = Runs::text(trimmed_text(prefix.source, trims), marker);
+                    let Some(runs) = measure(trimmed_text(prefix.source, trims)) else {
+                        continue;
+                    };
                     runs.outside(runs.last)
                 }
                 I::StartIndentIfBreak { end_offset, .. } | I::StartLineSuffix { end_offset } => {

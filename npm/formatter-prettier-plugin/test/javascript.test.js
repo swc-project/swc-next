@@ -301,6 +301,20 @@ test("single-line interpolations take their layout from the resolved nested temp
 
 test("calls select their layout from the formatted template argument", async () => {
   await checkAgainstPrettier(
+    "const v = html`\n<b>Hi</b>\n`.toString().trim();",
+    "const v = html` <b>Hi</b> `.toString().trim();\n",
+  );
+  await checkAgainstPrettier(
+    "a.d(md`\n`).e(html`\n<b>Hi</b>\n`);",
+    "a.d(md``).e(html` <b>Hi</b> `);\n",
+  );
+  await checkAgainstPrettier(
+    "a.d(md`\n`).e(md`Title`);",
+    "a.d(md``).e(md`\nTitle\n`);\n",
+  );
+  await check("html` `;", "html` `;\n");
+
+  await checkAgainstPrettier(
     "const x = a.d(css`color: red;`).e(css`margin: 0;`);",
     "const x = a\n  .d(css`\n    color: red;\n  `)\n  .e(css`\n    margin: 0;\n  `);\n",
   );
@@ -459,7 +473,16 @@ test("Markdown template margins and front matter agree across hosts", async () =
   );
   await checkTemplate('const doc = md`+++\ntitle = "Home"\n+++\n\n# Welcome`;');
   await checkTemplate("const doc = md`\n\tread();\n    parse();\n`;");
+  await check(
+    "const doc = markdown`  Example:\n\n    npm install\n`;",
+    "const doc = markdown`\nExample:\n\n    npm install\n`;\n",
+  );
   await check("md`---\n\n# Heading`", "md`\n***\n\n# Heading\n`;\n");
+  await check("md`----\n\nA   *note*.\n`;", "md`\n***\n\nA _note_.\n`;\n");
+
+  // The guest can close a header in the middle of a thematic break.
+  const source = "md`---\ntitle:   Guide\n----\n\nA   *note*.\n`;";
+  await check(source, source + "\n");
 });
 
 test("both Markdown hosts preserve the values passed to the tag", async () => {
@@ -483,6 +506,8 @@ test("both Markdown hosts preserve the values passed to the tag", async () => {
     "md`  ---\n  title: A\n  ---\n  # Title\n`",
     "md`\uFEFF---\ntitle: A\n---\n`",
     "md`    npm install\n    npm test`",
+    "md`\n    const x = 1;\n    const y = 2;\n`",
+    "md`\n    #!/bin/sh\n    # Install deps\n    npm  ci\n`",
   ]) {
     const original = values(source);
     for (const render of [format, formatNative]) {
@@ -576,6 +601,22 @@ function scssGuest(print) {
     printers: { "test-css": { print: ({ node }) => print(node.text) } },
   };
 }
+
+test("embedded layout cannot create template interpolations", async () => {
+  const source = "css`a { background: url($ {1}); }`;";
+  await check(source, source + "\n");
+
+  const mixed = "css`a { background: url($ {1}); color: ${color}; }`;";
+  await check(mixed, mixed + "\n");
+
+  const jsx = "md`~~~jsx\nconst el = <A>\\${1}</A>;\n~~~`;";
+  await check(jsx, jsx + "\n");
+
+  const guest = scssGuest(() =>
+    builders.conditionalGroup(["ok", ["$", builders.softline, "{1}"]]),
+  );
+  await check(source, source + "\n", { plugins: [javascript, guest] });
+});
 
 test("a guest must preserve every interpolation once and in source order in every layout", async () => {
   const source = "css`x:${f()} ${g()};`";

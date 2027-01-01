@@ -302,15 +302,30 @@ fn references() {
 
     assert_eq!(emphasis("*x [a *b] c*"), "*b] c*");
 
+    assert_eq!(emphasis("*foo [2*3*4]"), "*foo [2*");
+
+    assert_eq!(emphasis("*[_*<x_]"), "*[_*");
+
     assert_eq!(emphasis("![a **b][] c**"), "**b][] c**");
 
     assert_eq!(emphasis("[a _b][ref] c_"), "_b][ref] c_");
 
+    assert_eq!(emphasis("See [a][*b] c*"), "*b] c*");
+
+    assert_eq!(emphasis("See *a [b][c*]"), "*a [b][c*");
+
+    let doc = parse("Email [team][<support@example.org>].");
+    let syntax = doc.syntax();
+    let mail = syntax
+        .descendants()
+        .find(|node| node.kind == SyntaxKind::Autolink)
+        .unwrap();
+    assert_eq!(doc.text(mail.span), "<support@example.org>");
+
     let doc = parse("[a *b] c **d**");
-    assert!(matches!(
-        paragraph(&doc, &doc.blocks[0])[0].kind,
-        InlineKind::Link(_)
-    ));
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert_eq!(doc.text(nodes[0].span), "[a *b] c ");
+    assert!(matches!(nodes[1].kind, InlineKind::Strong(_)));
 
     let doc = parse("[a *b] c*\n\n[a *b]: /u");
     assert!(matches!(
@@ -404,6 +419,18 @@ fn reference_precedence() {
     }
 
     for options in [formatter_options(), ParseOptions::default()] {
+        let parsed = links("[release][not_found]", options);
+        assert_eq!(parsed, [("[not_found]", None)]);
+
+        let parsed = links("[a][*b] c*\n\n[*b]: /guide", options);
+        assert_eq!(parsed, [("[a][*b]", Some("/guide"))]);
+
+        let parsed = links("[release][](/notes)", options);
+        assert_eq!(parsed, [("[](/notes)", Some("/notes"))]);
+
+        let parsed = links("[guide][ ]\n\n[guide]: /guide", options);
+        assert_eq!(parsed, [("[guide]", Some("/guide"))]);
+
         let parsed = links("See [1][Test Text](/guide).", options);
         assert_eq!(parsed, [("[Test Text](/guide)", Some("/guide"))]);
 
@@ -732,6 +759,27 @@ fn nested_links() {
     let spans = links("[outer *[inner](/i)*](/o)");
     assert_eq!(spans, ["[inner](/i)"]);
 
+    let spans = links("[see [docs](/d \"a]b\")");
+    assert_eq!(spans, ["[docs](/d \"a]b\")"]);
+
+    let source = format!(
+        "{}then *read* `help` and [docs](/d)",
+        "x in [0, 1) and ".repeat(100)
+    );
+    let doc = parse(&source);
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(
+        nodes
+            .iter()
+            .any(|n| matches!(n.kind, InlineKind::Emphasis(_)))
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|n| matches!(n.kind, InlineKind::CodeSpan(_)))
+    );
+    assert!(matches!(nodes.last().unwrap().kind, InlineKind::Link(_)));
+
     let spans = links("[outer [inner][r]](/o)\n\n[r]: /i");
     assert_eq!(spans, ["[inner][r]"]);
 
@@ -782,6 +830,9 @@ fn autolinks() {
     ] {
         assert_eq!(links("http://localhost", options), ["http://localhost"]);
 
+        let source = "[see [notes] and https://example.org\n\nNext www.example.org";
+        assert_eq!(links(source, options), ["www.example.org"]);
+
         let source = "Release 1.2.3: 请看 HtTpS://build/docs. More at WWw.example.org.";
         assert_eq!(
             links(source, options),
@@ -793,6 +844,23 @@ fn autolinks() {
 
         let source = "cc @team: email first.last@example.org";
         assert_eq!(links(source, options), ["first.last@example.org"]);
+
+        let source = "Contact mailto:help@example.org.";
+        assert_eq!(links(source, options), ["mailto:help@example.org"]);
+
+        let source = "Chat xmpp:foo@bar.baz/txt@bin.com.";
+        assert_eq!(links(source, options), ["xmpp:foo@bar.baz/txt@bin.com"]);
+
+        let source = "Write to _support@example.org_ today.";
+        assert_eq!(links(source, options), ["support@example.org"]);
+
+        let source = "_dmarc@sub_domain.example...or";
+        assert_eq!(links(source, options), ["_dmarc@sub_domain.example"]);
+
+        assert!(links("support@example.org_", options).is_empty());
+
+        let source = "Read https://example.org/?q=\"x>y\" now";
+        assert_eq!(links(source, options), ["https://example.org/?q=\"x>y"]);
 
         assert_eq!(links("git+https://ci/repo", options), ["https://ci/repo"]);
 
@@ -1026,6 +1094,12 @@ fn inline_delimiters() {
 
 #[test]
 fn definition_paragraphs() {
+    let title = format!("\"{}end\"", "line\n".repeat(40));
+    let source = format!("[guide]: /docs\n{title}");
+    let doc = parse(&source);
+    let definition = &doc.definition("guide").unwrap().definition;
+    assert_eq!(doc.text(definition.title.unwrap()), title);
+
     let doc = parse("[a]: /b\n    code");
     assert!(matches!(doc.blocks[1].kind, BlockKind::Paragraph(_)));
 
@@ -1157,6 +1231,29 @@ fn delimited_containers() {
     let doc = parse_math("> Pricing\n$$ per service");
     assert_eq!(quoted_paragraph(&doc).lines.len(), 2);
 
+    let doc = parse_math("> Math\n$$\nx");
+    let block = quoted_paragraph(&doc);
+    assert!(block.lines[1].lazy && block.lines[2].lazy);
+
+    let doc = parse_math("> Math\n$$\nx\n$$");
+    let [quote, math] = doc.blocks.as_slice() else {
+        panic!()
+    };
+    assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
+    assert!(matches!(
+        math.kind,
+        BlockKind::Extension(BlockExtension::Math {
+            closing: Some(_),
+            ..
+        })
+    ));
+
+    let doc = parse("> Math\n$$\nx");
+    assert!(matches!(
+        doc.blocks[1].kind,
+        BlockKind::Extension(BlockExtension::Math { closing: None, .. })
+    ));
+
     let doc = parse_math("- Pricing\n$$ per service");
     let BlockKind::List(list) = &doc.blocks[0].kind else {
         panic!()
@@ -1209,6 +1306,15 @@ fn delimited_containers() {
     assert_eq!(doc.text(block.lines[2].content), "Inside.");
 
     for options in [formatter_options(), math_options()] {
+        let doc = parse_with_options("> Start a tag with\n{% followed by a keyword.", options);
+        assert!(quoted_paragraph(&doc).lines[1].lazy);
+
+        let doc = parse_with_options("- Consider the set\n{{1, 2}, 3}.", options);
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert!(list.items[0].blocks[0].lines[1].lazy);
+
         let doc = parse_with_options("> {% assign\n> name = 'Guide' %}\nOutside.", options);
         assert!(matches!(
             leaf(&doc),
@@ -1392,6 +1498,20 @@ fn footnote_references() {
     let fields = link_fields("See [^top](#toc) for details.");
     assert_eq!(fields, ("^top", "#toc"));
 
+    let doc = parse("See [^top][toc].\n\n[toc]: #contents");
+    let InlineKind::Link(id) = paragraph(&doc, &doc.blocks[0])[1].kind else {
+        panic!()
+    };
+    assert_eq!(doc.text(doc.link(id).label), "^top");
+
+    let doc = parse("See [RFC 9110][^note].\n\n[^note]: Clarification.");
+    let reference = paragraph(&doc, &doc.blocks[0])[1];
+    assert!(matches!(
+        reference.kind,
+        InlineKind::Extension(InlineExtension::Footnote { .. })
+    ));
+    assert_eq!(doc.text(reference.span), "[^note]");
+
     let fields = link_fields("See [^1](#fn-1).\n\n[^2]: Another note.");
     assert_eq!(fields, ("^1", "#fn-1"));
 
@@ -1477,6 +1597,12 @@ fn html_blocks() {
 
         let doc = parse_with_options("text\n<script/>\nmore", options);
         assert_eq!(kinds(doc.syntax()), [SyntaxKind::Paragraph]);
+
+        let doc = parse_with_options("text\n<hgroup>\nmore", options);
+        assert_eq!(kinds(doc.syntax()), [SyntaxKind::Paragraph]);
+
+        let doc = parse_with_options("<hgroup>\ntext", options);
+        assert_eq!(kinds(doc.syntax()), [SyntaxKind::Html]);
 
         let doc = parse_with_options("<div/x>\n\n# Heading", options);
         assert_eq!(
@@ -1611,6 +1737,15 @@ fn table_rows() {
     assert_eq!(table.header().len(), 2);
     assert_eq!(table.body().len(), 0);
     assert_eq!(table.rows().len(), 1);
+
+    let doc = parse("| a | x \\\\| y |\n| - | - |\n| c \\| d | e |");
+    let BlockKind::Table(table) = &doc.blocks[0].kind else {
+        panic!()
+    };
+    assert_eq!(doc.text(table.header()[1].span), r"x \\| y");
+    assert_eq!(doc.text(table.body().next().unwrap()[0].span), r"c \| d");
+    let header = doc.syntax().children()[0].children()[0];
+    assert_eq!(header.parts.len(), 3);
 }
 
 #[test]
@@ -1629,6 +1764,45 @@ fn table_boundaries() {
 
     let doc = parse("Key\n---\n");
     assert!(matches!(doc.blocks[0].kind, BlockKind::Heading(_)));
+
+    let doc = parse("|\n|-|");
+    assert_only_paragraph(&doc.blocks);
+
+    let doc = parse("||\n|-|");
+    assert!(matches!(doc.blocks[0].kind, BlockKind::Table(_)));
+
+    let doc = parse("Delimiter\n|-|\n{{\n    code");
+    assert!(matches!(&doc.blocks[0].kind, BlockKind::Table(table) if table.body().len() == 1));
+    assert!(matches!(doc.blocks[1].kind, BlockKind::IndentedCode(_)));
+
+    let doc = parse_math("Price\n|-|\n$$\n\nText");
+    assert!(matches!(&doc.blocks[0].kind, BlockKind::Table(table) if table.body().len() == 1));
+
+    let doc = parse("Key\n|-|\n{% include\nfile %}");
+    assert!(matches!(&doc.blocks[0].kind, BlockKind::Table(table) if table.body().len() == 0));
+    assert!(matches!(
+        doc.blocks[1].kind,
+        BlockKind::Extension(BlockExtension::Liquid { .. })
+    ));
+
+    let doc = parse("Changes\n2. Step | Result\n--- | ---\nrun | ok");
+    let BlockKind::Table(table) = &doc.blocks[1].kind else {
+        panic!()
+    };
+    assert_eq!(doc.text(table.header()[0].span), "2. Step");
+    assert_eq!(table.body().len(), 1);
+
+    let doc = parse("Changes\n1. Step | Result\n--- | ---");
+    assert!(matches!(doc.blocks[1].kind, BlockKind::List(_)));
+
+    let mut options = formatter_options();
+    options.syntax.extensions.description_lists = true;
+    let doc = parse_with_options("Key | Value\n--- | ---\n: text", options);
+    assert!(matches!(&doc.blocks[0].kind, BlockKind::Table(table) if table.header().len() == 2));
+
+    let doc = parse_with_options("Name | Count\n--- | ---\nApples | 2\n\n: caption", options);
+    assert!(matches!(doc.blocks[0].kind, BlockKind::Table(_)));
+    assert!(matches!(doc.blocks[2].kind, BlockKind::Paragraph(_)));
 
     let doc = parse("> a | b\n> - | -\nc | d");
     let tree = doc.syntax();
@@ -1849,6 +2023,30 @@ fn entity_events() {
 
 #[test]
 fn inline_math() {
+    let doc = parse("Use $$ to open and `$$` to close.");
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(matches!(nodes[1].kind, InlineKind::CodeSpan(_)));
+    assert_eq!(doc.text(nodes[1].span), "`$$`");
+
+    let doc = parse("Use {{ to open and `}}` to close.");
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(matches!(nodes[1].kind, InlineKind::CodeSpan(_)));
+
+    let source = format!("{}`$` then `done`", "$x ".repeat(60));
+    let doc = parse_math(&source);
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(matches!(
+        nodes.last().unwrap().kind,
+        InlineKind::CodeSpan(_)
+    ));
+
+    let doc = parse("Render {{ name | replace: \"`\", \"\" }} then `code`.");
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(matches!(
+        nodes[1].kind,
+        InlineKind::Extension(InlineExtension::Liquid)
+    ));
+
     let source = format!(
         "Prices: {}see *details* at [rates](/rates).",
         "$5, $10, $20, ".repeat(20)

@@ -9,7 +9,7 @@ use swc_next_formatter_host::{
 use super::{
     EcmaDocumentProducer, PluginDocument, ast_to_writer, prepare_document, program_formatter,
 };
-use crate::{FormatError, SyntaxOptions, formatter::EmbeddedTemplates};
+use crate::{FormatError, SyntaxOptions, TemplateCallLayout, formatter::EmbeddedTemplates};
 
 /// An invalid source selection or a failure to format its program.
 pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<FormatError>;
@@ -121,7 +121,7 @@ impl<'a> PluginRangeDocument<'a> {
     fn resolve(
         self,
         context: FormatContext<'a, '_>,
-        with_call_layouts: impl FnOnce(&'a [u32]) -> Result<Self, FormatError>,
+        with_call_layouts: impl FnOnce(&'a [TemplateCallLayout]) -> Result<Self, FormatError>,
     ) -> Result<RangeDocument<'a>, FormatError> {
         let Some(templates) = self.templates.filter(|templates| !templates.is_empty()) else {
             return Ok(self.selection);
@@ -145,18 +145,18 @@ fn prepare_range<'a>(
     span: Span,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
-    formatted_arguments: Option<&'a [u32]>,
+    call_layouts: Option<&'a [TemplateCallLayout]>,
 ) -> Result<Option<PluginRangeDocument<'a>>, FormatError> {
     let source = ast.source();
     if span.start == 0 && span.end == source.len() as u32 {
         let PluginDocument { writer, templates } =
-            prepare_document(ast, context, syntax, formatted_arguments)?;
+            prepare_document(ast, context, syntax, call_layouts)?;
         return Ok(Some(PluginRangeDocument {
             selection: RangeDocument::whole(context.allocator(), source, writer.finish()),
             templates,
         }));
     }
-    let mut formatter = program_formatter(ast, context, syntax, formatted_arguments);
+    let mut formatter = program_formatter(ast, context, syntax, call_layouts);
     let selected = formatter.format_program_range(span)?;
     Ok(selected.map(|selection| PluginRangeDocument {
         selection,
@@ -177,10 +177,32 @@ impl EcmaDocumentProducer {
         syntax: SyntaxOptions,
         formatted_arguments: Option<&'a [u32]>,
     ) -> Result<Option<PluginRangeDocument<'a>>, FormatRangeError> {
+        let layouts = formatted_arguments.map(|offsets| {
+            let mut layouts = context.allocator().vec();
+            layouts.extend(offsets.iter().map(|&start| TemplateCallLayout {
+                start,
+                release_callee: true,
+                breaks: None,
+            }));
+            layouts.into_bump_slice()
+        });
+        self.produce_range_with_template_layouts(context, source, requested, syntax, layouts)
+    }
+
+    /// Like [`Self::produce_range_for_plugin`], with independent guest break and
+    /// callee decisions. Supply layouts sorted by opening backtick byte offset.
+    pub fn produce_range_with_template_layouts<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        requested: impl Into<Range<u32>>,
+        syntax: SyntaxOptions,
+        call_layouts: Option<&'a [TemplateCallLayout]>,
+    ) -> Result<Option<PluginRangeDocument<'a>>, FormatRangeError> {
         let Some(span) = checked_span(source, requested.into())? else {
             return Ok(None);
         };
         let ast = self.parse_in(context, source)?;
-        prepare_range(ast, span, context, syntax, formatted_arguments).map_err(Into::into)
+        prepare_range(ast, span, context, syntax, call_layouts).map_err(Into::into)
     }
 }

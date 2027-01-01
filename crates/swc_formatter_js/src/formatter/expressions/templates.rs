@@ -91,13 +91,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             w.text("`");
             Ok::<_, FormatError>(())
         })?;
-        let id = self.register_template(template, language, holes)?;
-        if let Some(id) = id {
-            writer.label(id, |w| w.write_fragment(fallback));
-        } else {
-            writer.write_fragment(fallback);
-        }
-        Ok(id)
+        self.write_template_label(template, language, holes, fallback, writer)
     }
 
     fn write_ordinary_literal(

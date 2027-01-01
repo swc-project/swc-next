@@ -1,6 +1,6 @@
 import { builders, utils } from "prettier/doc";
+import { mayPrintPair } from "../marker-run.js";
 import { requestedRange } from "../range.js";
-import { frontMatterCloser } from "../front-matter.js";
 import { interpolationSlot } from "./templates.js";
 
 const {
@@ -13,7 +13,6 @@ const {
   label,
   line,
   literalline,
-  softline,
 } = builders;
 const escapeCooked = (text) =>
   text.replace(/([\\`]|\$\{)/gu, "\\$1").replaceAll("\r", "\\r");
@@ -90,7 +89,7 @@ function css({ quasis }, options) {
     });
     const body =
       quasis.length === 1 ? doc : markInterpolations(doc, marker, (s) => s);
-    return ["`", indent([hardline, body]), softline, "`"];
+    return ["`", indent([hardline, body]), hardline, "`"];
   };
 }
 
@@ -217,39 +216,24 @@ function graphql({ quasis }, options) {
 }
 
 function markdown({ quasis, margin }) {
-  const { raw, cooked } = quasis[0];
-  // A tag can read raw escape spellings as well as its cooked Markdown.
-  if (raw !== cooked && raw.replace(/\\([\\`]|\$\{)/gu, "$1") !== cooked)
-    return;
-  const lines = cooked.split("\n");
-  const { prefix: indentation, fixed } = margin;
-  // Check both sides of the margin. A second pass could strip residual
-  // code indentation as a new template margin.
-  const codeIndent = /^(?: {4}| {0,3}\t)/u;
-  const indentedCode = (rows) =>
-    rows.every((line) => !line.trim() || codeIndent.test(line));
-  const sharedMargin = cooked.startsWith("\n") && codeIndent.test(indentation);
-  if (indentation && !sharedMargin && indentedCode(lines)) return;
-  const contentLines = indentation
-    ? lines.map((line) =>
-        line.startsWith(indentation) ? line.slice(indentation.length) : line,
-      )
-    : lines;
-  if (indentedCode(contentLines)) return;
-  const closer = frontMatterCloser(contentLines[0]);
-  const frontMatter =
-    closer &&
-    contentLines.some((line, index) => index > 0 && closer.test(line));
-  if ((indentation && frontMatter) || contentLines[0].startsWith("\uFEFF"))
-    return;
-  const source = indentation ? contentLines.join("\n") : cooked;
+  const { prefix: indentation, mode } = margin;
+  if (mode === "verbatim") return;
+  const { cooked } = quasis[0];
+  const source = indentation
+    ? cooked
+        .split("\n")
+        .map((line) =>
+          line.startsWith(indentation) ? line.slice(indentation.length) : line,
+        )
+        .join("\n")
+    : cooked;
   return async (textToDoc) => {
     const doc = await textToDoc(source, {
       parser: "markdown",
       __inJsTemplate: true,
     });
     const content = mapStrings(doc, escapeCooked);
-    if (frontMatter)
+    if (mode === "frontMatter")
       return [
         "`",
         dedentToRoot(content),
@@ -258,17 +242,17 @@ function markdown({ quasis, margin }) {
       ];
     if (indentation) {
       const body = [hardline, content];
-      const aligned = fixed
-        ? dedentToRoot(align(indentation, body))
-        : indent(body);
+      const aligned =
+        mode === "fixed"
+          ? dedentToRoot(align(indentation, body))
+          : indent(body);
       return ["`", aligned, hardline, "`"];
     }
-    return ["`", literalline, dedentToRoot(content), softline, "`"];
+    return ["`", literalline, dedentToRoot(content), hardline, "`"];
   };
 }
 
-export function embedTemplate(site, options) {
-  if (site.quasis.length === 1 && !site.quasis[0].raw.trim()) return "``";
+function templatePrinter(site, options) {
   switch (site.language) {
     case "css":
       return css(site, options);
@@ -280,4 +264,21 @@ export function embedTemplate(site, options) {
     case "markdown":
       return markdown(site);
   }
+}
+
+export function embedTemplate(site, options) {
+  if (site.quasis.length === 1 && !site.quasis[0].raw.trim()) {
+    // A markup fragment can consist entirely of a significant text node.
+    if (site.language === "html" || site.language === "angular") return;
+    return "``";
+  }
+  const print = templatePrinter(site, options);
+  if (!print) return;
+  return async (textToDoc) => {
+    const doc = await print(textToDoc);
+    // Real substitutions are opaque slots until the parent inserts them.
+    // Cooked guests already escape pairs within strings. CSS uses raw text.
+    if (doc && !mayPrintPair(doc, "$", "{", site.language === "css"))
+      return doc;
+  };
 }

@@ -4,7 +4,9 @@
 
 use swc_next::js::parser::JsParserConfig as ParserConfig;
 use swc_next_bridge::bridge;
-use swc_next_formatter::js::bridge::{FormatDocOutput, JsDocOptions, RangeHost, format_range_doc};
+use swc_next_formatter::js::bridge::{
+    FormatDocOutput, JsDocOptions, RangeHost, TemplateCallLayout, format_range_doc,
+};
 use swc_next_formatter_host::InputOrigin;
 
 fn input_origin(code_fence: bool) -> InputOrigin {
@@ -57,7 +59,7 @@ pub fn format_js_range_doc_buffer_sync(
         start..end,
         RangeHost::Prettier {
             input_origin: input_origin(code_fence),
-            formatted_arguments: include_embeds.then_some(&[]),
+            call_layouts: include_embeds.then_some(&[]),
         },
     )
 }
@@ -76,12 +78,23 @@ pub fn format_js_template_call_doc_buffer_sync(
     formatted_arguments: Vec<u8>,
     code_fence: bool,
 ) -> Result<FormatDocOutput, String> {
-    let (words, rest) = formatted_arguments.as_chunks::<4>();
+    // One opening backtick offset and two independent decisions per guest.
+    let (records, rest) = formatted_arguments.as_chunks::<5>();
     if !rest.is_empty() {
-        return Err("invalid template argument offsets".into());
+        return Err("invalid template call layouts".into());
     }
-    let mut formatted: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
-    formatted.sort_unstable();
+    let mut formatted = Vec::with_capacity(records.len());
+    for &[a, b, c, d, flags] in records {
+        if flags > 3 {
+            return Err("invalid template call flags".into());
+        }
+        formatted.push(TemplateCallLayout {
+            start: u32::from_le_bytes([a, b, c, d]),
+            release_callee: flags & 1 != 0,
+            breaks: Some(flags & 2 != 0),
+        });
+    }
+    formatted.sort_unstable_by_key(|layout| layout.start);
     format_range_doc(
         source,
         parser.map(Into::into),
@@ -89,7 +102,7 @@ pub fn format_js_template_call_doc_buffer_sync(
         start..end,
         RangeHost::Prettier {
             input_origin: input_origin(code_fence),
-            formatted_arguments: Some(&formatted),
+            call_layouts: Some(&formatted),
         },
     )
 }

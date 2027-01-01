@@ -1,5 +1,6 @@
 import { builders, utils } from "prettier/doc";
 import {
+  documentEnding,
   guestOptions,
   printsCompleteDocument,
   resolveEmbeddedLanguage,
@@ -57,26 +58,17 @@ function printFrontMatter(block, body, complete) {
   let endsInDot = false;
   let hasTrim = false;
   const doc = utils.replaceEndOfLine(body);
-  const last = utils.mapDoc(doc, (part) => {
+  const last = documentEnding(doc, (part) => {
     const text = part.type === "align" ? part.n : part;
     if (typeof text === "string") {
       unsafe ||= text.includes(delimiter) || (dots && text.includes("..."));
       endsInMarker ||= text.endsWith(delimiter[0]);
       endsInDot ||= text.endsWith(".");
     }
-    if (typeof part === "string") return part ? "text" : "";
     hasTrim ||= part.type === "trim";
-    if (Array.isArray(part)) return part.findLast(Boolean) ?? "";
-    if (part.type === "fill") return part.parts.findLast(Boolean) ?? "";
-    if (part.type === "line") return part.hard ? "line" : "text";
-    if (part.type === "if-break")
-      return part.breakContents === "text"
-        ? "text"
-        : part.flatContents || part.breakContents;
-    return part.contents ?? "";
   });
   // A split marker needs an exposed end. A trim can expose one later.
-  if (unsafe) return;
+  if (unsafe || last === undefined) return;
   if ((endsInMarker || hasTrim) && longestRun(doc, delimiter[0], hasTrim) >= 3)
     return;
   if (dots && (endsInDot || hasTrim) && longestRun(doc, ".", hasTrim) >= 3)
@@ -87,7 +79,9 @@ function printFrontMatter(block, body, complete) {
     block.opening,
     builders.hardline,
     doc,
-    last && (complete || last !== "line") ? builders.literalline : "",
+    last !== "empty" && (complete || last !== "line")
+      ? builders.literalline
+      : "",
     block.closing,
   ];
 }

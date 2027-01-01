@@ -48,6 +48,25 @@ export function longestRun(doc, marker, hasTrim) {
     };
   }
 
+  return maximum(doc, text, hasTrim);
+}
+
+// Each exposed edge contributes one. Empty fragments can connect the two
+// edges, including spaces a subsequent trim may discard.
+export function mayPrintPair(doc, left, right, withinText) {
+  function text(value) {
+    value = value.trimEnd();
+    if (!value) return empty;
+    const start = Number(value.startsWith(right));
+    const end = Number(value.endsWith(left));
+    const longest =
+      withinText && value.includes(left + right) ? 2 : Math.max(start, end);
+    return { ...separator, start, end, longest };
+  }
+  return maximum(doc, text, true) >= 2;
+}
+
+function maximum(doc, text, hasTrim) {
   // mapDoc visits shared fragments only once, including all expanded states.
   const runs = utils.mapDoc(doc, (part) => {
     if (typeof part === "string") return text(part);

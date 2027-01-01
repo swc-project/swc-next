@@ -18,7 +18,8 @@ use swc_next_formatter_host::{
     TemplateDocument, TemplateQuasi, TemplateRequest, TextRequest,
 };
 use swc_next_formatter_js::{
-    EcmaDocumentProducer, FormatError, FormatErrorKind, SyntaxOptions as JsSyntaxOptions,
+    EcmaDocumentProducer, FormatError, FormatErrorKind, QuoteStyle,
+    SyntaxOptions as JsSyntaxOptions,
 };
 use swc_next_formatter_json::{
     JsonDocumentProducer, SourceKind, SyntaxOptions as JsonSyntaxOptions,
@@ -91,10 +92,18 @@ impl BuiltinFormatters {
         syntax
     }
 
-    /// Share quote and prose options with embedded YAML documents.
+    /// Share Markdown's quote and prose options with embedded languages.
     pub fn for_markdown(markdown: MarkdownSyntaxOptions) -> Self {
         Self {
             markdown,
+            js: JsSyntaxOptions {
+                quote_style: if markdown.single_quote {
+                    QuoteStyle::Single
+                } else {
+                    QuoteStyle::Double
+                },
+                ..Default::default()
+            },
             css: CssSyntaxOptions {
                 single_quote: markdown.single_quote,
                 ..Default::default()
@@ -154,7 +163,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         }
         let (lang, source_type) = match request.language {
             "handlebars" | "hbs" => {
-                let single = self.js.quote_style == swc_next_formatter_js::QuoteStyle::Single;
+                let single = self.js.quote_style == QuoteStyle::Single;
                 return Ok(swc_next_formatter_markup::handlebars_to_doc(
                     context,
                     request.source,
@@ -221,7 +230,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         context: FormatContext<'a, '_>,
         request: TemplateRequest<'a, '_>,
     ) -> DispatchResult<TemplateDocument<'a>> {
-        match (request.language, request.quasis) {
+        let result = match (request.language, request.quasis) {
             ("css", quasis) => css_template::format(context, quasis, self.css),
             ("graphql", quasis) => graphql_template::format(context, quasis, self.graphql),
             ("markdown", [quasi]) => {
@@ -243,7 +252,17 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 )
             }
             _ => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
+        }?;
+        // Cooked guests escape delimiters inside each string. Also check
+        // joins across fragments before inserting the real substitutions.
+        // Raw CSS must preserve its spelling even inside a single string.
+        if let DispatchOutcome::Formatted(guest) = &result
+            && (guest.doc.may_join_text(b'$', b'{')
+                || request.language == "css" && guest.doc.any_text(|s| s.contains("${")))
+        {
+            return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
         }
+        Ok(result)
     }
 }
 
