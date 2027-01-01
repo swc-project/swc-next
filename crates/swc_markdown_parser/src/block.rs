@@ -11,6 +11,7 @@ pub use self::delimited::{liquid_block_delimiter, starts_block_math};
 use self::html::{HtmlEnd, complete_html_tag, html_mode};
 pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
 pub use self::table::is_table_delimiter_row;
+pub(crate) use self::table::table_pipes;
 use crate::{
     Block, BlockEvent, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Dialect, Fence,
     FrontMatter, FrontMatterStyle, Heading, Ignore, ParseOptions, RecoveryReason, SourceLine,
@@ -67,6 +68,8 @@ impl<'a> PreviousModules<'a> {
 #[derive(Default)]
 struct BlockLookahead {
     delimited: DelimitedBlocks,
+    /// A delimiter can promote the last line of a longer paragraph to a header.
+    table: Option<table::Header>,
     #[cfg(feature = "mdx")]
     projected: Option<crate::mdx::Projection>,
     #[cfg(feature = "mdx")]
@@ -197,6 +200,8 @@ impl<'a> Parser<'a> {
             };
             let (n, kind) = if depth >= self.options.limits.max_nesting {
                 (rest.len(), BlockEvent::Recovery(RecoveryReason::Nesting))
+            } else if let Some(header) = lookahead.table.take() {
+                self.table(rest, header)
             } else if definition_paragraph
                 && continues_paragraph(source, line, &self.options.syntax)
             {
@@ -471,7 +476,9 @@ impl<'a> Parser<'a> {
                     if n == 1 {
                         return self.table(lines, header);
                     }
-                    // The last paragraph line is the header of the next block.
+                    // The header already passed the paragraph interruption rules.
+                    // Dispatching it again could turn a numbered cell into a list.
+                    lookahead.table = Some(header);
                     n -= 1;
                     break;
                 }
@@ -1220,6 +1227,7 @@ impl Parser<'_> {
                 if !can_continue(source, line, syntax)
                     || marker(line).is_some()
                     || setext(source, line, syntax.dialect).is_some()
+                    || is_table_header(source, line, lines.get(end + 1).copied(), syntax)
                 {
                     break;
                 }

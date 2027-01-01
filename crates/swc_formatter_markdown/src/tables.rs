@@ -42,13 +42,7 @@ impl<'a> ConditionalPadding<'a> {
 }
 
 impl<'a> Formatter<'a, '_, '_> {
-    pub(super) fn table(
-        &self,
-        block: &Block,
-        table: &Table,
-        omit_header_pipe: bool,
-        writer: &mut Writer<'a>,
-    ) {
+    pub(super) fn table(&self, block: &Block, table: &Table, writer: &mut Writer<'a>) {
         let mut widths = vec![MIN_COLUMN_WIDTH; table.header().len()];
         let mut cells = Vec::with_capacity(table.cell_count());
         for row in table.rows() {
@@ -124,11 +118,8 @@ impl<'a> Formatter<'a, '_, '_> {
                     buffer.push_str(&padding[..1 + extra]);
                 }
             };
-            let omit_pipe = header && omit_header_pipe;
             buffer.clear();
-            if !omit_pipe {
-                buffer.push('|');
-            }
+            buffer.push('|');
             for (column, cell) in row.iter().enumerate() {
                 let extra = widths[column] - cell.width;
                 let before = match table.alignment(column) {
@@ -136,18 +127,9 @@ impl<'a> Formatter<'a, '_, '_> {
                     Alignment::Center => extra / 2,
                     _ => 0,
                 };
-                // The parent counts the list marker as part of the first cell.
-                // An opening pipe would turn it into an extra column. Leading
-                // spaces would instead increase the item's continuation indent.
-                if omit_pipe && column == 0 {
-                    buffer.push_str(&cell.text);
-                    buffer.push_str("  ");
-                    pad(&mut buffer, extra);
-                } else {
-                    pad(&mut buffer, before);
-                    buffer.push_str(&cell.text);
-                    pad(&mut buffer, extra - before);
-                }
+                pad(&mut buffer, before);
+                buffer.push_str(&cell.text);
+                pad(&mut buffer, extra - before);
                 buffer.push('|');
             }
             if responsive && header && row.len() < widths.len() {

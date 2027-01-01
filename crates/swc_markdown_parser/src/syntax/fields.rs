@@ -261,18 +261,9 @@ pub(super) fn inline_parts(
 pub(super) fn row_parts(source: &str, s: Span, output: &mut Vec<SyntaxPart>) {
     let mut fields = Fields(output);
 
-    let bytes = span_bytes(source, s);
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\\' => i += 2,
-            b'|' => {
-                let start = s.start + i as u32;
-                fields.push(R::Marker, start..start + 1);
-                i += 1;
-            }
-            _ => i += 1,
-        }
+    for offset in crate::block::table_pipes(span_bytes(source, s)) {
+        let start = s.start + offset as u32;
+        fields.push(R::Marker, start..start + 1);
     }
 }
 

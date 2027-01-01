@@ -1082,6 +1082,12 @@ impl<'a> Prose<'a> {
         if self.words.len() < 2 {
             return;
         }
+        // Without a blank separator the first line terminates the table.
+        // Joining another word to it may turn it into a body row. The rest
+        // of the paragraph can still reflow normally.
+        if matches!(placement, InlinePlacement::AfterTable(_)) {
+            keep_source_break(&mut self.words[1..]);
+        }
         if self.wrap == ProseWrap::Preserve
             && !self.split_words
             && self.finish_preserved_lines(join_markers)

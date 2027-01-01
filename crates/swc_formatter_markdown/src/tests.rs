@@ -1501,34 +1501,55 @@ fn paragraph_boundaries() {
 
 #[test]
 fn nested_list_openings() {
-    let source = "- parent\n  2. | a\n     --- | ---\n     3. more\n";
+    let source = "- first\n- # Title\n  [a]: /x\n  See [a].\n";
     assert_eq!(preserve(source), source);
 
-    let source = "- parent\n  2. child\n  |---|\n";
+    let source = "- first\n- # Title\n  [a]: /x\n\n  See [a].\n";
     assert_eq!(preserve(source), source);
+
+    let source = "- first\n\n  [a]: /x\n- See [a].\n";
+    assert_eq!(preserve(source), "- first\n\n  [a]: /x\n\n- See [a].\n");
+
+    let source = "- parent\n  2. child\n  |---|\n\n  [id]: /url\n";
+    assert_eq!(
+        preserve(source),
+        "- parent\n  | 2. child |\n  | -------- |\n\n  [id]: /url\n"
+    );
+
+    let source = "- parent\n  2. | a\n     --- | ---\n     3. more\n";
+    assert_eq!(
+        preserve(source),
+        "- parent\n  | 2.  | a   |\n  | --- | --- |\n  3. more\n"
+    );
+
+    let source = "- parent\n  2. child\n  |---|\n";
+    assert_eq!(
+        preserve(source),
+        "- parent\n  | 2. child |\n  | -------- |\n"
+    );
 
     let source = "- parent\n  2. child\n  |---|\n     created in\n     1991.\n  3. one   two\n";
     assert_eq!(
         preserve(source),
-        "- parent\n  2. child\n  |---|\n     created in\n     1991.\n  3. one two\n"
+        "- parent\n  | 2. child   |\n  | ---------- |\n  | created in |\n  1991.\n  1992. one two\n"
     );
 
     let source = "- parent\n  2. child\n  |---|\n\n     next   para\n     1991.\n  3. one   two\n";
     assert_eq!(
         preserve(source),
-        "- parent\n  2. child\n  |---|\n\n     next para 1991.\n  3. one two\n"
+        "- parent\n\n  | 2. child |\n  | -------- |\n\n  next para 1991. 3. one two\n"
     );
 
     let source = "- parent\n  2. > hello\n  |---|\n  3. created in\n     1991.\n";
     assert_eq!(
         preserve(source),
-        "- parent\n  2. > hello\n  |---|\n  3. created in 1991.\n"
+        "- parent\n  | 2. > hello |\n  | ---------- |\n  3. created in 1991.\n"
     );
 
     let source = "- parent\n  02. `start\n     |---|\n      end`\n  3. next   item\n";
     assert_eq!(
         preserve(source),
-        "- parent\n  02. `start\n     |---|\n      end`\n  3. next item\n"
+        "- parent\n  | 02. `start |\n  | ---------- |\n      end`\n  3. next item\n"
     );
 
     let layout = PrintOptions::default();
@@ -1541,32 +1562,35 @@ fn nested_list_openings() {
             "- parent\n  2. Key|Val\n     ---|---\n     a|b\n  3. created in\n     1991.\n";
         assert_eq!(
             format(source, layout, syntax),
-            "- parent\n  2. Key   | Val |\n     | --- | --- |\n     | a   | b   |\n  3. created in 1991.\n"
+            "- parent\n  | 2. Key | Val |\n  | ------ | --- |\n  | a      | b   |\n  3. created in 1991.\n"
         );
     }
 
     let source = "- parent\n  2. Key | Val\n     --- | ---\n  3. next\n\n     > one   two\n";
     assert_eq!(
         preserve(source),
-        "- parent\n  2. Key   | Val |\n     | --- | --- |\n  3. next\n\n     > one two\n"
+        "- parent\n  | 2. Key | Val |\n  | ------ | --- |\n  3. next\n\n     > one two\n"
     );
 
     let source = "- parent\n  2. a|b\n     ---|---\n  3. c|d\n     ---|---\n";
     assert_eq!(
         preserve(source),
-        "- parent\n  2. a     | b   |\n     | --- | --- |\n  3. | c   | d   |\n     | --- | --- |\n"
+        "- parent\n  | 2. a | b   |\n  | ---- | --- |\n  3. | c   | d   |\n     | --- | --- |\n"
     );
 
     let source = "- parent\n  +\n  |---|\n  2. more\n";
-    assert_eq!(preserve(source), "- parent\n  *\n  |---|\n  2. more\n");
+    assert_eq!(
+        preserve(source),
+        "- parent\n  | +   |\n  | --- |\n  2. more\n"
+    );
 
     let source = "- parent\n  2.\n     |---|\n";
-    assert_eq!(preserve(source), source);
+    assert_eq!(preserve(source), "- parent\n  | 2.  |\n  | --- |\n");
 
     let source = "> - parent\n>   2. [ ] a\n>   |---|\n>      b\n>   3. [X] two   words\n";
     assert_eq!(
         preserve(source),
-        "> - parent\n>   2. [ ] a\n>   |---|\n>      b\n>   3. [x] two words\n"
+        "> - parent\n>   | 2. [ ] a |\n>   | -------- |\n>   | b        |\n>   3. [x] two words\n"
     );
 
     let source = "- parent\n  1. Key | Val\n     --- | ---\n  2. created in\n     1991.\n";
@@ -2239,6 +2263,16 @@ fn inline_markers() {
 fn tables() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
+    let reflow = SyntaxOptions {
+        prose_wrap: ProseWrap::Never,
+        ..syntax
+    };
+    let source = "- A | B\n  -|-\n  |\n  See   *details*.\n  More   text.\n";
+    assert_eq!(
+        format(source, layout, reflow),
+        "- | A   | B   |\n  | --- | --- |\n  |\n  See _details_. More text.\n"
+    );
+
     let source = "|name|number|\n|:---|---:|\n|短|3|\n";
     let result = format(source, layout, syntax);
     assert_eq!(

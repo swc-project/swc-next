@@ -1611,6 +1611,15 @@ fn table_rows() {
     assert_eq!(table.header().len(), 2);
     assert_eq!(table.body().len(), 0);
     assert_eq!(table.rows().len(), 1);
+
+    let doc = parse("| a | x \\\\| y |\n| - | - |\n| c \\| d | e |");
+    let BlockKind::Table(table) = &doc.blocks[0].kind else {
+        panic!()
+    };
+    assert_eq!(doc.text(table.header()[1].span), r"x \\| y");
+    assert_eq!(doc.text(table.body().next().unwrap()[0].span), r"c \| d");
+    let header = doc.syntax().children()[0].children()[0];
+    assert_eq!(header.parts.len(), 3);
 }
 
 #[test]
@@ -1629,6 +1638,31 @@ fn table_boundaries() {
 
     let doc = parse("Key\n---\n");
     assert!(matches!(doc.blocks[0].kind, BlockKind::Heading(_)));
+
+    let doc = parse("|\n|-|");
+    assert_only_paragraph(&doc.blocks);
+
+    let doc = parse("||\n|-|");
+    assert!(matches!(doc.blocks[0].kind, BlockKind::Table(_)));
+
+    let doc = parse("Changes\n2. Step | Result\n--- | ---\nrun | ok");
+    let BlockKind::Table(table) = &doc.blocks[1].kind else {
+        panic!()
+    };
+    assert_eq!(doc.text(table.header()[0].span), "2. Step");
+    assert_eq!(table.body().len(), 1);
+
+    let doc = parse("Changes\n1. Step | Result\n--- | ---");
+    assert!(matches!(doc.blocks[1].kind, BlockKind::List(_)));
+
+    let mut options = formatter_options();
+    options.syntax.extensions.description_lists = true;
+    let doc = parse_with_options("Key | Value\n--- | ---\n: text", options);
+    assert!(matches!(&doc.blocks[0].kind, BlockKind::Table(table) if table.header().len() == 2));
+
+    let doc = parse_with_options("Name | Count\n--- | ---\nApples | 2\n\n: caption", options);
+    assert!(matches!(doc.blocks[0].kind, BlockKind::Table(_)));
+    assert!(matches!(doc.blocks[2].kind, BlockKind::Paragraph(_)));
 
     let doc = parse("> a | b\n> - | -\nc | d");
     let tree = doc.syntax();

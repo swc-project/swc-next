@@ -55,35 +55,26 @@ pub(super) struct Header {
     alignments: SmallVec<[Alignment; 4]>,
 }
 
+// GFM splits the row before interpreting inline escapes. As in cmark-gfm,
+// a backslash directly before a pipe keeps it in the cell, even after another
+// backslash. Syntax markers must use the same boundaries as the cell parser.
+pub(crate) fn table_pipes(bytes: &[u8]) -> impl Iterator<Item = usize> + '_ {
+    memchr::memchr_iter(b'|', bytes).filter(|&i| i == 0 || bytes[i - 1] != b'\\')
+}
+
 fn for_each_cell(source: &str, span: Span, mut push: impl FnMut(Span)) {
     let span = trim(source, span);
     let bytes = span_bytes(source, span);
-    if bytes.is_empty() {
-        return;
-    }
-    let mut begin = usize::from(bytes[0] == b'|');
-    let mut p = begin;
-    while let Some(offset) = memchr::memchr2(b'\\', b'|', &bytes[p..]) {
-        p += offset;
-        match bytes[p] {
-            b'\\' if p + 1 < bytes.len() => {
-                p += 2;
-                continue;
-            }
-            b'|' => {
-                push(trim(
-                    source,
-                    span.start + begin as u32..span.start + p as u32,
-                ));
-                begin = p + 1;
-            }
-            _ => {}
+    let mut begin = span.start;
+    for offset in table_pipes(bytes) {
+        let pipe = span.start + offset as u32;
+        if offset != 0 {
+            push(trim(source, begin..pipe));
         }
-        p += 1;
+        begin = pipe + 1;
     }
-    // A lone leading pipe represents one empty cell.
-    if begin < bytes.len() || bytes == b"|" {
-        push(trim(source, span.start + begin as u32..span.end));
+    if begin < span.end {
+        push(trim(source, begin..span.end));
     }
 }
 
@@ -144,8 +135,9 @@ pub(super) fn is_body_row(source: &str, line: SourceLine, syntax: &Syntax) -> bo
         return false;
     };
     // A leading pipe cannot open an interrupting block.
-    if line.content_bytes(source).starts_with(b"|") {
-        return true;
+    if let Some(tail) = line.content_text(source).strip_prefix('|') {
+        // Even an empty cell needs two boundaries.
+        return !tail.trim_end_matches([' ', '\t']).is_empty();
     }
     can_continue(source, line, syntax)
         && list_marker(source, line, syntax.dialect).is_none()
