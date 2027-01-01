@@ -8,15 +8,20 @@ use swc_next_ecma_semantic::{
     scope::{ScopeFlags, ScopeKind},
 };
 
-use super::{BoundIdentifier, TransformCtx};
+use super::{BoundIdentifier, ScopeFrame, TransformCtx};
 
 impl TransformCtx<'_, '_> {
     /// Generate nodes in a new lexical environment without visiting an
     /// already completed subtree again.
     pub(crate) fn in_scope<R>(&mut self, scope: ScopeId, build: impl FnOnce(&mut Self) -> R) -> R {
-        self.state.scope_stack.push((self.state.path.len(), scope));
+        let previous = self.state.scope;
+        self.state.scope = ScopeFrame {
+            id: scope,
+            depth: self.state.path.len(),
+            adopt_from: None,
+        };
         let result = build(self);
-        self.state.scope_stack.pop();
+        self.state.scope = previous;
         result
     }
 

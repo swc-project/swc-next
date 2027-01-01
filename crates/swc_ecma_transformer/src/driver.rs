@@ -537,7 +537,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(parent) = TransformCtx::new(ctx).parent()
             && let Some(scope) = ctx.state.semantic.scope_of(parent)
         {
-            ctx.state.scope_stack.push((ctx.state.path.len(), scope));
+            ctx.state.push_scope(scope);
         }
         TraverseAction::Continue
     }

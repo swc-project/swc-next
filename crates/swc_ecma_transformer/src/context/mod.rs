@@ -40,7 +40,8 @@ pub(crate) struct TransformerState<'a> {
     pub(crate) convert_modules: bool,
     pub(crate) module_await: Option<Span>,
     pub(crate) diagnostics: Vec<Diagnostic>,
-    pub(crate) scope_stack: Vec<(usize, ScopeId)>,
+    scope: ScopeFrame,
+    scope_stack: Vec<ScopeFrame>,
     adopted_scopes: rustc_hash::FxHashMap<ScopeId, ScopeId>,
     pub(crate) semantic: ScopeModel<'a>,
     typescript: TypeScriptBindings<'a>,
@@ -51,43 +52,55 @@ pub(crate) struct TransformerState<'a> {
     pub(crate) used_names: Option<UidGenerator<'a>>,
 }
 
+#[derive(Clone, Copy)]
+struct ScopeFrame {
+    depth: usize,
+    id: ScopeId,
+    /// Direct children moved here still refer to their original scope.
+    adopt_from: Option<ScopeId>,
+}
+
 impl<'a> TransformerState<'a> {
     #[inline]
     pub(crate) fn enter_scope(&mut self, node: NodeId, scope: Option<ScopeId>) {
-        if !self.adopted_scopes.is_empty() {
-            self.adopt_scope_entry(node, scope);
+        if let Some(source) = self.scope.adopt_from {
+            self.adopt_scope_entry(node, scope, source);
         }
         if let Some(scope) = scope {
-            self.scope_stack.push((self.path.len(), scope));
+            self.push_scope(scope);
         }
     }
 
+    // Claim pending moves only when traversal reaches the new owner. A
+    // nested scope suspends its parent's moves until we return to it.
+    #[inline(never)]
+    pub(crate) fn push_scope(&mut self, id: ScopeId) {
+        self.scope_stack.push(self.scope);
+        self.scope = ScopeFrame {
+            id,
+            depth: self.path.len(),
+            adopt_from: self.adopted_scopes.remove(&id),
+        };
+    }
+
     #[cold]
-    fn adopt_scope_entry(&mut self, node: NodeId, scope: Option<ScopeId>) {
-        if let Some(&(_, target)) = self.scope_stack.last()
-            && let Some(&source) = self.adopted_scopes.get(&target)
-        {
-            if let Some(child) = scope {
-                if self.semantic.scope(child).parent == Some(source) {
-                    self.semantic.reparent_scope(child, target);
-                }
-            } else if let Some(id) = self.semantic.reference_of(node)
-                && self.semantic.reference(id).scope == source
-            {
-                self.semantic.move_reference_to_scope(id, source, target);
+    fn adopt_scope_entry(&mut self, node: NodeId, scope: Option<ScopeId>, source: ScopeId) {
+        if let Some(child) = scope {
+            if self.semantic.scope(child).parent == Some(source) {
+                self.semantic.reparent_scope(child, self.scope.id);
             }
+        } else if let Some(id) = self.semantic.reference_of(node)
+            && self.semantic.reference(id).scope == source
+        {
+            self.semantic
+                .move_reference_to_scope(id, source, self.scope.id);
         }
     }
 
     #[inline]
     pub(crate) fn exit_scope(&mut self) {
-        if let Some(&(depth, scope)) = self.scope_stack.last()
-            && depth == self.path.len()
-        {
-            self.scope_stack.pop();
-            if !self.adopted_scopes.is_empty() {
-                self.adopted_scopes.remove(&scope);
-            }
+        if self.scope.depth == self.path.len() {
+            self.scope = self.scope_stack.pop().expect("balanced scope traversal");
         }
     }
 
@@ -104,6 +117,11 @@ impl<'a> TransformerState<'a> {
             convert_modules: false,
             module_await: None,
             diagnostics: Vec::new(),
+            scope: ScopeFrame {
+                id: ScopeId::ROOT,
+                depth: 0,
+                adopt_from: None,
+            },
             scope_stack: Vec::with_capacity(64),
             adopted_scopes: Default::default(),
             semantic,
@@ -184,20 +202,12 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
     }
 
     pub(crate) fn current_scope(&self) -> ScopeId {
-        self.state
-            .scope_stack
-            .last()
-            .map(|&(_, scope)| scope)
-            .unwrap_or(ScopeId::ROOT)
+        self.state.scope.id
     }
 
     /// Owner of the current lexical environment and the child we entered from it.
     pub(crate) fn scope_path(&self) -> &[NodeId] {
-        let start = self
-            .state
-            .scope_stack
-            .last()
-            .map_or(0, |&(depth, _)| depth - 1);
+        let start = self.state.scope.depth.saturating_sub(1);
         &self.state.path[start..]
     }
 
