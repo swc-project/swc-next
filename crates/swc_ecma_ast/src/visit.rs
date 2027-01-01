@@ -846,7 +846,7 @@ mod tests {
 
     use crate::{
         Ast, BinaryExpression, BinaryOperator, DUMMY_SP, Expr, ExpressionStatement,
-        IdentifierReference, NodeKind, TraverseAction, TraverseMut, TraverseMutCtx,
+        IdentifierReference, NodeId, NodeKind, TraverseAction, TraverseMut, TraverseMutCtx,
         TraverseMutWith,
     };
 
@@ -910,6 +910,58 @@ mod tests {
         let b = Expr::IdentifierReference(ast.identifier_reference(DUMMY_SP, b));
         let binary = ast.binary_expression(DUMMY_SP, a, b, BinaryOperator::Add);
         ast.expression_statement(DUMMY_SP, Expr::BinaryExpression(binary))
+    }
+
+    #[test]
+    fn traverse_mut_filter() {
+        struct Replace {
+            replacement: Expr,
+            visited: Vec<NodeId>,
+        }
+
+        impl<'a> TraverseMut<'a> for Replace {
+            fn skip_node(&self, node: NodeId, _: &TraverseMutCtx<'_, 'a>) -> bool {
+                node == self.replacement.node_id()
+            }
+
+            fn enter_node(&mut self, node: NodeId, _: &mut TraverseMutCtx<'_, 'a>) {
+                self.visited.push(node);
+            }
+
+            fn enter_expr(
+                &mut self,
+                expr: Expr,
+                ctx: &mut TraverseMutCtx<'_, 'a>,
+            ) -> TraverseAction<Expr> {
+                if expr.is_binary_expression(ctx.ast) {
+                    TraverseAction::ReplaceContinue(self.replacement)
+                } else {
+                    TraverseAction::Stop
+                }
+            }
+
+            fn exit_node(&mut self, node: NodeId, _: &mut TraverseMutCtx<'_, 'a>) {
+                self.visited.push(node);
+            }
+        }
+
+        let allocator = Allocator::new();
+        // SAFETY: All handles used below belong to this AST and remain valid.
+        let mut ast = unsafe { Ast::new("", &allocator) };
+        let stmt = statement(&mut ast);
+        let binary = stmt.expression(&ast);
+        let replacement = binary.as_binary_expression(&ast).unwrap().left(&ast);
+        let mut visitor = Replace {
+            replacement,
+            visited: Vec::new(),
+        };
+        let mut ctx = TraverseMutCtx::new(&mut ast, ());
+        let action = stmt.traverse_mut_with(&mut visitor, &mut ctx);
+        assert_eq!(action, TraverseAction::Continue);
+        assert_eq!(stmt.expression(&ast), replacement);
+        let stmt = stmt.node_id();
+        let binary = binary.node_id();
+        assert_eq!(visitor.visited, [stmt, binary, binary, stmt]);
     }
 
     fn traverse(

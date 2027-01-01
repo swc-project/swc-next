@@ -1038,6 +1038,9 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
                 quote! {
                     #action_guard
                     let original = self.node_id();
+                    if traverser.skip_node(original, ctx) {
+                        return TraverseAction::Continue;
+                    }
                     traverser.enter_node(original, ctx);
                     let result = #walk(self, traverser, ctx);
                     traverser.exit_node(original, ctx);
@@ -1070,9 +1073,11 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
             },
             AstType::Primitive(_) => unreachable!(),
         };
+        // Inline the slot adapter so the caller can handle a replacement
+        // directly. Leave the larger recursive walks to the inliner.
         impls.extend(quote! {
             impl<'a, State, B> TraverseMutWith<'a, State, B> for #ty_ident {
-                #[inline]
+                #[inline(always)]
                 fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
                     self, traverser: &mut T, ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
                 ) -> TraverseAction<Self> { #body }
@@ -1091,7 +1096,7 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
         /// A descendant stop still allows ancestor exit hooks, but Continue
         /// cannot cancel the stop. Enum hooks describe the same node, so a
         /// skip, stop or replacement from an inner hook ends its remaining hooks.
-        /// Untyped node hooks always enclose the visit and return no action.
+        /// Untyped node hooks enclose each visit accepted by [`Self::skip_node`].
         /// Use a union hook such as exit_expr for changes between node kinds.
         /// Prepare semantic information before returning newly generated nodes.
         ///
@@ -1105,6 +1110,15 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
             /// TypeScript type nodes. This skips type subtrees at runtime and
             /// lets the compiler eliminate dead TypeScript traversal code.
             const VISIT_TS_TYPES: bool = true;
+
+            /// Return `true` to leave this node and its children untouched.
+            /// Runs once per owning slot, before any typed or untyped enter
+            /// hooks. A skipped node receives no exit hooks. A replacement
+            /// visited with `ReplaceContinue` gets its own check.
+            #[inline]
+            fn skip_node(&self, node: NodeId<B>, ctx: &TraverseMutCtx<'_, 'a, State, B>) -> bool {
+                false
+            }
 
             #[inline]
             fn enter_node(&mut self, node: NodeId<B>, ctx: &mut TraverseMutCtx<'_, 'a, State, B>) {}

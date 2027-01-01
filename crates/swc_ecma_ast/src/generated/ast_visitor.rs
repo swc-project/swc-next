@@ -28303,7 +28303,7 @@ fn walk_jsx_spread_child<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
 /// A descendant stop still allows ancestor exit hooks, but Continue
 /// cannot cancel the stop. Enum hooks describe the same node, so a
 /// skip, stop or replacement from an inner hook ends its remaining hooks.
-/// Untyped node hooks always enclose the visit and return no action.
+/// Untyped node hooks enclose each visit accepted by [`Self::skip_node`].
 /// Use a union hook such as exit_expr for changes between node kinds.
 /// Prepare semantic information before returning newly generated nodes.
 ///
@@ -28317,6 +28317,14 @@ pub trait TraverseMut<'a, State = (), B = Brand<'static>> {
     /// TypeScript type nodes. This skips type subtrees at runtime and
     /// lets the compiler eliminate dead TypeScript traversal code.
     const VISIT_TS_TYPES: bool = true;
+    /// Return `true` to leave this node and its children untouched.
+    /// Runs once per owning slot, before any typed or untyped enter
+    /// hooks. A skipped node receives no exit hooks. A replacement
+    /// visited with `ReplaceContinue` gets its own check.
+    #[inline]
+    fn skip_node(&self, node: NodeId<B>, ctx: &TraverseMutCtx<'_, 'a, State, B>) -> bool {
+        false
+    }
     #[inline]
     fn enter_node(&mut self, node: NodeId<B>, ctx: &mut TraverseMutCtx<'_, 'a, State, B>) {}
     #[inline]
@@ -31758,13 +31766,16 @@ pub trait TraverseMutWith<'a, State = (), B = Brand<'static>>: Sized {
     ) -> TraverseAction<Self>;
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Program<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_program(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31778,13 +31789,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Program<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Stmt<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_stmt(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31798,13 +31812,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Stmt<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Decl<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_decl(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31818,13 +31835,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Decl<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Expr<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_expr(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31838,13 +31858,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Expr<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BindingPattern<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_binding_pattern(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31858,13 +31881,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BindingPattern<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for AssignmentTarget<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_assignment_target(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31878,13 +31904,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for AssignmentTarget<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SimpleAssignmentTarget<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_simple_assignment_target(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31898,13 +31927,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SimpleAssignmentTarget<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for PropertyKey<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_property_key(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31918,13 +31950,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for PropertyKey<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ModuleExportName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_module_export_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31938,13 +31973,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ModuleExportName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Argument<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_argument(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31958,13 +31996,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Argument<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ObjectPropertyKind<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_object_property_kind(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31978,13 +32019,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ObjectPropertyKind<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ForStatementInit<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_for_statement_init(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -31998,13 +32042,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ForStatementInit<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ForStatementLeft<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_for_statement_left(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32018,13 +32065,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ForStatementLeft<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ArrowFunctionBody<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_arrow_function_body(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32038,13 +32088,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ArrowFunctionBody<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameterItem<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_formal_parameter_item(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32058,13 +32111,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameterItem<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameterPattern<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_formal_parameter_pattern(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32078,13 +32134,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameterPattern<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ClassElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_class_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32098,13 +32157,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ClassElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportDeclarationSpecifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_import_declaration_specifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32118,13 +32180,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportDeclarationSpecifier<
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportDefaultDeclarationKind<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_export_default_declaration_kind(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32138,13 +32203,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportDefaultDeclarationKin
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Super<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_super(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32158,13 +32226,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Super<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ThisExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_this_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32178,13 +32249,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ThisExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for StringLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_string_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32198,13 +32272,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for StringLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for NumericLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_numeric_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32218,13 +32295,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for NumericLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BigIntLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_big_int_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32238,13 +32318,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BigIntLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BooleanLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_boolean_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32258,13 +32341,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BooleanLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for NullLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_null_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32278,13 +32364,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for NullLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for RegExpLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_reg_exp_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32298,13 +32387,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for RegExpLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TemplateLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_template_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32318,13 +32410,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TemplateLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TemplateElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_template_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32338,13 +32433,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TemplateElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for IdentifierReference<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_identifier_reference(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32358,13 +32456,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for IdentifierReference<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for PrivateIdentifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_private_identifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32378,13 +32479,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for PrivateIdentifier<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BindingIdentifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_binding_identifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32398,13 +32502,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BindingIdentifier<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for IdentifierName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_identifier_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32418,13 +32525,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for IdentifierName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for LabelIdentifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_label_identifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32438,13 +32548,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for LabelIdentifier<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for AssignmentPattern<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_assignment_pattern(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32458,13 +32571,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for AssignmentPattern<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BindingRestElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_binding_rest_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32478,13 +32594,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BindingRestElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ArrayPattern<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_array_pattern(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32498,13 +32617,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ArrayPattern<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ObjectPattern<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_object_pattern(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32518,13 +32640,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ObjectPattern<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BindingProperty<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_binding_property(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32538,13 +32663,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BindingProperty<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BinaryExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_binary_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32558,13 +32686,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BinaryExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for LogicalExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_logical_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32578,13 +32709,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for LogicalExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ConditionalExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_conditional_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32598,13 +32732,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ConditionalExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for UnaryExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_unary_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32618,13 +32755,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for UnaryExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for UpdateExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_update_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32638,13 +32778,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for UpdateExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for AssignmentExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_assignment_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32658,13 +32801,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for AssignmentExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for VariableDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_variable_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32678,13 +32824,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for VariableDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for VariableDeclarator<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_variable_declarator(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32698,13 +32847,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for VariableDeclarator<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for IfStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_if_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32718,13 +32870,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for IfStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SwitchStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_switch_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32738,13 +32893,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SwitchStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SwitchCase<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_switch_case(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32758,13 +32916,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SwitchCase<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ForStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_for_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32778,13 +32939,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ForStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ForInStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_for_in_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32798,13 +32962,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ForInStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ForOfStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_for_of_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32818,13 +32985,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ForOfStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TryStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_try_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32838,13 +33008,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TryStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for CatchClause<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_catch_clause(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32858,13 +33031,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for CatchClause<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BreakStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_break_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32878,13 +33054,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BreakStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ContinueStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_continue_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32898,13 +33077,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ContinueStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for LabeledStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_labeled_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32918,13 +33100,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for LabeledStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ExpressionStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_expression_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32938,13 +33123,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ExpressionStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ReturnStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_return_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32958,13 +33146,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ReturnStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ThrowStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_throw_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32978,13 +33169,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ThrowStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for DebuggerStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_debugger_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -32998,13 +33192,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for DebuggerStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for EmptyStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_empty_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33018,13 +33215,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for EmptyStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Directive<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_directive(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33038,13 +33238,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Directive<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Decorator<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_decorator(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33058,13 +33261,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Decorator<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Class<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_class(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33078,13 +33284,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Class<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ClassBody<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_class_body(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33098,13 +33307,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ClassBody<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for MethodDefinition<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_method_definition(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33118,13 +33330,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for MethodDefinition<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for PropertyDefinition<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_property_definition(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33138,13 +33353,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for PropertyDefinition<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for StaticBlock<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_static_block(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33158,13 +33376,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for StaticBlock<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Function<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_function(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33178,13 +33399,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Function<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for FunctionBody<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_function_body(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33198,13 +33422,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for FunctionBody<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for BlockStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_block_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33218,13 +33445,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for BlockStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for WhileStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_while_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33238,13 +33468,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for WhileStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for DoWhileStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_do_while_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33258,13 +33491,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for DoWhileStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for WithStatement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_with_statement(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33278,13 +33514,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for WithStatement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameters<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_formal_parameters(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33298,13 +33537,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameters<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameter<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_formal_parameter(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33318,13 +33560,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameter<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameterRest<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_formal_parameter_rest(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33338,13 +33583,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for FormalParameterRest<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ArrayExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_array_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33358,13 +33606,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ArrayExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ObjectExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_object_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33378,13 +33629,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ObjectExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SpreadElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_spread_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33398,13 +33652,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SpreadElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ObjectProperty<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_object_property(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33418,13 +33675,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ObjectProperty<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ParenthesizedExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_parenthesized_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33438,13 +33698,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ParenthesizedExpression<B> 
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ArrowFunctionExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_arrow_function_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33458,13 +33721,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ArrowFunctionExpression<B> 
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SequenceExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_sequence_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33478,13 +33744,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SequenceExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for MemberExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_member_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33498,13 +33767,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for MemberExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for CallExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_call_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33518,13 +33790,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for CallExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ChainExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_chain_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33538,13 +33813,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ChainExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TaggedTemplateExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_tagged_template_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33558,13 +33836,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TaggedTemplateExpression<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for NewExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_new_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33578,13 +33859,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for NewExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for AwaitExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_await_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33598,13 +33882,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for AwaitExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for YieldExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_yield_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33618,13 +33905,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for YieldExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for MetaProperty<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_meta_property(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33638,13 +33928,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for MetaProperty<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_import_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33658,13 +33951,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_import_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33678,13 +33974,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportSpecifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_import_specifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33698,13 +33997,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportSpecifier<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportDefaultSpecifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_import_default_specifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33718,13 +34020,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportDefaultSpecifier<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportNamespaceSpecifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_import_namespace_specifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33738,13 +34043,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportNamespaceSpecifier<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportAttribute<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_import_attribute(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33758,13 +34066,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ImportAttribute<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportNamedDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_export_named_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33778,13 +34089,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportNamedDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportDefaultDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_export_default_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33798,13 +34112,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportDefaultDeclaration<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportAllDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_export_all_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33818,13 +34135,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportAllDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportSpecifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_export_specifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33838,13 +34158,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for ExportSpecifier<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Hashbang<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_hashbang(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33858,7 +34181,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Hashbang<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -33868,6 +34191,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsType<B> {
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33881,13 +34207,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33901,13 +34230,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsQualifiedNameLeft<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_qualified_name_left(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33921,13 +34253,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsQualifiedNameLeft<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsImportTypeQualifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_import_type_qualifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33941,13 +34276,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsImportTypeQualifier<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeQueryExprName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_query_expr_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33961,13 +34299,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeQueryExprName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -33981,13 +34322,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTupleElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_tuple_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34001,13 +34345,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTupleElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34021,13 +34368,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypePredicateName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_predicate_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34041,13 +34391,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypePredicateName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsEnumMemberName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_enum_member_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34061,13 +34414,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsEnumMemberName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_module_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34081,13 +34437,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleBody<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_module_body(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34101,13 +34460,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleBody<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleReference<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_module_reference(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34121,13 +34483,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleReference<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsFunction<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_function(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34141,13 +34506,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsFunction<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsMethodDefinition<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_method_definition(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34161,7 +34529,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsMethodDefinition<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeAnnotation<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -34171,6 +34539,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeAnnotation<B> {
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_annotation(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34184,13 +34555,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeAnnotation<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsAnyKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_any_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34204,13 +34578,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsAnyKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsUnknownKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_unknown_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34224,13 +34601,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsUnknownKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNeverKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_never_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34244,13 +34624,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNeverKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsVoidKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_void_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34264,13 +34647,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsVoidKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNullKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_null_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34284,13 +34670,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNullKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsUndefinedKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_undefined_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34304,13 +34693,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsUndefinedKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsStringKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_string_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34324,13 +34716,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsStringKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNumberKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_number_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34344,13 +34739,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNumberKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsBigIntKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_big_int_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34364,13 +34762,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsBigIntKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsBooleanKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_boolean_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34384,13 +34785,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsBooleanKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsSymbolKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_symbol_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34404,13 +34808,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsSymbolKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsObjectKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_object_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34424,13 +34831,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsObjectKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIntrinsicKeyword<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_intrinsic_keyword(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34444,13 +34854,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIntrinsicKeyword<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsThisType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_this_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34464,13 +34877,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsThisType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeReference<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_reference(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34484,13 +34900,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeReference<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsQualifiedName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_qualified_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34504,13 +34923,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsQualifiedName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeQuery<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_query(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34524,13 +34946,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeQuery<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsImportType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_import_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34544,13 +34969,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsImportType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeParameter<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_parameter(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34564,7 +34992,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeParameter<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeParameterDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -34574,6 +35002,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeParameterDeclaration<
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_parameter_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34587,7 +35018,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeParameterDeclaration<
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeParameterInstantiation<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -34597,6 +35028,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeParameterInstantiatio
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_parameter_instantiation(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34610,13 +35044,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeParameterInstantiatio
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsLiteralType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_literal_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34630,13 +35067,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsLiteralType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTemplateLiteralType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_template_literal_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34650,13 +35090,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTemplateLiteralType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsArrayType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_array_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34670,13 +35113,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsArrayType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIndexedAccessType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_indexed_access_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34690,13 +35136,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIndexedAccessType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTupleType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_tuple_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34710,13 +35159,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTupleType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNamedTupleMember<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_named_tuple_member(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34730,13 +35182,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNamedTupleMember<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsOptionalType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_optional_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34750,13 +35205,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsOptionalType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsRestType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_rest_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34770,13 +35228,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsRestType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsJsDocNullableType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_js_doc_nullable_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34790,13 +35251,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsJsDocNullableType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsJsDocNonNullableType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_js_doc_non_nullable_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34810,13 +35274,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsJsDocNonNullableType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsJsDocUnknownType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_js_doc_unknown_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34830,13 +35297,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsJsDocUnknownType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsUnionType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_union_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34850,13 +35320,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsUnionType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIntersectionType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_intersection_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34870,13 +35343,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIntersectionType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsConditionalType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_conditional_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34890,13 +35366,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsConditionalType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInferType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_infer_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34910,13 +35389,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInferType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeOperator<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_operator(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34930,13 +35412,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeOperator<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsParenthesizedType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_parenthesized_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34950,13 +35435,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsParenthesizedType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsFunctionType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_function_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34970,13 +35458,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsFunctionType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsConstructorType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_constructor_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -34990,13 +35481,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsConstructorType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypePredicate<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_predicate(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35010,13 +35504,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypePredicate<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeLiteral<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_literal(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35030,13 +35527,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeLiteral<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsMappedType<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_mapped_type(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35050,13 +35550,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsMappedType<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsPropertySignature<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_property_signature(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35070,13 +35573,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsPropertySignature<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsMethodSignature<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_method_signature(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35090,13 +35596,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsMethodSignature<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsCallSignatureDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_call_signature_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35110,13 +35619,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsCallSignatureDeclaration<
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsConstructSignatureDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_construct_signature_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35130,7 +35642,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsConstructSignatureDeclara
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIndexSignature<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -35140,6 +35652,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIndexSignature<B> {
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_index_signature(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35153,7 +35668,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIndexSignature<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeAliasDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -35163,6 +35678,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeAliasDeclaration<B> {
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_alias_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35176,7 +35694,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeAliasDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInterfaceDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -35186,6 +35704,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInterfaceDeclaration<B> {
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_interface_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35199,13 +35720,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInterfaceDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInterfaceBody<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_interface_body(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35219,13 +35743,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInterfaceBody<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInterfaceHeritage<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_interface_heritage(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35239,7 +35766,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInterfaceHeritage<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsClassImplements<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -35249,6 +35776,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsClassImplements<B> {
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_class_implements(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35262,13 +35792,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsClassImplements<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsEnumDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_enum_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35282,13 +35815,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsEnumDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsEnumBody<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_enum_body(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35302,13 +35838,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsEnumBody<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsEnumMember<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_enum_member(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35322,13 +35861,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsEnumMember<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_module_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35342,13 +35884,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleBlock<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_module_block(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35362,7 +35907,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsModuleBlock<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsGlobalDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -35372,6 +35917,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsGlobalDeclaration<B> {
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_global_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35385,13 +35933,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsGlobalDeclaration<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsParameterProperty<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_parameter_property(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35405,7 +35956,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsParameterProperty<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsThisParameter<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -35415,6 +35966,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsThisParameter<B> {
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_this_parameter(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35428,13 +35982,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsThisParameter<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsAsExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_as_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35448,13 +36005,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsAsExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsSatisfiesExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_satisfies_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35468,13 +36028,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsSatisfiesExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeAssertion<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_type_assertion(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35488,13 +36051,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsTypeAssertion<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNonNullExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_non_null_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35508,13 +36074,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNonNullExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInstantiationExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_instantiation_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35528,13 +36097,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsInstantiationExpression<B
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsExportAssignment<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_export_assignment(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35548,7 +36120,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsExportAssignment<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNamespaceExportDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -35558,6 +36130,9 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNamespaceExportDeclaratio
             return TraverseAction::Continue;
         }
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_namespace_export_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35571,13 +36146,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsNamespaceExportDeclaratio
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsImportEqualsDeclaration<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_import_equals_declaration(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35591,13 +36169,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsImportEqualsDeclaration<B
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsExternalModuleReference<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_external_module_reference(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35611,13 +36192,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsExternalModuleReference<B
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIndexSignatureParameter<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_ts_index_signature_parameter(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35631,13 +36215,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for TsIndexSignatureParameter<B
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxElementName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_element_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35651,13 +36238,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxElementName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxMemberExpressionObject<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_member_expression_object(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35671,13 +36261,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxMemberExpressionObject<B
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxAttributeName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_attribute_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35691,13 +36284,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxAttributeName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxAttributeItem<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_attribute_item(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35711,13 +36307,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxAttributeItem<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxAttributeValue<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_attribute_value(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35731,13 +36330,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxAttributeValue<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35751,13 +36353,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxChild<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_child(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35771,13 +36376,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxChild<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35791,13 +36399,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxOpeningElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_opening_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35811,13 +36422,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxOpeningElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxClosingElement<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_closing_element(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35831,13 +36445,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxClosingElement<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxFragment<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_fragment(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35851,13 +36468,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxFragment<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxOpeningFragment<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_opening_fragment(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35871,13 +36491,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxOpeningFragment<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxClosingFragment<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_closing_fragment(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35891,13 +36514,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxClosingFragment<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxIdentifier<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_identifier(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35911,13 +36537,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxIdentifier<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxNamespacedName<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_namespaced_name(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35931,13 +36560,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxNamespacedName<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxMemberExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_member_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35951,13 +36583,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxMemberExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxAttribute<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_attribute(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35971,13 +36606,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxAttribute<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxSpreadAttribute<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_spread_attribute(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -35991,13 +36629,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxSpreadAttribute<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxExpressionContainer<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_expression_container(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -36011,13 +36652,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxExpressionContainer<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxEmptyExpression<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_empty_expression(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -36031,13 +36675,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxEmptyExpression<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxText<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_text(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -36051,13 +36698,16 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxText<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxSpreadChild<B> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
         ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
     ) -> TraverseAction<Self> {
         let original = self.node_id();
+        if traverser.skip_node(original, ctx) {
+            return TraverseAction::Continue;
+        }
         traverser.enter_node(original, ctx);
         let result = walk_mut_jsx_spread_child(self, traverser, ctx);
         traverser.exit_node(original, ctx);
@@ -36071,7 +36721,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for JsxSpreadChild<B> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Directive<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36092,7 +36742,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Directive<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Stmt<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36113,7 +36763,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Stmt<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Hashbang<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36126,7 +36776,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Hashbang<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TemplateElement<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36147,7 +36797,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TemplateElement<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Expr<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36168,7 +36818,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Expr<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<BindingPattern<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36181,7 +36831,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<BindingPattern<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Option<BindingPattern<B>>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36202,7 +36852,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Option<BindingPatt
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<BindingRestElement<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36215,7 +36865,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<BindingRestElement<B
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<BindingProperty<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36236,7 +36886,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<BindingProperty<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<VariableDeclarator<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36257,7 +36907,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<VariableDeclarator
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsTypeAnnotation<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36270,7 +36920,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsTypeAnnotation<B>>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Expr<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36283,7 +36933,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Expr<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Stmt<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36296,7 +36946,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Stmt<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<SwitchCase<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36317,7 +36967,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<SwitchCase<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<ForStatementInit<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36330,7 +36980,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<ForStatementInit<B>>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<CatchClause<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36343,7 +36993,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<CatchClause<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<BlockStatement<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36356,7 +37006,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<BlockStatement<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<LabelIdentifier<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36369,7 +37019,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<LabelIdentifier<B>> 
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Decorator<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36390,7 +37040,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Decorator<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<BindingIdentifier<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36403,7 +37053,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<BindingIdentifier<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsTypeParameterDeclaration<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36416,7 +37066,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsTypeParameterDecla
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsTypeParameterInstantiation<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36429,7 +37079,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsTypeParameterInsta
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsClassImplements<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36450,7 +37100,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsClassImplements<
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ClassElement<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36471,7 +37121,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ClassElement<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsThisParameter<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36484,7 +37134,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsThisParameter<B>> 
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<FormalParameterItem<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36505,7 +37155,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<FormalParameterIte
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<FormalParameterRest<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36518,7 +37168,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<FormalParameterRest<
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Argument<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36531,7 +37181,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Argument<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Option<Argument<B>>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36552,7 +37202,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Option<Argument<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ObjectPropertyKind<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36573,7 +37223,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ObjectPropertyKind
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Argument<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36594,7 +37244,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<Argument<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ImportDeclarationSpecifier<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36615,7 +37265,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ImportDeclarationS
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ImportAttribute<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36636,7 +37286,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ImportAttribute<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Decl<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36649,7 +37299,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<Decl<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ExportSpecifier<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36670,7 +37320,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<ExportSpecifier<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<StringLiteral<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36683,7 +37333,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<StringLiteral<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<ModuleExportName<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36696,7 +37346,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<ModuleExportName<B>>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsImportTypeQualifier<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36709,7 +37359,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsImportTypeQualifie
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsType<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36722,7 +37372,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsType<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsTypeParameter<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36743,7 +37393,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsTypeParameter<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsType<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36764,7 +37414,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsType<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsTupleElement<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36785,7 +37435,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsTupleElement<B>>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsTypeElement<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36806,7 +37456,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsTypeElement<B>> 
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsIndexSignatureParameter<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36827,7 +37477,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsIndexSignaturePa
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsInterfaceHeritage<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36848,7 +37498,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsInterfaceHeritag
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsEnumMember<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36869,7 +37519,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<TsEnumMember<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsTypeLiteral<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36882,7 +37532,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsTypeLiteral<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsModuleBody<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36895,7 +37545,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<TsModuleBody<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<JsxChild<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36916,7 +37566,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<JsxChild<B>> {
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<JsxClosingElement<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36929,7 +37579,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<JsxClosingElement<B>
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<JsxAttributeItem<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
@@ -36950,7 +37600,7 @@ impl<'a, State, B> TraverseMutWith<'a, State, B> for SubRange<JsxAttributeItem<B
     }
 }
 impl<'a, State, B> TraverseMutWith<'a, State, B> for Option<JsxAttributeValue<B>> {
-    #[inline]
+    #[inline(always)]
     fn traverse_mut_with<T: ?Sized + TraverseMut<'a, State, B>>(
         self,
         traverser: &mut T,
