@@ -6,6 +6,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::TypeScriptLowerer;
+use crate::Feature;
 
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
     pub(crate) fn lower_parameter_properties(
@@ -27,6 +28,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         }
 
         self.prepend_parameter_property_fields(body, &properties);
+        self.ctx.activate(Feature::ClassFields);
         self.ctx.index_allocations();
         Some((function, properties))
     }

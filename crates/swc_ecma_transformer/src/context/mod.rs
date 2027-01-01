@@ -2,6 +2,7 @@
 //! references as they build nodes. The driver attaches queued statements
 //! and class members when it leaves their containers.
 
+use crate::{Feature, features::ActiveFeatures};
 use swc_next_ecma_ast::{
     Ast, Diagnostic, GetSpan, NodeId, NodeKindData, ScopeId, Span, Stmt, TraverseMutCtx,
 };
@@ -34,6 +35,7 @@ pub(crate) use uid::{UidGenerator, write_u64_decimal};
 /// Configuration, caches and pending work for a single transform.
 /// Plug-ins access state through the context's mutation APIs.
 pub(crate) struct TransformerState<'a> {
+    pub(crate) features: ActiveFeatures,
     pub(crate) path: Vec<NodeId>,
     pub(crate) convert_modules: bool,
     pub(crate) module_await: Option<Span>,
@@ -89,9 +91,14 @@ impl<'a> TransformerState<'a> {
         }
     }
 
-    pub(crate) fn new(semantic: Semantic<'a>, used_names: Option<UidGenerator<'a>>) -> Self {
+    pub(crate) fn new(
+        semantic: Semantic<'a>,
+        used_names: Option<UidGenerator<'a>>,
+        features: ActiveFeatures,
+    ) -> Self {
         let (semantic, typescript) = ScopeModel::with_typescript(semantic);
         Self {
+            features,
             typescript,
             path: Vec::with_capacity(64),
             convert_modules: false,
@@ -116,6 +123,17 @@ pub struct TransformCtx<'c, 'a> {
 }
 
 impl<'c, 'a> TransformCtx<'c, 'a> {
+    #[inline]
+    pub(crate) fn active(&self, feature: Feature) -> bool {
+        self.state.features.contains(feature)
+    }
+
+    /// Make newly emitted syntax visible to later hooks in the same walk.
+    #[inline]
+    pub(crate) fn activate(&mut self, feature: Feature) {
+        self.state.features.activate(feature);
+    }
+
     pub(crate) fn new(ctx: &'c mut TraverseMutCtx<'_, 'a, TransformerState<'a>>) -> Self {
         Self {
             ast: ctx.ast,

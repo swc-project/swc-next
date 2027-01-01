@@ -1,6 +1,6 @@
 transform_v2 * babel
 ========================
-Positive Passed: 721/4519 (15.95%)
+Positive Passed: 722/4519 (15.98%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/4519 (0.00%)
 Skipped: 2657/4519 (58.80%)
@@ -23,7 +23,6 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/re
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/types/LogicalExpression/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/instantiation-expression-callee-tag-parentheses/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/instantiation-expression-new-callee-minified/input.js - transformed output differs from expected output
-Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/types-union-single-member/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-helper-create-class-features-plugin/test/fixtures/replace-supers/method/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-helper-fixtures/test/fixtures/task-files/suite/with-output/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-proposal-decorators/test/fixtures/2023-11-accessors--to-es2015/context-name/input.js - transformed output differs from expected output

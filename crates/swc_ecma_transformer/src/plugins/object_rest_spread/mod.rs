@@ -11,7 +11,8 @@ pub(crate) use home::HomeObjects;
 pub(crate) use rest::{Rest, assignment_has_rest};
 
 use swc_next_ecma_ast::{
-    Argument, DUMMY_SP, Expr, GetSpan, ObjectExpression, ObjectPropertyKind, PropertyKind, SubRange,
+    Argument, Ast, DUMMY_SP, Expr, GetSpan, ObjectExpression, ObjectPropertyKind, PropertyKind,
+    SubRange,
 };
 
 use crate::{
@@ -22,10 +23,15 @@ use crate::{
 #[cfg(feature = "checks")]
 crate::checks::feature_checks! {
     ObjectRestSpread => ObjectPattern(ast, pattern) { pattern.rest(ast).is_some() }
-    ObjectRestSpread => ObjectExpression(ast, object) {
-        object.properties(ast).iter()
-            .any(|slot| ast.get_node_in_sub_range(slot).is_spread_element(ast))
-    }
+    ObjectRestSpread => ObjectExpression(ast, object) { has_spread(object, ast) }
+}
+
+/// A spread in an argument or array is already valid in ES2015.
+pub(crate) fn has_spread<B>(object: ObjectExpression<B>, ast: &Ast<'_, B>) -> bool {
+    object
+        .properties(ast)
+        .iter()
+        .any(|slot| ast.get_node_in_sub_range(slot).is_spread_element(ast))
 }
 
 /// Share the property ranges with the input. Each spread starts a new

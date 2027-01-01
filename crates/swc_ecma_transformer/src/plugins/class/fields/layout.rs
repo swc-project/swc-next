@@ -32,7 +32,7 @@ impl<'a> Layout<'a> {
         ctx: &mut TransformCtx<'_, 'a>,
     ) -> Option<Self> {
         let fields = options.lower_class_fields();
-        let methods = options.should_lower(Feature::PrivateMethods);
+        let methods = ctx.active(Feature::PrivateMethods);
         let decorators = options.decorators.is_some();
         if !fields && !methods && !decorators {
             return None;
@@ -88,8 +88,7 @@ impl<'a> Layout<'a> {
         // A lowered private method must be branded before every field.
         // A static block on a platform without fields cannot use a
         // synthetic private field as its fallback.
-        let lower = fields
-            && (layout.fields || layout.blocks && options.should_lower(Feature::StaticBlocks))
+        let lower = fields && (layout.fields || layout.blocks && ctx.active(Feature::StaticBlocks))
             || methods && layout.private_methods
             || layout.decorated;
         lower.then_some(layout)

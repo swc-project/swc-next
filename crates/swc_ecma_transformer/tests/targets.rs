@@ -7,7 +7,7 @@ use swc_next::js::{
 };
 use swc_next_allocator::Allocator;
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use swc_next_ecma_transformer::{Feature, FeatureSet, TransformerOptions, normalize::Normalizer};
+use swc_next_ecma_transformer::{Feature, FeatureSet, Transformer, TransformerOptions};
 
 fn transform(source: &str, config: Value) -> JsOutput {
     let options = serde_json::from_value(json!({"transformer": config})).unwrap();
@@ -360,7 +360,33 @@ fn needs_transform(source: &str, options: &TransformerOptions) -> bool {
     let mut input =
         Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
     assert!(input.diagnostics.is_empty());
-    Normalizer::prepare(&mut input.ast, options)
+    Transformer::prepare(&mut input.ast, options).is_some()
+}
+
+#[test]
+fn sequences() {
+    let output = transform("call(((a, b), (c, d)), e)", json!({}));
+    assert!(output.code.contains("call((a, b, c, d), e)"));
+
+    let es2018 = json!({"target": "es2018"});
+    let output = transform("call(obj?.x, (a, /*keep*/ (b, c)), d)", es2018);
+    assert!(output.code.contains("(a, /*keep*/ b, c), d"));
+}
+
+#[test]
+fn retained_types() {
+    let config =
+        json!({"filename": "input.ts", "transformer": {"typescript": false, "target": "es2018"}});
+    let options: JsTransformApiOptions = serde_json::from_value(config).unwrap();
+
+    let input = "type T = | ((A | B) & (C & D))";
+    let output = transform_js_v2(input, options.clone()).unwrap();
+    assert!(output.code.contains(input));
+
+    let input = "const size = data?.size as (1_000 | (2_000 | 3_000))";
+    let output = transform_js_v2(input, options).unwrap();
+    assert!(!output.code.contains("?."));
+    assert!(output.code.contains("as (1000 | (2000 | 3000))"));
 }
 
 #[test]

@@ -9,7 +9,10 @@
 
 use swc_next_ecma_ast::{AssignmentExpression, AssignmentOperator, Expr, GetSpan, LogicalOperator};
 
-use crate::context::{AssignmentOrder, TransformCtx};
+use crate::{
+    Feature,
+    context::{AssignmentOrder, TransformCtx},
+};
 
 #[cfg(feature = "checks")]
 crate::checks::feature_checks! {
@@ -31,6 +34,9 @@ pub(crate) fn lower(node: AssignmentExpression, ctx: &mut TransformCtx<'_, '_>) 
         _ => return None,
     };
     let read = ctx.split_assignment(node, AssignmentOrder::ReadFirst)?;
+    if operator == LogicalOperator::NullishCoalescing {
+        ctx.activate(Feature::NullishCoalescing);
+    }
     let write = Expr::AssignmentExpression(node);
     Some(ctx.add_node(|ast| ast.expr_logical_expression(node.span(ast), read, write, operator)))
 }

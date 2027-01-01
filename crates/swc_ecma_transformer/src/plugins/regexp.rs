@@ -73,7 +73,8 @@ fn flag_features(flags: &str) -> impl Iterator<Item = Feature> + '_ {
 
 /// A cheap upper bound on syntax in the literal. Only the lowering hook
 /// needs to distinguish real groups from escapes and character classes.
-pub(crate) fn record(regex: RegExpLiteral, ast: &Ast<'_>, present: &mut FeatureSet) {
+pub(crate) fn features(regex: RegExpLiteral, ast: &Ast<'_>) -> FeatureSet {
+    let mut present = FeatureSet::empty();
     let flags = ast.get_utf8(regex.flags(ast));
     for flag in flag_features(flags) {
         present.insert(flag);
@@ -91,6 +92,7 @@ pub(crate) fn record(regex: RegExpLiteral, ast: &Ast<'_>, present: &mut FeatureS
     if flags.contains(['u', 'v']) && pattern.contains('\\') {
         present.insert(Feature::UnicodePropertyRegex);
     }
+    present
 }
 
 pub(crate) fn lower(

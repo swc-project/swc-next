@@ -15,7 +15,7 @@ use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
     DecoratorOptions, DefineOptions, FeatureSet, JsxOptions, ModuleFormat, ModuleOptions,
     PolyfillMode, PolyfillOptions, ReactRefreshOptions, ResolvedTarget, Transformer,
-    TransformerOptions, TypeScriptOptions, normalize::Normalizer,
+    TransformerOptions, TypeScriptOptions,
 };
 use swc_next_ecma_transformer_v1::{
     Transformer as TransformerV1, TransformerOptions as TransformerV1Options,
@@ -683,10 +683,10 @@ transform_benchmark! {
     fn bench_transform_v2(input: TransformInput<TransformerOptions>) -> Vec<Diagnostic> {
         let (ast, options) = black_box(input);
         // Every case enables TypeScript and JSX, including plain JavaScript inputs.
-        assert!(Normalizer::prepare(ast, &options));
+        let transformer = Transformer::prepare(ast, &options).unwrap();
         let analyzed = analyze(ast, AnalyzeOptions::default());
         debug_assert!(analyzed.diagnostics.is_empty());
-        let diagnostics = Transformer::transform_for_emit(analyzed.semantic, options);
+        let diagnostics = transformer.transform_for_emit(analyzed.semantic);
         debug_assert!(diagnostics.is_empty(), "{diagnostics:?}");
         black_box(diagnostics)
     }

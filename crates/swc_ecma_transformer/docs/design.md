@@ -15,13 +15,20 @@ and rewrite the props object. Exit hooks see completed children. A replacement
 root reaches later hooks at that node without another walk of its children.
 
 ```text
-parse → normalize → [analyze] → [shared lowering] → [module conversion] → emit
+parse → prepare → [analyze] → [shared lowering] → [module conversion] → emit
 ```
 
-[Normalization](../src/normalize.rs) records syntax on the input tree. Those
-facts can let a file skip lowering. They cannot rule out work inside the
-visitor. The props spread above can first appear as JavaScript during JSX
-lowering. Analysis may also be needed independently for diagnostics.
+The parser keeps parentheses for V2. [Preparation](../src/normalize.rs)
+scans the node table before binding, removes expression parentheses and
+flattens nested comma expressions. Retained TypeScript types keep their
+grouping. A file that only needs numeric separators removed or directive
+strings escaped can go straight to emission.
+
+The same scan [records syntax](../src/normalize/syntax.rs) across the file,
+including syntax after the first rewrite. The scan can restrict itself to
+parentheses and sequences when nothing consumes the other facts.
+[`Transformer::prepare`](../src/lib.rs) returns a transformer for this file
+only when more work remains. Diagnostics can still require analysis.
 
 ## Decisions at each node
 
@@ -30,15 +37,21 @@ Editions and engine queries both produce a set of native capabilities.
 [Overrides](../../swc/src/js/transformer/v2.rs) can request or suppress a
 rewrite without changing that set.
 
+The initial switches are the intersection of the features found in the
+file and the rewrites requested by the target and options. The target
+can be shared across files. Each file has its own switches.
+
 The driver fixes the order of hooks. Each node reaches the relevant hooks
 in that order, with no separate plug-in selection step. A hook can skip its
 own rewrite while the visitor continues into the children. Related features
 can decide together when the necessary information becomes available.
 
-For example, lowering `x ??= value` for a local binding can produce
-`x ?? (x = value)`. If the target also lacks `??`, the next applicable hook
-lowers the new expression to a conditional. The [isolated example](../examples/logical_assignment)
-keeps `??`. The [target tests](../tests/targets.rs) exercise both outcomes.
+A hook that produces new syntax can activate its lowering for subsequent
+hooks. For example, [logical assignment](../src/plugins/logical_assignment.rs)
+can turn `x ??= value` into `x ?? (x = value)` and activate nullish coalescing.
+The next hook at the same node lowers `??` only if the target and overrides
+request it. The [isolated example](../examples/logical_assignment) keeps
+`??`. The [execution tests](../tests/execute.rs) exercise both outcomes.
 
 [Assumptions](../src/assumptions.rs) describe which behavior the program
 can give up. For example, assignment to a public field may invoke an inherited

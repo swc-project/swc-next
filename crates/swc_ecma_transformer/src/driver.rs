@@ -1,37 +1,39 @@
 //! Hook order is part of the transformer. Only the hooks for the current
 //! node run, and skipping a rewrite leaves its children and scope intact.
 use swc_next_ecma_ast::{
-    ArrayPattern, ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BigIntLiteral,
-    BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassBody, Decl,
-    Directive, DoWhileStatement, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement,
-    ForOfStatement, ForStatement, FormalParameter, FormalParameterRest, FormalParameters, Function,
-    FunctionBody, IfStatement, JsxClosingElement, JsxOpeningElement, LabeledStatement,
-    LogicalOperator, MemberExpression, MethodDefinition, NewExpression, NodeId, NodeKindData,
-    NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    SpreadElement, StaticBlock, Stmt, SwitchCase, SwitchStatement, TaggedTemplateExpression,
-    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
-    VariableDeclaration, VariableDeclarator, WhileStatement, WithStatement,
+    ArrayPattern, ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BindingProperty,
+    BlockStatement, CallExpression, CatchClause, Class, ClassBody, Decl, DoWhileStatement,
+    ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement, ForOfStatement, ForStatement,
+    FormalParameter, FormalParameterRest, FormalParameters, Function, FunctionBody, IfStatement,
+    JsxClosingElement, JsxOpeningElement, LabeledStatement, LogicalOperator, MemberExpression,
+    MethodDefinition, NewExpression, NodeId, NodeKindData, ObjectPattern, ObjectProperty, Program,
+    PropertyDefinition, PropertyKey, SpreadElement, StaticBlock, Stmt, SwitchCase, SwitchStatement,
+    TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
+    TsModuleBlock, VariableDeclaration, VariableDeclarator, WhileStatement, WithStatement,
 };
 
 use crate::{
-    Assumptions, Feature, TransformInput, TransformerOptions, TransformerReturn,
+    Assumptions, DecoratorOptions, Feature, FeatureSet, TransformInput, Transformer,
+    TransformerOptions, TransformerReturn,
     context::{ContainerOwner, TransformCtx, TransformerState},
+    features::ActiveFeatures,
+    normalize::Syntax,
     plugins::{
         async_functions::AsyncFunctions,
         bigint,
-        class::{Classes, Output as ClassOutput},
+        class::{self, Classes, Output as ClassOutput},
         define::Defines,
         explicit_resource_management::Resources,
-        exponentiation, export_namespace_from, json_strings, logical_assignment,
-        nested_rest_binding, nullish_coalescing, numeric_separator, object_rest_spread,
-        optional_catch_binding, optional_chaining, polyfill, react, regexp,
-        template_literal_revision, typescript,
+        exponentiation, export_namespace_from, logical_assignment, nested_rest_binding,
+        nullish_coalescing, object_rest_spread, optional_catch_binding, optional_chaining,
+        polyfill, react, regexp, template_literal_revision, typescript,
     },
 };
 
 type Context<'c, 'a> = TraverseMutCtx<'c, 'a, TransformerState<'a>>;
 
 pub(crate) struct Driver<'o, 'a> {
+    syntax: Syntax,
     options: &'o TransformerOptions,
     async_functions: AsyncFunctions,
     classes: Classes<'a>,
@@ -40,7 +42,8 @@ pub(crate) struct Driver<'o, 'a> {
     polyfills: Option<polyfill::Usage>,
     rest: object_rest_spread::Rest,
     homes: object_rest_spread::HomeObjects,
-    resources: Resources,
+    resources: Option<Resources>,
+    decorators: Option<DecoratorOptions>,
     react: Option<react::React<'o>>,
     typescript: Option<Box<typescript::TypeScript<'a>>>,
     #[cfg(test)]
@@ -50,7 +53,8 @@ pub(crate) struct Driver<'o, 'a> {
 }
 
 impl<'o, 'a> Driver<'o, 'a> {
-    pub(crate) fn new(options: &'o TransformerOptions) -> Self {
+    pub(crate) fn new(prepared: Transformer<'o>) -> Self {
+        let Transformer { options, syntax } = prepared;
         Self {
             options,
             async_functions: AsyncFunctions::default(),
@@ -63,7 +67,14 @@ impl<'o, 'a> Driver<'o, 'a> {
                 .and_then(polyfill::PolyfillOptions::usage),
             rest: object_rest_spread::Rest::new(options),
             homes: object_rest_spread::HomeObjects::default(),
-            resources: Resources::default(),
+            // Even native `await using` participates in module suspension
+            // and can require rewriting inside a lowered async function.
+            resources: syntax
+                .present
+                .contains(Feature::ExplicitResourceManagement)
+                .then(Resources::default),
+            decorators: options.decorators.filter(|_| syntax.decorators),
+            syntax,
             react: None,
             typescript: None,
             #[cfg(test)]
@@ -76,8 +87,9 @@ impl<'o, 'a> Driver<'o, 'a> {
     fn finish_body(&mut self, owner: NodeId, ctx: &mut Context<'_, 'a>) {
         let mut ctx = TransformCtx::new(ctx);
         ctx.inject_statements_to(owner);
-        self.resources
-            .exit_body(owner, &self.async_functions, &mut ctx);
+        if let Some(resources) = &mut self.resources {
+            resources.exit_body(owner, &self.async_functions, &mut ctx);
+        }
     }
 
     pub(crate) fn transform(
@@ -96,7 +108,7 @@ impl<'o, 'a> Driver<'o, 'a> {
                 settings,
                 &mut input,
                 dependencies,
-                self.options.decorators,
+                self.decorators,
                 self.options.define.is_some(),
             ))
         });
@@ -111,7 +123,11 @@ impl<'o, 'a> Driver<'o, 'a> {
             ..
         } = input;
         let program = ast.root_program();
-        let mut state = TransformerState::new(semantic, used_names);
+        let mut state = TransformerState::new(
+            semantic,
+            used_names,
+            ActiveFeatures::new(self.options.lowering(), self.syntax.present),
+        );
         state.convert_modules =
             ast.is_module() && self.options.module.format != crate::ModuleFormat::Preserve;
         // SAFETY: The input owns the analyzed tree. All handles come from
@@ -136,7 +152,11 @@ impl<'o, 'a> Driver<'o, 'a> {
             diagnostics,
             ..
         } = ctx.state;
-        if output_model && (converted || self.resources.changed() || self.rest.isolated) {
+        if output_model
+            && (converted
+                || self.resources.as_ref().is_some_and(Resources::changed)
+                || self.rest.isolated)
+        {
             let (_, rebuilt) = swc_next_ecma_semantic::analyze(&*ast, Default::default())
                 .semantic
                 .into_parts();
@@ -228,46 +248,10 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: PropertyKey,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<PropertyKey> {
-        if self.options.should_lower(Feature::BigInt)
+        if ctx.state.features.contains(Feature::BigInt)
             && let Some(key) = bigint::key(node, &mut TransformCtx::new(ctx))
         {
             return TraverseAction::ReplaceSkip(key);
-        }
-        TraverseAction::Continue
-    }
-
-    fn exit_directive(
-        &mut self,
-        node: Directive,
-        ctx: &mut Context<'_, 'a>,
-    ) -> TraverseAction<Directive> {
-        if self.options.should_lower(Feature::JsonStrings) {
-            json_strings::lower(node, ctx.ast);
-        }
-        TraverseAction::Continue
-    }
-
-    fn exit_numeric_literal(
-        &mut self,
-        node: NumericLiteral,
-        ctx: &mut Context<'_, 'a>,
-    ) -> TraverseAction<NumericLiteral> {
-        if self.options.should_lower(Feature::NumericSeparator) {
-            numeric_separator::number(node, ctx.ast);
-        }
-        TraverseAction::Continue
-    }
-
-    fn exit_big_int_literal(
-        &mut self,
-        node: BigIntLiteral,
-        ctx: &mut Context<'_, 'a>,
-    ) -> TraverseAction<BigIntLiteral> {
-        // BigInt lowering removes separators when building the constructor argument.
-        if self.options.should_lower(Feature::NumericSeparator)
-            && !self.options.should_lower(Feature::BigInt)
-        {
-            numeric_separator::bigint(node, ctx.ast);
         }
         TraverseAction::Continue
     }
@@ -291,7 +275,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(usage) = &mut self.polyfills {
             usage.iterators();
         }
-        if self.options.should_lower(Feature::NestedRestBinding) {
+        if ctx.state.features.contains(Feature::NestedRestBinding) {
             self.rest.exit_array_pattern(node, &TransformCtx::new(ctx));
         }
         TraverseAction::Continue
@@ -313,7 +297,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: ObjectPattern,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ObjectPattern> {
-        if self.options.should_lower(Feature::ObjectRestSpread) {
+        if self.syntax.object_rest && ctx.state.features.contains(Feature::ObjectRestSpread) {
             self.rest.exit_object_pattern(node, &TransformCtx::new(ctx));
         }
         TraverseAction::Continue
@@ -335,12 +319,14 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: VariableDeclaration,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<VariableDeclaration> {
-        self.resources.declaration(
-            node,
-            self.options,
-            &self.async_functions,
-            &mut TransformCtx::new(ctx),
-        );
+        if let Some(resources) = &mut self.resources {
+            resources.declaration(
+                node,
+                self.options,
+                &self.async_functions,
+                &mut TransformCtx::new(ctx),
+            );
+        }
         if self.rest.has_patterns() {
             self.rest
                 .exit_variable_declaration(node, &mut TransformCtx::new(ctx));
@@ -353,7 +339,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: FormalParameters,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<FormalParameters> {
-        let split_tail = self.options.should_lower(Feature::NestedRestBinding)
+        let split_tail = ctx.state.features.contains(Feature::NestedRestBinding)
             && nested_rest_binding::in_parameters(node, ctx.ast);
         if split_tail || self.rest.has_parameters(node) {
             let mut ctx = TransformCtx::new(ctx);
@@ -398,8 +384,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if is_await {
             TransformCtx::new(ctx).observe_await(node);
         }
-        self.resources
-            .exit_loop(node, &self.async_functions, &mut TransformCtx::new(ctx));
+        if let Some(resources) = &mut self.resources {
+            resources.exit_loop(node, &self.async_functions, &mut TransformCtx::new(ctx));
+        }
         if self.rest.has_patterns()
             && let Some((left, body)) = self.rest.exit_loop(
                 node.left(ctx.ast),
@@ -442,8 +429,12 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(usage) = &mut self.polyfills {
             usage.function(node.r#async(ctx.ast));
         }
-        self.async_functions
-            .enter_function(node, self.options, &mut TransformCtx::new(ctx));
+        const ASYNC: FeatureSet =
+            FeatureSet::of(&[Feature::AsyncFunctions, Feature::AsyncGenerators]);
+        if self.async_functions.has_frames() || ctx.state.features.intersects(ASYNC) {
+            self.async_functions
+                .enter_function(node, self.options, &mut TransformCtx::new(ctx));
+        }
         TraverseAction::Continue
     }
 
@@ -458,8 +449,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(usage) = &mut self.polyfills {
             usage.function(node.r#async(ctx.ast));
         }
-        self.async_functions
-            .enter_arrow(node, self.options, &mut TransformCtx::new(ctx));
+        if self.async_functions.has_frames() || ctx.state.features.contains(Feature::AsyncFunctions)
+        {
+            self.async_functions
+                .enter_arrow(node, self.options, &mut TransformCtx::new(ctx));
+        }
         TraverseAction::Continue
     }
 
@@ -469,8 +463,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: MemberExpression,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<MemberExpression> {
-        if node.object(ctx.ast).is_super(ctx.ast)
-            && self.options.should_lower(Feature::ObjectRestSpread)
+        if ctx.state.features.contains(Feature::ObjectRestSpread)
+            && node.object(ctx.ast).is_super(ctx.ast)
         {
             self.homes.record(&TransformCtx::new(ctx));
         }
@@ -480,8 +474,10 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if self.classes.has_active_members() {
             self.classes.member(node, &mut TransformCtx::new(ctx));
         }
-        self.async_functions
-            .exit_member_expression(node, &mut TransformCtx::new(ctx));
+        if self.async_functions.has_frames() {
+            self.async_functions
+                .exit_member_expression(node, &mut TransformCtx::new(ctx));
+        }
         TraverseAction::Continue
     }
 
@@ -493,8 +489,10 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).exit_function(node);
         }
-        self.async_functions
-            .exit_function(node, &mut TransformCtx::new(ctx));
+        if self.async_functions.has_frames() {
+            self.async_functions
+                .exit_function(node, &mut TransformCtx::new(ctx));
+        }
         TraverseAction::Continue
     }
 
@@ -542,7 +540,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).enter_catch_clause(node);
         }
-        if self.options.should_lower(Feature::OptionalCatchBinding) {
+        if ctx.state.features.contains(Feature::OptionalCatchBinding) {
             optional_catch_binding::enter_catch_clause(node, &mut TransformCtx::new(ctx));
         }
         TraverseAction::Continue
@@ -555,7 +553,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if node.declare(ctx.ast) {
             return TraverseAction::Skip;
         }
-        if let Some(options) = self.options.decorators {
+        if let Some(options) = self.decorators {
             let enum_types = self
                 .typescript
                 .as_ref()
@@ -578,16 +576,18 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         let parameters = self
             .typescript
             .as_mut()
+            .filter(|_| self.syntax.parameter_properties)
             .and_then(|ts| ts.with(ctx).lower_parameter_properties(class));
         let bindings = parameters
             .as_ref()
             .map_or(&[][..], |(_, bindings)| bindings.as_slice());
-        let lowered = self.classes.enter_class_body(
-            class,
-            bindings,
-            self.options,
-            &mut TransformCtx::new(ctx),
-        );
+        let lowered = (ctx.state.features.intersects(class::FEATURES) || self.decorators.is_some())
+            && self.classes.enter_class_body(
+                class,
+                bindings,
+                self.options,
+                &mut TransformCtx::new(ctx),
+            );
         if !lowered
             && let Some((constructor, bindings)) = parameters
             && let Some(ts) = &mut self.typescript
@@ -609,9 +609,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     }
 
     fn exit_stmt(&mut self, node: Stmt, ctx: &mut Context<'_, 'a>) -> TraverseAction<Stmt> {
-        if let Some(statement) =
-            self.resources
-                .exit_statement(node, &self.async_functions, &mut TransformCtx::new(ctx))
+        if let Some(resources) = &mut self.resources
+            && let Some(statement) =
+                resources.exit_statement(node, &self.async_functions, &mut TransformCtx::new(ctx))
         {
             return TraverseAction::ReplaceSkip(statement);
         }
@@ -619,14 +619,15 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             debug_assert!(node.as_export_default_declaration(ctx.ast).is_some());
             return TraverseAction::ReplaceSkip(Stmt::Declaration(decl));
         }
-        if let Some(replacement) =
-            self.async_functions
-                .exit_stmt(node, self.options, &mut TransformCtx::new(ctx))
+        if (self.syntax.for_await || ctx.state.features.contains(Feature::AsyncGenerators))
+            && let Some(replacement) =
+                self.async_functions
+                    .exit_stmt(node, self.options, &mut TransformCtx::new(ctx))
         {
             return TraverseAction::ReplaceSkip(replacement);
         }
-        if let Some(export) = node.as_export_all_declaration(ctx.ast)
-            && self.options.should_lower(Feature::ExportNamespaceFrom)
+        if ctx.state.features.contains(Feature::ExportNamespaceFrom)
+            && let Some(export) = node.as_export_all_declaration(ctx.ast)
             && let Some(import) = export_namespace_from::lower(export, &mut TransformCtx::new(ctx))
         {
             return TraverseAction::ReplaceSkip(import);
@@ -682,8 +683,20 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         {
             return TraverseAction::ReplaceContinue(inner);
         }
+        const TEMPORARIES: FeatureSet = FeatureSet::of(&[
+            Feature::LogicalAssignment,
+            Feature::NullishCoalescing,
+            Feature::Exponentiation,
+        ]);
+        if self.defines.is_none()
+            && self.react.is_none()
+            && !self.syntax.object_rest
+            && !ctx.state.features.intersects(TEMPORARIES)
+        {
+            return TraverseAction::Continue;
+        }
         let mut ctx = TransformCtx::new(ctx);
-        let needs_temps = |feature| self.options.should_lower(feature) && ctx.needs_local_temps();
+        let needs_temps = |feature| ctx.active(feature) && ctx.needs_local_temps();
         let isolate = match ctx.ast.expr_data(node) {
             ExprData::JsxElement(_) | ExprData::JsxFragment(_) => {
                 // JSX produces a call with unvisited attribute and child expressions.
@@ -715,7 +728,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
                 | AssignmentOperator::LogicalOrAssign
                 | AssignmentOperator::NullishAssign => needs_temps(Feature::LogicalAssignment),
                 AssignmentOperator::Assign => {
-                    !expr.left(ctx.ast).is_simple_assignment_target(ctx.ast)
+                    self.syntax.object_rest
+                        && !expr.left(ctx.ast).is_simple_assignment_target(ctx.ast)
                         && needs_temps(Feature::ObjectRestSpread)
                         && object_rest_spread::assignment_has_rest(expr, ctx.ast)
                 }
@@ -723,8 +737,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
                 _ => false,
             },
             ExprData::LogicalExpression(expr) => {
-                expr.operator(ctx.ast) == LogicalOperator::NullishCoalescing
-                    && needs_temps(Feature::NullishCoalescing)
+                ctx.active(Feature::NullishCoalescing)
+                    && expr.operator(ctx.ast) == LogicalOperator::NullishCoalescing
+                    && ctx.needs_local_temps()
             }
             _ => return TraverseAction::Continue,
         };
@@ -750,10 +765,10 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
                     }
                 };
             }
-            ExprData::BigIntLiteral(literal) if self.options.should_lower(Feature::BigInt) => {
+            ExprData::BigIntLiteral(literal) if ctx.active(Feature::BigInt) => {
                 return TraverseAction::ReplaceSkip(bigint::lower(literal, &mut ctx));
             }
-            ExprData::RegExpLiteral(literal) => {
+            ExprData::RegExpLiteral(literal) if self.syntax.lower_regexp => {
                 return match regexp::lower(literal, self.options, &mut ctx) {
                     Some(expression) => TraverseAction::ReplaceSkip(expression),
                     None => TraverseAction::Continue,
@@ -773,16 +788,20 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             | ExprData::CallExpression(_)
             | ExprData::ThisExpression(_)
             | ExprData::YieldExpression(_)
-            | ExprData::AwaitExpression(_) => self.async_functions.exit_expr(node, &mut ctx),
+            | ExprData::AwaitExpression(_)
+                if self.async_functions.has_frames() =>
+            {
+                self.async_functions.exit_expr(node, &mut ctx)
+            }
             ExprData::TaggedTemplateExpression(tagged)
-                if self.options.should_lower(Feature::TemplateLiteralRevision) =>
+                if ctx.active(Feature::TemplateLiteralRevision) =>
             {
                 template_literal_revision::lower(tagged, self.options.assumptions, &mut ctx)
             }
             ExprData::ChainExpression(_) | ExprData::UnaryExpression(_)
                 if let Some(chain) = optional_chaining::chain(node, &ctx)
                     && (self.classes.access.needs_chain(chain.node_id())
-                        || self.options.should_lower(Feature::OptionalChaining)) =>
+                        || ctx.active(Feature::OptionalChaining)) =>
             {
                 // Lowering a private name may require guards even when the
                 // platform supports optional chaining. Decide the scope here,
@@ -798,28 +817,27 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
                 }))
             }
             ExprData::AssignmentExpression(assignment)
-                if self.options.should_lower(Feature::LogicalAssignment)
+                if ctx.active(Feature::LogicalAssignment)
                     && let Some(lowered) = logical_assignment::lower(assignment, &mut ctx) =>
             {
                 Some(lowered)
             }
             ExprData::AssignmentExpression(assignment)
-                if self.options.should_lower(Feature::ObjectRestSpread)
+                if self.syntax.object_rest
+                    && ctx.active(Feature::ObjectRestSpread)
                     && let Some(lowered) = self.rest.assignment(assignment, &mut ctx) =>
             {
                 Some(lowered)
             }
             ExprData::BinaryExpression(_) | ExprData::AssignmentExpression(_)
-                if self.options.should_lower(Feature::Exponentiation) =>
+                if ctx.active(Feature::Exponentiation) =>
             {
                 exponentiation::lower(node, &mut ctx)
             }
-            ExprData::ObjectExpression(object)
-                if self.options.should_lower(Feature::ObjectRestSpread) =>
-            {
+            ExprData::ObjectExpression(object) if ctx.active(Feature::ObjectRestSpread) => {
                 object_rest_spread::spread(object, &self.homes, self.options.assumptions, &mut ctx)
             }
-            ExprData::LogicalExpression(_) => Some(node),
+            ExprData::LogicalExpression(_) if ctx.active(Feature::NullishCoalescing) => Some(node),
             _ => None,
         };
         let Some(mut result) = result else {
@@ -827,8 +845,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         };
         // Lowering `??=` exposes `??` at the same root. Its children have
         // already been visited, so only run the remaining expression hook.
-        if let Some(logical) = result.as_logical_expression(ctx.ast)
-            && self.options.should_lower(Feature::NullishCoalescing)
+        if ctx.active(Feature::NullishCoalescing)
+            && let Some(logical) = result.as_logical_expression(ctx.ast)
             && let Some(lowered) = nullish_coalescing::lower(
                 logical,
                 self.options
@@ -852,7 +870,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<CallExpression> {
         // Direct eval in a method can read super through the same home object.
-        if self.options.should_lower(Feature::ObjectRestSpread)
+        if ctx.state.features.contains(Feature::ObjectRestSpread)
             && !node.optional(ctx.ast)
             && let Some(id) = node.callee(ctx.ast).as_identifier_reference(ctx.ast)
             && ctx.ast.get_utf8(id.name(ctx.ast)) == "eval"
@@ -879,8 +897,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).exit_program(node);
         }
-        self.resources
-            .exit_program(node, &self.async_functions, &mut TransformCtx::new(ctx));
+        if let Some(resources) = &mut self.resources {
+            resources.exit_program(node, &self.async_functions, &mut TransformCtx::new(ctx));
+        }
         if let Some(options) = &self.options.polyfill {
             polyfill::finish(
                 options,
@@ -907,8 +926,10 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ArrowFunctionExpression> {
         TransformCtx::new(ctx).inject_statements_to(node.node_id());
-        self.async_functions
-            .exit_arrow(node, &mut TransformCtx::new(ctx));
+        if self.async_functions.has_frames() {
+            self.async_functions
+                .exit_arrow(node, &mut TransformCtx::new(ctx));
+        }
         TraverseAction::Continue
     }
 
@@ -957,10 +978,12 @@ mod tests {
     use swc_next_ecma_semantic::{AnalyzeOptions, analyze};
 
     use super::*;
-    use crate::{FeatureSet, normalize::Normalizer};
 
-    fn visits(source: &str, options: &TransformerOptions) -> Vec<NodeId> {
-        let allocator = Allocator::default();
+    fn parse<'a>(
+        allocator: &'a Allocator,
+        source: &'a str,
+        options: &TransformerOptions,
+    ) -> swc_next_ecma_ast::AstCtx<'a> {
         let parser = Options {
             lang: if options.typescript.is_some() {
                 swc_next_ecma_ast::Lang::Tsx
@@ -970,16 +993,40 @@ mod tests {
             source_type: swc_next_ecma_ast::SourceType::Module,
             ..Options::default()
         };
-        let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
+        let parsed = Parser::init(allocator, source, parser, NoTokenParserConfig).parse();
         assert!(parsed.diagnostics.is_empty());
-        let mut ast = parsed.ast;
-        assert!(Normalizer::prepare(&mut ast, options));
+        parsed.ast
+    }
+
+    fn visits(source: &str, options: &TransformerOptions) -> Vec<NodeId> {
+        let allocator = Allocator::default();
+        let mut ast = parse(&allocator, source, options);
+        let prepared = Transformer::prepare(&mut ast, options).unwrap();
         let analyzed = analyze(&mut ast, AnalyzeOptions::default());
         assert!(analyzed.diagnostics.is_empty());
-        let mut driver = Driver::new(options);
+        let mut driver = Driver::new(prepared);
         driver.transform(TransformInput::new(analyzed.semantic), true);
         assert_eq!(driver.reanalyses, 0);
         driver.visits
+    }
+
+    #[test]
+    fn file_features() {
+        let allocator = Allocator::default();
+        let options = TransformerOptions {
+            supported: FeatureSet::from_edition(2019).unwrap(),
+            ..Default::default()
+        };
+        let mut ast = parse(&allocator, "x ??= obj?.value ** 2", &options);
+        let prepared = Transformer::prepare(&mut ast, &options).unwrap();
+        let present = prepared.syntax.present;
+        assert!(present.contains(Feature::Exponentiation));
+        assert!(present.contains(Feature::LogicalAssignment));
+        assert!(present.contains(Feature::OptionalChaining));
+        assert!(!present.contains(Feature::NullishCoalescing));
+
+        let mut ast = parse(&allocator, "x ** 2", &options);
+        assert!(Transformer::prepare(&mut ast, &options).is_none());
     }
 
     #[test]

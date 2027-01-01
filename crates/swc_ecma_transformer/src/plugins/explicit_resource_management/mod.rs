@@ -66,7 +66,7 @@ impl Resources {
         }
         // Moving an async body into a synchronous generator also moves its
         // implicit awaits. Lower the entire disposal scope in that case.
-        if !options.should_lower(Feature::ExplicitResourceManagement)
+        if !ctx.active(Feature::ExplicitResourceManagement)
             && !functions.lowering()
             && !(options.module.format == ModuleFormat::SystemJs
                 && options.should_lower(Feature::AsyncFunctions)

@@ -32,6 +32,10 @@ pub(crate) fn bigint(node: BigIntLiteral, ast: &mut Ast<'_>) {
 
 /// Only the spelling changes. Keep the original radix, precision and exponent.
 pub(crate) fn strip(raw: AstUtf8, ast: &mut Ast<'_>) -> Option<AstUtf8> {
+    // A separator requires a digit on both sides.
+    if raw.len() < 3 {
+        return None;
+    }
     let text = ast.get_utf8(raw);
     text.contains('_')
         .then(|| ast.add_utf8(&text.replace('_', "")))

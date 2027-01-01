@@ -8,9 +8,13 @@ use swc_next_ecma_ast::{Ast, Directive};
 
 #[cfg(feature = "checks")]
 crate::checks::feature_checks! {
-    JsonStrings => Directive(ast, directive) {
-        separators(ast.get_utf8(directive.value(ast))).next().is_some()
-    }
+    JsonStrings => Directive(ast, directive) { needs_escape(directive, ast) }
+}
+
+pub(crate) fn needs_escape<B>(directive: Directive<B>, ast: &Ast<'_, B>) -> bool {
+    separators(ast.get_utf8(directive.value(ast)))
+        .next()
+        .is_some()
 }
 
 // An odd number of backslashes turns the separator into a line continuation,

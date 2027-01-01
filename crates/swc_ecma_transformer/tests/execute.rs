@@ -67,6 +67,10 @@ fn logical_assignment() {
     let options = json!({"target": "es2019", "features": {"logical-assignment-operators": false}});
     assert_eq!(transform(source, options), modern);
 
+    let force = json!({"logical-assignment-operators": true, "nullish-coalescing-operator": true});
+    let options = json!({"target": "esnext", "features": force});
+    assert_eq!(transform(source, options), lowered);
+
     let source = r#"
         for (const value of [null, undefined, 0, false, ""]) {
             const obj = { get x() { console.log("get"); return value; }, set x(v) { console.log("set", v); } };
@@ -1727,12 +1731,16 @@ fn class_fields_bindings() {
 
 #[test]
 fn class_parameter_properties() {
+    let lowered = json!({"filename":"input.mts","transformer":{"target":"es2015"}});
+    let source = "class C { constructor(public x: number) {} } console.log(new C(42).x)";
+    let output = compile(source, lowered.clone());
+    assert_eq!(execute(&output).trim(), "42");
+
     let source = "class C { value = this.x; constructor(public x: number) {} } const c = new C(42); console.log(c.x, c.value)";
     let native = json!({"filename":"input.mts","transformer":{"target":"es2022"}});
     let output = compile(source, native);
     assert_eq!(execute(&output).trim(), "42 undefined");
 
-    let lowered = json!({"filename":"input.mts","transformer":{"target":"es2015"}});
     let output = compile(source, lowered.clone());
     assert_eq!(execute(&output).trim(), "42 42");
 

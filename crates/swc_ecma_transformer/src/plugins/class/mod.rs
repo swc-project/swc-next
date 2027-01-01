@@ -15,13 +15,20 @@ use swc_next_ecma_ast::{
     BindingIdentifier, Class, Expr, MemberExpression, NodeId, NodeKindData, TraverseAction,
 };
 
-use crate::{Feature, TransformerOptions, context::TransformCtx};
+use crate::{Feature, FeatureSet, TransformerOptions, context::TransformCtx};
 pub(crate) use access::PrivateAccess;
 use fields::Fields;
 pub(crate) use output::{Output, inner_name};
 use private_in::NativeBrands;
 use static_block::StaticBlocks;
 pub(crate) use static_block::anonymous_function_or_class;
+
+pub(crate) const FEATURES: FeatureSet = FeatureSet::of(&[
+    Feature::ClassFields,
+    Feature::PrivateMethods,
+    Feature::PrivateInObject,
+    Feature::StaticBlocks,
+]);
 
 #[cfg(feature = "checks")]
 pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
@@ -79,13 +86,13 @@ impl<'a> Classes<'a> {
             self.stack.push((class, Members::Lowered(fields)));
             return true;
         }
-        if options.should_lower(Feature::PrivateInObject) || !self.stack.is_empty() {
+        if ctx.active(Feature::PrivateInObject) || !self.stack.is_empty() {
             let brands = NativeBrands::read(class, ctx);
             if brands.has_names() {
                 self.stack.push((class, Members::Native(brands)));
             }
         }
-        if options.should_lower(Feature::StaticBlocks) {
+        if ctx.active(Feature::StaticBlocks) {
             self.static_blocks.enter_class_body(body, ctx);
         }
         false
@@ -170,7 +177,7 @@ impl<'a> Classes<'a> {
             .rev()
             .find(|(_, members)| members.contains(name))?;
         match members {
-            Members::Native(brands) if options.should_lower(Feature::PrivateInObject) => {
+            Members::Native(brands) if ctx.active(Feature::PrivateInObject) => {
                 Some(brands.check(*class, name, receiver, ctx))
             }
             Members::Native(_) => None,

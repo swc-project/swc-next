@@ -36,10 +36,7 @@ impl AsyncFunctions {
         let system_execute = options.module.format == crate::ModuleFormat::SystemJs
             && options.should_lower(Feature::AsyncFunctions)
             && ctx.in_module_scope();
-        if mode == Mode::Native
-            && !system_execute
-            && !options.should_lower(Feature::AsyncGenerators)
-        {
+        if mode == Mode::Native && !system_execute && !ctx.active(Feature::AsyncGenerators) {
             return None;
         }
 

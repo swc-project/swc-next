@@ -1,7 +1,7 @@
 //! Lower JavaScript, TypeScript and JSX in place on a shared syntax tree.
 //!
 //! Describe the syntax the target can run with [`TransformerOptions::supported`].
-//! [Prepare](normalize::Normalizer::prepare) the tree before binding it.
+//! [Prepare](Transformer::prepare) the tree before binding it.
 //! Use [`Transformer::transform_for_emit`] for code generation or
 //! [`Transformer::transform`] for further analysis.
 //!
@@ -12,9 +12,7 @@
 //! use swc_next_ecma_codegen::generate;
 //! use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
 //! use swc_next_ecma_semantic::analyze;
-//! use swc_next_ecma_transformer::{
-//!     FeatureSet, Transformer, TransformerOptions, normalize::Normalizer,
-//! };
+//! use swc_next_ecma_transformer::{FeatureSet, Transformer, TransformerOptions};
 //!
 //! let arena = Allocator::default();
 //! let source = "let count; count ??= 1;";
@@ -25,10 +23,10 @@
 //!     supported: FeatureSet::from_edition(2020).unwrap(),
 //!     ..Default::default()
 //! };
-//! if Normalizer::prepare(&mut ast, &options) {
+//! if let Some(transformer) = Transformer::prepare(&mut ast, &options) {
 //!     let input = analyze(&mut ast, Default::default());
 //!     assert!(input.diagnostics.is_empty());
-//!     let diagnostics = Transformer::transform_for_emit(input.semantic, options);
+//!     let diagnostics = transformer.transform_for_emit(input.semantic);
 //!     assert!(diagnostics.is_empty());
 //! }
 //! let code = generate(&ast, Default::default()).code;
@@ -49,7 +47,7 @@ mod context;
 mod driver;
 pub mod features;
 mod module;
-pub mod normalize;
+mod normalize;
 pub use module::{ImportInterop, ModuleFormat, ModuleOptions};
 mod plugins;
 
@@ -111,7 +109,7 @@ impl Default for TransformerOptions {
 impl TransformerOptions {
     /// TypeScript's assignment policy also applies on platforms with native
     /// fields. An explicit feature override still takes precedence.
-    fn lower_class_fields(&self) -> bool {
+    fn lowering(&self) -> FeatureSet {
         let mut supported = self.supported;
         if self.typescript.is_some()
             && self
@@ -120,7 +118,11 @@ impl TransformerOptions {
         {
             supported.remove(Feature::ClassFields);
         }
-        self.features.should_lower(supported, Feature::ClassFields)
+        self.features.lowering(supported)
+    }
+
+    fn lower_class_fields(&self) -> bool {
+        self.lowering().contains(Feature::ClassFields)
     }
 
     /// Whether the target and explicit overrides request this rewrite.
@@ -139,37 +141,68 @@ pub struct TransformerReturn<'a> {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Applies the selected rewrites to a normalized, bound program.
-pub struct Transformer;
+/// A single prepared program. Target options may be reused across files.
+pub struct Transformer<'o> {
+    options: &'o TransformerOptions,
+    syntax: normalize::Syntax,
+}
 
-impl Transformer {
+impl<'o> Transformer<'o> {
+    /// Prepare an unbound program immediately after parsing. Remove expression
+    /// parentheses, flatten comma expressions and collect syntax before binding.
+    /// Concrete handles to removed wrappers expire.
+    ///
+    /// Returns `None` if preparation completed all required rewrites. Run
+    /// semantic analysis independently when diagnostics are requested. Pass
+    /// the same program to [`Self::transform`] or [`Self::transform_for_emit`]
+    /// without changing its syntax in between.
+    pub fn prepare(ast: &mut AstCtx<'_>, options: &'o TransformerOptions) -> Option<Self> {
+        let lowering = options.lowering();
+        let convert_modules = options.module.format != ModuleFormat::Preserve && ast.is_module();
+        let collect = lowering != FeatureSet::empty()
+            || options.decorators.is_some()
+            || options.typescript.is_some()
+            || convert_modules;
+        let syntax = normalize::prepare(ast, lowering, collect);
+        let required = options.typescript.is_some()
+            || options.jsx.is_some()
+            || options.polyfill.is_some()
+            || options
+                .define
+                .as_ref()
+                .is_some_and(|defines| !defines.is_empty())
+            || convert_modules
+            || (options.decorators.is_some() && syntax.decorators)
+            || lowering.intersects(syntax.present);
+        required.then_some(Self { options, syntax })
+    }
+
     /// Lower the program and return a scope model for the resulting tree.
     /// Replacing scopes can require a fresh analysis. The caller can use the
     /// mutated tree again once this function returns.
     pub fn transform<'ast>(
+        self,
         analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
-        options: TransformerOptions,
     ) -> TransformerReturn<'ast> {
-        Self::run(analyzed, options, true)
+        self.run(analyzed, true)
     }
 
     /// Lower the program and return diagnostics. Rewrites such as a module
     /// wrapper can replace the root scope. Emitting code alone lets the
     /// caller skip rebuilding [`TransformerReturn::semantic`] for that scope.
     pub fn transform_for_emit<'ast>(
+        self,
         analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
-        options: TransformerOptions,
     ) -> Vec<Diagnostic> {
-        Self::run(analyzed, options, false).diagnostics
+        self.run(analyzed, false).diagnostics
     }
 
     fn run<'ast>(
+        self,
         analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
-        options: TransformerOptions,
         output_model: bool,
     ) -> TransformerReturn<'ast> {
-        let transformer = TransformInput::new(analyzed);
-        Driver::new(&options).transform(transformer, output_model)
+        Driver::new(self).transform(TransformInput::new(analyzed), output_model)
     }
 }
 

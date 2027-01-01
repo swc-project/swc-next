@@ -48,6 +48,12 @@ pub(crate) struct AsyncFunctions {
 }
 
 impl AsyncFunctions {
+    // Splitting rest parameters can also create a frame in a normal function.
+    #[inline]
+    pub(crate) fn has_frames(&self) -> bool {
+        !self.stack.is_empty()
+    }
+
     pub(crate) fn enter_function(
         &mut self,
         node: Function,
@@ -60,7 +66,7 @@ impl AsyncFunctions {
         } else {
             Feature::AsyncFunctions
         };
-        let lower = node.r#async(ctx.ast) && options.should_lower(feature);
+        let lower = ctx.active(feature) && node.r#async(ctx.ast);
         if !lower && self.stack.is_empty() {
             return;
         }
@@ -93,7 +99,7 @@ impl AsyncFunctions {
         options: &TransformerOptions,
         ctx: &mut TransformCtx<'_, '_>,
     ) {
-        let lower = node.r#async(ctx.ast) && options.should_lower(Feature::AsyncFunctions);
+        let lower = ctx.active(Feature::AsyncFunctions) && node.r#async(ctx.ast);
         if !lower && self.stack.is_empty() {
             return;
         }

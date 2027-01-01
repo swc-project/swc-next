@@ -144,6 +144,20 @@ impl FeatureSet {
         self.0.contains(feature.flag())
     }
 
+    pub(crate) const fn of(features: &[Feature]) -> Self {
+        let mut flags = FeatureFlags::empty();
+        let mut index = 0;
+        while index < features.len() {
+            flags = flags.union(features[index].flag());
+            index += 1;
+        }
+        Self(flags)
+    }
+
+    pub(crate) const fn union(self, other: Self) -> Self {
+        Self(self.0.union(other.0))
+    }
+
     /// Mark the feature as natively supported.
     pub fn insert(&mut self, feature: Feature) {
         self.0.insert(feature.flag());
@@ -172,6 +186,40 @@ impl FeatureSet {
             }
         }
         set
+    }
+}
+
+/// Per-file switches. Generating syntax can activate a later hook, but it
+/// cannot change what the target and explicit overrides allow us to lower.
+#[derive(Clone, Copy)]
+pub(crate) struct ActiveFeatures {
+    lowering: FeatureSet,
+    active: FeatureSet,
+}
+
+impl ActiveFeatures {
+    pub(crate) fn new(lowering: FeatureSet, present: FeatureSet) -> Self {
+        Self {
+            lowering,
+            active: lowering.intersection(present),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn contains(self, feature: Feature) -> bool {
+        self.active.contains(feature)
+    }
+
+    #[inline]
+    pub(crate) fn intersects(self, features: FeatureSet) -> bool {
+        self.active.intersects(features)
+    }
+
+    #[inline]
+    pub(crate) fn activate(&mut self, feature: Feature) {
+        if self.lowering.contains(feature) {
+            self.active.insert(feature);
+        }
     }
 }
 

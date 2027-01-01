@@ -8,7 +8,6 @@ use swc_next_ecma_transformer::{
     FeatureSet, ImportInterop, JsxImportOptions, JsxOptions, JsxRuntime as TransformJsxRuntime,
     ModuleFormat, ModuleOptions, PolyfillMode, PolyfillOptions, ReactRefreshOptions,
     ResolvedTarget, Transformer, TransformerOptions, TypeScriptOptions, features::TargetError,
-    normalize::Normalizer,
 };
 
 use crate::{
@@ -216,6 +215,8 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
             source_type,
             lang,
             comments: parser_comments.into(),
+            // V2 removes parentheses together with nested sequences before binding.
+            preserve_parens: true,
             ..parser_options.into()
         };
         let parser = Parser::init(&allocator, source, parser_options, NoTokenParserConfig);
@@ -235,11 +236,11 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
             return output;
         }
     };
-    let needs_transform = Normalizer::prepare(&mut ast, &transform);
+    let transformer = Transformer::prepare(&mut ast, &transform);
 
     // ======================= Analyze and Transform =======================
     let semantic_errors = parser_options.semantic_errors.unwrap_or(false);
-    if needs_transform || semantic_errors {
+    if transformer.is_some() || semantic_errors {
         let check_syntax = if semantic_errors {
             SyntaxChecks::all()
         } else {
@@ -250,11 +251,10 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
             return output;
         }
-        if needs_transform {
-            output.diagnostics.extend(Transformer::transform_for_emit(
-                analyzed.semantic,
-                transform,
-            ));
+        if let Some(transformer) = transformer {
+            output
+                .diagnostics
+                .extend(transformer.transform_for_emit(analyzed.semantic));
         }
     }
 

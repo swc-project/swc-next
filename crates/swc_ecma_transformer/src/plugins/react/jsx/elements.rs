@@ -1,6 +1,6 @@
 use super::text;
 use super::{Jsx, LoweringContext, build::*, runtime::RuntimeHelper};
-use crate::context::TransformCtx;
+use crate::{Feature, context::TransformCtx};
 use swc_next_ecma_ast::{
     Argument, Ast, CommentKind, DUMMY_SP, Diagnostic, Expr, ExprData, GetSpan, JsxAttributeItem,
     JsxAttributeItemData, JsxAttributeNameData, JsxAttributeValueData, JsxChild, JsxChildData,
@@ -125,6 +125,7 @@ impl Jsx<'_> {
                             properties.push(ctx.ast.get_node_in_sub_range(property_id));
                         }
                     } else {
+                        ctx.activate(Feature::ObjectRestSpread);
                         properties.push(ObjectPropertyKind::SpreadElement(
                             ctx.ast.spread_element(spread.span(ctx.ast), argument),
                         ));

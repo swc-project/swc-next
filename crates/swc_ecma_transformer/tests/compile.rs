@@ -11,9 +11,7 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, analyze};
-use swc_next_ecma_transformer::{
-    Transformer, TransformerOptions, TypeScriptOptions, normalize::Normalizer,
-};
+use swc_next_ecma_transformer::{Transformer, TransformerOptions, TypeScriptOptions};
 
 fn options(mut directory: &Path, root: &Path) -> JsTransformApiOptions {
     loop {
@@ -171,18 +169,18 @@ fn transform_with_initialization_spans(source: &str, spans: InitializationSpans)
     let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
     let mut ast = parsed.ast;
-    Normalizer::normalize_runtime(&mut ast);
+    let options = TransformerOptions {
+        typescript: Some(TypeScriptOptions::default()),
+        ..TransformerOptions::default()
+    };
+    let transformer = Transformer::prepare(&mut ast, &options).unwrap();
     let program = ast.root_program();
     // SAFETY: This visitor uses only handles from this AST and changes source spans.
     let tree = unsafe { ast.ast_mut() };
     program.visit_mut_with(&mut RemapInitializations { ast: tree, spans });
     let analyzed = analyze(&mut ast, AnalyzeOptions::default());
     assert!(analyzed.diagnostics.is_empty());
-    let options = TransformerOptions {
-        typescript: Some(TypeScriptOptions::default()),
-        ..TransformerOptions::default()
-    };
-    let result = Transformer::transform(analyzed.semantic, options.clone());
+    let result = transformer.transform(analyzed.semantic);
     assert!(result.diagnostics.is_empty());
     let code = swc_next_ecma_codegen::generate(&ast, Default::default()).code;
     swc_next_ecma_transformer::check_output(&code, parser, &options).unwrap();
