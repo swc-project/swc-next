@@ -16,20 +16,22 @@ pub(crate) fn prepare(ast: &mut AstCtx<'_>, lowering: FeatureSet, collect: bool)
     // SAFETY: All handles come from this unbound AST. Only the wrapper
     // replacements below change node kinds, before any bindings exist.
     let ast = unsafe { ast.ast_mut() };
-    if collect {
-        for index in 0..ast.node_count() {
-            let node = ast.kind_data(NodeId::from_usize(index));
-            state.record(ast, node, lowering);
-        }
-    } else {
-        // With no feature-dependent work, only the two expression kinds
-        // need to be read. The kind column is contiguous.
-        let mut start = 0;
-        while let Some(offset) = next_expression(&ast.node_kinds().raw[start..]) {
-            let index = start + offset;
-            state.record(ast, ast.kind_data(NodeId::from_usize(index)), lowering);
-            start = index + 1;
-        }
+    // Read the contiguous kind column until a row needs its typed handle.
+    // End the slice borrow before editing that row.
+    let mut visit = State::VISIT;
+    let mut start = 0;
+    loop {
+        let kinds = &ast.node_kinds().raw[start..];
+        let next = if collect {
+            kinds.iter().position(|&kind| visit[kind as usize])
+        } else {
+            next_expression(kinds)
+        };
+        let Some(offset) = next else { break };
+        let index = start + offset;
+        let node = ast.kind_data(NodeId::from_usize(index));
+        state.record(ast, node, lowering, &mut visit[node.kind() as usize]);
+        start = index + 1;
     }
     state.finish(ast)
 }

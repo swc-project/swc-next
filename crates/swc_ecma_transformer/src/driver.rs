@@ -40,6 +40,8 @@ pub(crate) struct Driver<'o, 'a> {
     classes: Classes<'a>,
     default_class: Option<Decl>,
     defines: Option<Box<Defines<'o>>>,
+    /// Reasons to enter expressions independently of operator lowering.
+    inspect_expressions: bool,
     polyfills: Option<polyfill::Usage>,
     rest: object_rest_spread::Rest,
     homes: object_rest_spread::HomeObjects,
@@ -62,6 +64,9 @@ impl<'o, 'a> Driver<'o, 'a> {
             classes: Classes::default(),
             default_class: None,
             defines: None,
+            inspect_expressions: options.defines().is_some()
+                || syntax.object_rest
+                || (syntax.jsx && options.jsx.as_ref().is_some_and(|jsx| !jsx.preserve)),
             polyfills: options
                 .polyfill
                 .as_ref()
@@ -111,7 +116,7 @@ impl<'o, 'a> Driver<'o, 'a> {
                 &mut input,
                 dependencies,
                 self.decorators,
-                self.options.define.is_some(),
+                self.options.defines().is_some(),
             ))
         });
         #[cfg(test)]
@@ -139,7 +144,7 @@ impl<'o, 'a> Driver<'o, 'a> {
         for name in jsx.roots.into_iter().flatten() {
             TransformCtx::new(&mut ctx).reserve_name(name);
         }
-        if let Some(options) = &self.options.define {
+        if let Some(options) = self.options.defines() {
             self.defines = Some(Box::new(Defines::new(
                 options,
                 &mut TransformCtx::new(&mut ctx),
@@ -699,11 +704,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             Feature::NullishCoalescing,
             Feature::Exponentiation,
         ]);
-        if self.defines.is_none()
-            && self.react.is_none()
-            && !self.syntax.object_rest
-            && !ctx.state.features.intersects(TEMPORARIES)
-        {
+        if !self.inspect_expressions && !ctx.state.features.intersects(TEMPORARIES) {
             return TraverseAction::Continue;
         }
         let mut ctx = TransformCtx::new(ctx);
@@ -1028,13 +1029,19 @@ mod tests {
             supported: FeatureSet::from_edition(2019).unwrap(),
             ..Default::default()
         };
-        let mut ast = parse(&allocator, "x ??= obj?.value ** 2", &options);
+        // Two assignment nodes contribute different features.
+        let mut ast = parse(&allocator, "x ??= y **= obj?.value", &options);
         let prepared = Transformer::prepare(&mut ast, &options).unwrap();
         let present = prepared.syntax.present;
         assert!(present.contains(Feature::Exponentiation));
         assert!(present.contains(Feature::LogicalAssignment));
         assert!(present.contains(Feature::OptionalChaining));
         assert!(!present.contains(Feature::NullishCoalescing));
+
+        // The inner logical expression does not satisfy the guard for `??`.
+        let mut ast = parse(&allocator, "a ?? (b && c)", &options);
+        let prepared = Transformer::prepare(&mut ast, &options).unwrap();
+        assert!(prepared.syntax.present.contains(Feature::NullishCoalescing));
 
         let mut ast = parse(&allocator, "x ** 2", &options);
         assert!(Transformer::prepare(&mut ast, &options).is_none());

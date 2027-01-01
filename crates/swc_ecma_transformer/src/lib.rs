@@ -107,6 +107,10 @@ impl Default for TransformerOptions {
 }
 
 impl TransformerOptions {
+    fn defines(&self) -> Option<&DefineOptions> {
+        self.define.as_ref().filter(|defines| !defines.is_empty())
+    }
+
     /// TypeScript's assignment policy also applies on platforms with native
     /// fields. An explicit feature override still takes precedence.
     fn lowering(&self) -> FeatureSet {
@@ -162,15 +166,13 @@ impl<'o> Transformer<'o> {
         let collect = lowering != FeatureSet::empty()
             || options.decorators.is_some()
             || options.typescript.is_some()
+            || options.jsx.is_some()
             || convert_modules;
         let syntax = normalize::prepare(ast, lowering, collect);
         let required = options.typescript.is_some()
             || options.jsx.is_some()
             || options.polyfill.is_some()
-            || options
-                .define
-                .as_ref()
-                .is_some_and(|defines| !defines.is_empty())
+            || options.defines().is_some()
             || convert_modules
             || (options.decorators.is_some() && syntax.decorators)
             || lowering.intersects(syntax.present);
