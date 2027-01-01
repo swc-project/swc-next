@@ -7405,9 +7405,40 @@ fn transform_layout_alternatives() {
             });
         });
     });
+    assert!(!document.matches_blank_lines([false, true, false].into_iter()));
     let preserved = document.preserve_blank_indent();
     assert_decoded_prints(Doc { ..preserved }, narrow);
     assert_eq!(preserved.print(narrow), "a\n  \n  b");
+
+    let document = doc(&allocator, |writer| {
+        writer.text("first");
+        writer.line();
+        writer.text("second");
+        writer.if_break(",");
+        writer.if_flat(".");
+        writer.hard_line();
+        writer.hard_line();
+        writer.text("last");
+    });
+    assert!(document.matches_blank_lines([false, true, false].into_iter()));
+    assert!(!document.matches_blank_lines([false, false, true].into_iter()));
+
+    let document = doc(&allocator, |writer| {
+        writer.text("first");
+        writer.hard_line();
+        writer.if_break("conditional");
+        writer.hard_line();
+        writer.text("last");
+    });
+    assert!(!document.matches_blank_lines([false, true, false].into_iter()));
+
+    let document = doc(&allocator, |writer| {
+        writer.text("first");
+        writer.if_flat("\n");
+        writer.hard_line();
+        writer.text("last");
+    });
+    assert!(!document.matches_blank_lines([false, false].into_iter()));
 }
 
 #[test]

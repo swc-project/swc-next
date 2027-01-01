@@ -37,7 +37,20 @@ pub(super) enum Container<'a> {
     Item(ItemLayout),
 }
 
-impl Container<'_> {
+impl<'a> Container<'a> {
+    // Recover the same physical rows before stripping the footnote margin.
+    // The definition marker can occupy a line of its own.
+    pub(super) fn footnote_rows(self, rows: &[SourceLine]) -> &'a [SourceLine] {
+        let (Self::Footnote { lines, .. }, Some(first)) = (self, rows.first()) else {
+            return &[];
+        };
+        lines
+            .iter()
+            .position(|line| line.raw.start == first.raw.start)
+            .and_then(|i| lines.get(i..i + rows.len()))
+            .unwrap_or_default()
+    }
+
     fn continuation_indent(self, first: bool) -> &'static str {
         match self {
             Self::Item(item) if !first => item.continuation_indent(),
@@ -606,6 +619,11 @@ impl<'a> Formatter<'a, '_, '_> {
                 {
                     writer.text("  ");
                 }
+                let empty_separator = if let Container::Footnote { lines, .. } = &mut container {
+                    advance_footnote(lines, before, block)
+                } else {
+                    false
+                };
                 writer.literal_line_with_indent();
                 if blank {
                     if let Some(marker) = quote_prefix.strip_suffix(' ') {
@@ -613,10 +631,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
                     // A quote marker alone and a full footnote indent can put
                     // the next block on different sides of the definition.
-                    if let Container::Footnote { lines, .. } = &mut container
-                        && matches!(self.blank_prefix, BlankPrefix::QuotedFootnote)
-                        && footnote_separator_is_empty(lines, before, block)
-                    {
+                    if empty_separator && matches!(self.blank_prefix, BlankPrefix::QuotedFootnote) {
                         writer.hard_line();
                     } else {
                         self.blank_line(writer);
@@ -834,6 +849,19 @@ impl<'a> Formatter<'a, '_, '_> {
         alignment: &str,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
+        // Between blocks a tab can be normalized as a separator. Within
+        // a block it can be literal text. Keep the enclosing list or quote
+        // indent, and replay just this block's original footnote margin.
+        if let [_, rest @ ..] = container.footnote_rows(&block.lines)
+            && rest.iter().any(|&line| self.irregular_footnote_blank(line))
+        {
+            self.footnote_source(&block.lines[..1], writer);
+            writer.dedent(|writer| {
+                writer.literal_line_with_indent();
+                self.footnote_source(rest, writer);
+            });
+            return Ok(());
+        }
         let first = previous.is_none();
         let prose_placement = |nodes: &[Inline]| {
             if let Some(before) = previous
@@ -952,7 +980,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
             }
             BlockKind::List(list) => self.list(list, *layout, alignment.len(), writer)?,
-            BlockKind::Fence(fence) => self.fence(block, fence, writer)?,
+            BlockKind::Fence(fence) => self.fence(block, fence, container, writer)?,
             BlockKind::IndentedCode(code) => {
                 if block
                     .preserved_indented_code(self.document.source)
@@ -1374,16 +1402,15 @@ fn indentation_before_code(block: &Block, source: &str) -> usize {
 
 // Consult the lines before the parser stripped the footnote's four columns.
 // Advance the slice as we go so each source line is visited at most once.
-fn footnote_separator_is_empty(lines: &mut &[SourceLine], before: &Block, next: &Block) -> bool {
+fn advance_footnote(lines: &mut &[SourceLine], before: &Block, next: &Block) -> bool {
+    let mut empty = false;
     while let Some((line, rest)) = lines.split_first()
-        && line.raw.start < next.span().start
+        && line.raw.end < next.span().start
     {
         *lines = rest;
-        if line.raw.start > before.span().end && line.raw_content().is_empty() {
-            return true;
-        }
+        empty |= line.raw.start > before.span().end && line.raw_content().is_empty();
     }
-    false
+    empty
 }
 
 fn has_blank_line(gap: &str) -> bool {

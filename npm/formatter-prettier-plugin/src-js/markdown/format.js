@@ -2,7 +2,7 @@ import { decodeBlocks, invalidBlock } from "../embedded-records.js";
 
 const proseWrapModes = ["preserve", "always", "never"];
 const lineEndings = ["lf", "crlf", "cr"];
-const fenceBlankLines = ["unindented", "trim", "preserve"];
+const fenceBlankLines = ["unindented", "trim", "preserve", "trimLiteral"];
 
 export function formatMarkdownDocBuffer(
   binding,

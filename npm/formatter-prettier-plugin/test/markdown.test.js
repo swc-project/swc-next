@@ -327,8 +327,9 @@ test("retains container prefixes on literal lines in embedded documents", async 
   const formatted = await formatWithPlugin(footnote, options);
   assert.equal(
     formatted,
-    "[^x]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n",
+    "[^x]:\n    ```js\n    const t = `one\n\n    two`;\n    ```\n",
   );
+  assert.equal(await formatWithPlugin(footnote), formatted);
   assert.equal(await formatWithPlugin(formatted, options), formatted);
 
   const nested =
@@ -337,6 +338,13 @@ test("retains container prefixes on literal lines in embedded documents", async 
     "> [^x]:\n>     ```js\n>     const a = 1;\n>     \n>     const b = 2;\n>     ```\n";
   assert.equal(await formatWithPlugin(nested, options), expected);
   assert.equal(await formatWithPlugin(expected, options), expected);
+
+  const indented =
+    "[^x]:\n    ```yaml\n    x: 1\n    \n    msg: |-\n      hi\n    # next\n    ```\n";
+  assert.equal(
+    await formatWithPlugin(indented, { plugins: [markdown, yaml] }),
+    indented,
+  );
 
   const narrow = "> ```js\n> const a=1\n>\n> const t=`one\n>\n> two`\n> ```\n";
   assert.equal(
@@ -666,21 +674,43 @@ test("retains responsive front matter and guards every closing delimiter", async
   assert.equal(safe(80), "+++\ntitle = '---...'\n+++\n");
 });
 
-test("preserves blank footnote prefixes within nested guest indentation", async () => {
+test("separates source and generated blank lines in quoted footnotes", async () => {
   const nested = probe(undefined, () => [
-    builders.group(["first", builders.line, "second"]),
+    builders.group(["first", builders.line, "second", builders.ifBreak(",")]),
     builders.indent([builders.hardline, builders.hardline, "last"]),
   ]);
   const quote = "> [^n]:\n>     ```probe\n>     old\n>     ```\n";
   const footnote = await renderProbe(nested, 80, quote);
   assert.equal(
     footnote(80),
-    "> [^n]:\n>     ```probe\n>     first second\n>     \n>       last\n>     ```\n",
+    "> [^n]:\n>     ```probe\n>     first second\n>\n>       last\n>     ```\n",
   );
   assert.equal(
     footnote(12),
-    "> [^n]:\n>     ```probe\n>     first\n>     second\n>     \n>       last\n>     ```\n",
+    "> [^n]:\n>     ```probe\n>     first\n>     second,\n>\n>       last\n>     ```\n",
   );
+
+  const original =
+    "> [^n]:\n>     ```probe\n>     a\n>     \n>     b\n>     ```\n";
+  const retained = await renderProbe(nested, 80, original);
+  assert.equal(
+    retained(80),
+    "> [^n]:\n>     ```probe\n>     first second\n>     \n>       last\n>     ```\n",
+  );
+  assert.equal(
+    retained(12),
+    "> [^n]:\n>     ```probe\n>     first\n>     second,\n>     \n>       last\n>     ```\n",
+  );
+
+  const variable = probe(undefined, () => [
+    "first",
+    builders.ifBreak(builders.hardline),
+    builders.hardline,
+    builders.hardline,
+    "last",
+  ]);
+  const fallback = await renderProbe(variable, 80, original);
+  assert.equal(fallback(80), original);
 });
 
 test("measures runs across shared fragments and empty soft lines", async () => {

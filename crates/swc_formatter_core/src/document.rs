@@ -578,6 +578,24 @@ impl<'a> Doc<'a> {
         self
     }
 
+    /// Whether required lines have the supplied blank/nonblank pattern.
+    /// Returns false for alternatives or optional breaks that could create
+    /// another blank line. Normalize physical line endings before calling.
+    pub fn matches_blank_lines(&self, blanks: impl Iterator<Item = bool>) -> bool {
+        query::matches_blank_lines(self.root, blanks)
+    }
+
+    /// Drop generated indentation between consecutive literal lines.
+    /// Explicit whitespace in the guest text remains significant.
+    pub fn trim_blank_indent(mut self) -> Self {
+        self.root = transform::rewrite(
+            self.allocator,
+            self.root,
+            transform::Operation::TrimBlankIndent,
+        );
+        self
+    }
+
     /// Whether every layout contains exactly these interpolation slots in source order.
     pub fn has_interpolation_slots(&self, count: usize) -> bool {
         labels::in_order(self.root, count)

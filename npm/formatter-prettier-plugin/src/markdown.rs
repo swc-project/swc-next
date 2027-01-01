@@ -169,6 +169,7 @@ fn encode_block<'a>(
             FenceBlankLines::Unindented => 0,
             FenceBlankLines::Trim => 1,
             FenceBlankLines::Preserve => 2,
+            FenceBlankLines::TrimLiteral => 3,
         };
         record.extend(blank_lines.to_le_bytes());
         // Keep the template's label namespace independent of the outer Doc.

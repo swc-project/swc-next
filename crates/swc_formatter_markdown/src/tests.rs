@@ -1127,6 +1127,19 @@ fn footnote_code() {
     let source = "[^note]: One\n  \n    two\n";
     assert_eq!(format(source, layout, syntax), source);
 
+    let source = "[^note]: First   *part*.\n\t\n    Next   *part*.\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "[^note]: First _part_.\n\n    Next _part_.\n");
+    assert_eq!(format(&result, layout, syntax), result);
+
+    let source = "  - [^n]: First   *part*.\n\n        <pre>\n        a\n      \t\n        b\n        </pre>\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(
+        result,
+        "- [^n]: First _part_.\n\n      <pre>\n      a\n    \t\n      b\n      </pre>\n"
+    );
+    assert_eq!(format(&result, layout, syntax), result);
+
     let source = "> [^note]: One\n>\n>     two\n";
     assert_eq!(format(source, layout, syntax), source);
 

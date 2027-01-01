@@ -5953,6 +5953,11 @@ fn markdown_range_embeds() {
         .unwrap()
         .unwrap();
     assert_eq!(edit.replacement, "## title");
+
+    let source = "[^x]:\n    ```js\n    const t=`a\n\n    b`;\n    ```\n\nNote.[^x]\n";
+    let edit = markdown_edit(source, "const", options).unwrap();
+    assert_eq!(apply_edit(source, edit), source.replace("t=", "t = "));
+    assert_eq!(markdown_edit(source, "const", disabled), None);
 }
 
 #[test]
@@ -6010,16 +6015,21 @@ fn markdown_fence_dispatch() {
     let result = format(source, options).unwrap();
     assert_eq!(
         result,
-        "[^demo]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n"
+        "[^demo]:\n    ```js\n    const t = `one\n\n    two`;\n    ```\n"
     );
     assert_eq!(format(&result, options).unwrap(), result);
 
-    let source = "> [^x]:\n>     ```js\n>     const a=1\n>     \n>     const b=2\n>     ```\n";
+    let source = "> [^x]:\n>     ```js\n>     const a=1\n>     \n>     foo( 1,2,3 )\n>     ```\n";
     let result = format(source, options).unwrap();
     assert_eq!(
         result,
-        "> [^x]:\n>     ```js\n>     const a = 1;\n>     \n>     const b = 2;\n>     ```\n"
+        "> [^x]:\n>     ```js\n>     const a = 1;\n>     \n>     foo(1, 2, 3);\n>     ```\n"
     );
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "[^x]:\n    ```js\n    const a=[1,2,3]\n    \n    foo(a)\n    ```\n";
+    let result = format(source, options).unwrap();
+    assert!(result.contains("const a = [1, 2, 3];\n    \n    foo(a);"));
     assert_eq!(format(&result, options).unwrap(), result);
 
     let source = "> [^x]: first\n>\n>     ```js\n>     const a=1\n>     ```\n";
@@ -6033,7 +6043,18 @@ fn markdown_fence_dispatch() {
     let source =
         "> [^x]:\n>     ```js\n>     function f(){const a=1;\n>\n>     const b=2;}\n>     ```\n";
     let result = format(source, options).unwrap();
-    assert!(result.contains("const a = 1;\n>     \n>       const b = 2;"));
+    assert!(result.contains("const a = 1;\n>\n>       const b = 2;"));
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "[^x]:\n    ```js\n    const t=`a\n\n    b\n    \n    c`;\n    ```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "[^x]:\n    ```yaml\n    x: 1\n    \n    msg: |-\n      hi\n    # next\n    ```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "> [^x]:\n>     ```yaml\n>     msg: |-\n>       hi\n>     # next\n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert!(result.contains("hi\n>\n>     # next"));
     assert_eq!(format(&result, options).unwrap(), result);
 
     let source = "> [^x]:\n>     ```yaml\n>     message: |+\n>       value\n>     \n>     ```\n";
