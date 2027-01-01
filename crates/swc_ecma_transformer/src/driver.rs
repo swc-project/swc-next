@@ -134,6 +134,7 @@ impl<'o, 'a> Driver<'o, 'a> {
             semantic,
             used_names,
             ActiveFeatures::new(self.options.lowering(), self.syntax.present),
+            ast.is_ts(),
         );
         state.convert_modules =
             ast.is_module() && self.options.module.format != crate::ModuleFormat::Preserve;

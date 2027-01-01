@@ -200,12 +200,22 @@ fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
     }
 
     let reference_fields = |r: Reference| (r.node, r.scope, r.flags, r.symbol);
+    let mut extra = semantic.additional_name_references().peekable();
     for entry in semantic.iter_references() {
         assert_eq!(
             reference_fields(semantic.reference(entry.id)),
             reference_fields(entry.reference)
         );
+        if extra.next_if_eq(&entry.id).is_none() {
+            let symbol = entry.reference.symbol.unwrap();
+            assert_eq!(
+                ast.get_utf8(semantic.reference_names()[entry.id])
+                    .as_bytes(),
+                ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes()
+            );
+        }
     }
+    assert!(extra.next().is_none());
 
     let declaration_fields = |d: Declaration| (d.node, d.symbol, d.scope, d.flags);
     let mut by_symbol = BTreeMap::new();

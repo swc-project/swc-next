@@ -411,6 +411,21 @@ impl<'a> ReferenceTable<'a> {
     pub(crate) fn indices(&self) -> impl Iterator<Item = ReferenceId> + use<> {
         (0..self.len()).map(ReferenceId::from_usize)
     }
+
+    pub(crate) fn additional_names<'s>(
+        &self,
+        unresolved: Option<&'s [ReferenceId]>,
+        resolved_count: usize,
+    ) -> impl Iterator<Item = ReferenceId> + use<'s> {
+        // The original use lists and unresolved IDs partition the input.
+        // A transform can append references with arbitrary spellings.
+        let covered = unresolved.map_or(0, |ids| resolved_count + ids.len());
+        unresolved
+            .unwrap_or_default()
+            .iter()
+            .copied()
+            .chain((covered..self.len()).map(ReferenceId::from_usize))
+    }
 }
 
 impl std::ops::Index<ReferenceId> for ReferenceTable<'_> {
@@ -3125,39 +3140,57 @@ impl<'a> SymbolTracker<'a> {
             use_offset += range.len;
             range.len = 0;
         }
-        let mut use_ids: ArenaVec<'a, ReferenceId> =
-            ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
-        {
-            let dst = use_ids.as_mut_ptr();
-            for (idx, reference) in self.references.as_slice().iter().enumerate() {
-                let id = ReferenceId::from_usize(idx);
-                if let Some(symbol) = reference.symbol {
-                    let range = &mut use_ranges[symbol];
-                    let index = (range.start + range.len) as usize;
-                    debug_assert!(index < use_offset as usize);
-                    // SAFETY: `index < use_offset == use_ids.capacity()`, and every
-                    // slot in `0..use_offset` is written once.
-                    unsafe {
-                        dst.add(index).write(id);
-                    }
-                    range.len += 1;
-                }
-                let slot = &mut self.node_semantic[reference.node];
-                debug_assert!(slot.is_none() || slot.reference().is_some());
-                *slot = NodeSemanticId::from_reference(id);
-            }
+        // Namespace exports and import-equals can resolve a name through an
+        // alias. Merged default exports can also share a symbol across names.
+        let aliases = !self.ts_namespace_export_aliases.is_empty()
+            || !self.ts_import_equals_targets.is_empty()
+            || self.redeclarations.iter().any(|(&symbol, others)| {
+                self.symbols.flags(symbol).contains(SymbolFlags::IS_DEFAULT)
+                    || others.iter().any(|&id| {
+                        self.declarations[id]
+                            .flags
+                            .contains(SymbolFlags::IS_DEFAULT)
+                    })
+            });
+        // Partition one allocation into per-symbol uses and a suffix of
+        // unresolved IDs in source order. Only the first part is serialized.
+        let mut ids: ArenaVec<'a, ReferenceId> =
+            ArenaVec::with_capacity_in(self.references.len(), self.allocator);
+        let mut unresolved = use_offset as usize;
+        let dst = ids.as_mut_ptr();
+        for (idx, reference) in self.references.as_slice().iter().enumerate() {
+            let id = ReferenceId::from_usize(idx);
+            let index = if let Some(symbol) = reference.symbol {
+                debug_assert!(
+                    aliases
+                        || tree.get_utf8(*self.references.name(id)).as_bytes()
+                            == tree.get_wtf8(*self.symbols.name(symbol)).as_bytes()
+                );
+                let range = &mut use_ranges[symbol];
+                let index = (range.start + range.len) as usize;
+                range.len += 1;
+                debug_assert!(index < use_offset as usize);
+                index
+            } else {
+                let index = unresolved;
+                unresolved += 1;
+                index
+            };
+            debug_assert!(index < self.references.len());
+            // SAFETY: Each symbol advances within its own prefix-sum range.
+            // The unresolved cursor starts after all ranges. Each reference
+            // fills exactly one of these disjoint slots.
+            unsafe { dst.add(index).write(id) };
+            let slot = &mut self.node_semantic[reference.node];
+            debug_assert!(slot.is_none() || slot.reference().is_some());
+            *slot = NodeSemanticId::from_reference(id);
         }
-        debug_assert_eq!(
-            use_ranges.iter().map(|r| r.len).sum::<u32>(),
-            use_offset,
-            "every use slot must be initialized before set_len",
-        );
-        // SAFETY: Every slot in `0..use_offset` was written exactly once above
-        // because `use_offset` is the prefix sum of per-symbol use counts over
-        // the same `self.references` and `reference_candidates`.
-        unsafe {
-            use_ids.set_len(use_offset as usize);
-        }
+        debug_assert_eq!(use_ranges.iter().map(|r| r.len).sum::<u32>(), use_offset);
+        debug_assert_eq!(unresolved, self.references.len());
+        // SAFETY: All slots were initialized by the partition above.
+        unsafe { ids.set_len(self.references.len()) };
+        let (use_ids, unresolved) = ids.into_bump_slice().split_at(use_offset as usize);
+        let unresolved_ids = (!aliases).then_some(unresolved);
 
         let declarations = self.declarations;
         let redeclarations = self.redeclarations;
@@ -3181,6 +3214,7 @@ impl<'a> SymbolTracker<'a> {
             redeclarations,
             redeclared,
             use_ids,
+            unresolved_ids,
             use_ranges,
             scope_maps: self.scope_maps,
             internal_names: self.internal_names,

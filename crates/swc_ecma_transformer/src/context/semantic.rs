@@ -170,6 +170,8 @@ impl<'a> TransformCtx<'_, 'a> {
                 semantic.symbol_names(),
                 semantic.iter_declarations(),
                 semantic.reference_names(),
+                self.state.source_is_ts,
+                semantic.additional_name_references(),
             )
         });
         if base.is_some_and(|name| !name.starts_with('_')) {

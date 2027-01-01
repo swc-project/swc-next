@@ -33,6 +33,8 @@ impl TransformInput<'_, '_> {
             semantic.symbol_names(),
             semantic.iter_declarations(),
             semantic.reference_names(),
+            ast.is_ts(),
+            semantic.additional_name_references(),
         );
         for name in bindings.implicit_roots().into_iter().flatten() {
             uid.observe_str(ast, name);

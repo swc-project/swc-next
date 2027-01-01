@@ -36,6 +36,9 @@ pub(crate) use uid::{UidGenerator, write_u64_decimal};
 /// Plug-ins access state through the context's mutation APIs.
 pub(crate) struct TransformerState<'a> {
     pub(crate) features: ActiveFeatures,
+    /// Module conversion can request the first UID after type erasure has
+    /// already changed the AST language to JavaScript.
+    source_is_ts: bool,
     pub(crate) path: Vec<NodeId>,
     pub(crate) convert_modules: bool,
     pub(crate) module_await: Option<Span>,
@@ -108,10 +111,12 @@ impl<'a> TransformerState<'a> {
         semantic: Semantic<'a>,
         used_names: Option<UidGenerator<'a>>,
         features: ActiveFeatures,
+        source_is_ts: bool,
     ) -> Self {
         let (semantic, typescript) = ScopeModel::with_typescript(semantic);
         Self {
             features,
+            source_is_ts,
             typescript,
             path: Vec::with_capacity(64),
             convert_modules: false,

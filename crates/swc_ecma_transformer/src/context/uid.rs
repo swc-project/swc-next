@@ -25,6 +25,8 @@ impl<'a> UidGenerator<'a> {
         symbols: &IndexSlice<SymbolId, [AstWtf8]>,
         declarations: DeclarationIterator<'_>,
         references: &IndexSlice<ReferenceId, [AstUtf8]>,
+        is_typescript: bool,
+        additional_names: impl Iterator<Item = ReferenceId>,
     ) -> Self {
         // Most generated bindings start with '_'. Appending a numeric
         // suffix preserves that prefix, so other spellings cannot collide.
@@ -38,16 +40,18 @@ impl<'a> UidGenerator<'a> {
         // Merged TypeScript declarations can have different source names
         // while sharing a canonical symbol, notably default exports. Capture
         // these aliases before their binding nodes can be rewritten.
-        for entry in declarations {
-            let decl = entry.declaration;
-            if let NodeKindData::BindingIdentifier(binding) = ast.kind_data(decl.node)
-                && AstWtf8::from(binding.name(ast)) != symbols[decl.symbol]
-            {
-                next_suffix.insert(ast.get_utf8(binding.name(ast)).as_bytes(), 1);
+        if is_typescript {
+            for entry in declarations {
+                let decl = entry.declaration;
+                if let NodeKindData::BindingIdentifier(binding) = ast.kind_data(decl.node)
+                    && AstWtf8::from(binding.name(ast)) != symbols[decl.symbol]
+                {
+                    next_suffix.insert(ast.get_utf8(binding.name(ast)).as_bytes(), 1);
+                }
             }
         }
-        for &name in references {
-            let key = ast.get_utf8(name).as_bytes();
+        for id in additional_names {
+            let key = ast.get_utf8(references[id]).as_bytes();
             if key.starts_with(b"_") {
                 next_suffix.insert(key, 1);
             }
@@ -82,9 +86,12 @@ impl<'a> UidGenerator<'a> {
                 .entry(ast.get_wtf8(name).as_bytes())
                 .or_insert(1);
         }
-        for &name in model.reference_names().iter().take(counts.references) {
+        for id in model
+            .additional_name_references()
+            .take_while(|id| id.index() < counts.references)
+        {
             self.next_suffix
-                .entry(ast.get_utf8(name).as_bytes())
+                .entry(ast.get_utf8(model.reference_names()[id]).as_bytes())
                 .or_insert(1);
         }
     }

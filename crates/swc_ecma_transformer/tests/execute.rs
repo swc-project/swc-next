@@ -97,6 +97,9 @@ fn nullish_coalescing() {
     let output = equivalent(input, "es2019");
     assert!(!output.contains("??"));
 
+    let input = "const _ref = {x: 1}; globalThis._ref2 = 2; console.log(_ref.x ?? 0, _ref2)";
+    equivalent(input, "es2019");
+
     let input = "function f(x = [1].pop() ?? 2) { return x } console.log(f())";
     let output = equivalent(input, "es2019");
     assert!(!output.contains("??"));

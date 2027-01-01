@@ -99,7 +99,10 @@ pub struct Semantic<'a> {
     /// Empty when `redeclarations` is empty so common lookups do no hashing.
     redeclared: ArenaVec<'a, u64>,
 
-    use_ids: ArenaVec<'a, ReferenceId>,
+    use_ids: &'a [ReferenceId],
+    /// When each use shares its symbol's spelling, only unresolved references
+    /// can introduce other names. Aliased inputs use the full name table.
+    unresolved_ids: Option<&'a [ReferenceId]>,
     use_ranges: ArenaIndexVec<'a, SymbolId, Range>,
     scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
     internal_names: InternalNames<'a>,
@@ -286,6 +289,15 @@ impl<'a> Semantic<'a> {
     #[inline]
     pub fn reference_names(&self) -> &IndexSlice<ReferenceId, [AstUtf8]> {
         IndexSlice::new(self.references.as_slices().1)
+    }
+
+    /// References to inspect in addition to [`Self::symbol_names`] when
+    /// reserving identifiers, in ID order. Every omitted reference has its
+    /// symbol's spelling.
+    /// TypeScript aliases can require inspecting the complete reference table.
+    pub fn additional_name_references(&self) -> impl Iterator<Item = ReferenceId> + '_ {
+        self.references
+            .additional_names(self.unresolved_ids, self.use_ids.len())
     }
 
     /// The declaration with the given id.

@@ -48,7 +48,8 @@ pub struct ScopeModel<'a> {
 /// Keep bound uses compact until a transform changes a symbol. Source
 /// references and the order within each use list keep their original IDs.
 struct UseLists<'a> {
-    ids: ArenaVec<'a, ReferenceId>,
+    ids: &'a [ReferenceId],
+    unresolved: Option<&'a [ReferenceId]>,
     ranges: ArenaIndexVec<'a, SymbolId, Range>,
     changed: ArenaHashMap<'a, SymbolId, ArenaVec<'a, ReferenceId>>,
     generated: ArenaVec<'a, ArenaVec<'a, ReferenceId>>,
@@ -56,7 +57,7 @@ struct UseLists<'a> {
 
 impl<'a> UseLists<'a> {
     fn push_symbol(&mut self) {
-        self.generated.push(ArenaVec::new_in(self.ids.bump()));
+        self.generated.push(ArenaVec::new_in(self.ranges.bump()));
     }
 
     fn get(&self, symbol: SymbolId) -> &[ReferenceId] {
@@ -77,7 +78,7 @@ impl<'a> UseLists<'a> {
         self.changed.entry(symbol).or_insert_with(|| {
             let start = range.start as usize;
             let len = range.len as usize;
-            let mut ids = ArenaVec::with_capacity_in(len + 1, self.ids.bump());
+            let mut ids = ArenaVec::with_capacity_in(len + 1, self.ranges.bump());
             ids.extend_from_slice(&self.ids[start..start + len]);
             ids
         })
@@ -178,9 +179,10 @@ impl<'a> ScopeModel<'a> {
     /// Move the TypeScript lookup tables out alongside the mutable indexes.
     /// Both views retain input scope, symbol and reference identities.
     pub fn with_typescript(semantic: Semantic<'a>) -> (Self, TypeScriptBindings<'a>) {
-        let allocator = semantic.use_ids.bump();
+        let allocator = semantic.use_ranges.bump();
         let uses = UseLists {
             ids: semantic.use_ids,
+            unresolved: semantic.unresolved_ids,
             ranges: semantic.use_ranges,
             changed: ArenaHashMap::new_in(allocator),
             generated: ArenaVec::new_in(allocator),
@@ -320,6 +322,13 @@ impl<'a> ScopeModel<'a> {
     #[inline]
     pub fn reference_names(&self) -> &IndexSlice<ReferenceId, [AstUtf8]> {
         IndexSlice::new(self.references.as_slices().1)
+    }
+
+    /// Like [`Semantic::additional_name_references`], including every reference
+    /// appended by a transform since the original binding analysis.
+    pub fn additional_name_references(&self) -> impl Iterator<Item = ReferenceId> + '_ {
+        self.references
+            .additional_names(self.uses.unresolved, self.uses.ids.len())
     }
 
     /// The declaration with the given id.

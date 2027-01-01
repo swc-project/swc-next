@@ -253,7 +253,7 @@ pub fn buffer_size(semantic: &Semantic<'_>) -> usize {
         + semantic.symbol_count() * size_of::<DeclarationId>()
         + semantic.declarations.len() * size_of::<Declaration>()
         + size_of_val(semantic.references.as_slice())
-        + semantic.use_ids.len() * size_of::<ReferenceId>()
+        + size_of_val(semantic.use_ids)
         + semantic.use_ranges.len() * size_of::<Range>()
         + semantic.redeclared.len() * size_of::<u64>()
         + semantic.ts_import_alias_spaces.len() * TS_IMPORT_ALIAS_SPACE_RECORD_SIZE
@@ -339,7 +339,7 @@ pub unsafe fn serialize_into_ptr(semantic: &Semantic<'_>, dst: *mut u8, cap: usi
         // references
         writer.write_slice_bytes(semantic.references.as_slice());
         // uses
-        writer.write_slice_bytes(&semantic.use_ids);
+        writer.write_slice_bytes(semantic.use_ids);
         writer.write_slice_bytes(&semantic.use_ranges.raw);
         // redeclared
         writer.write_slice_bytes(&semantic.redeclared);
@@ -378,7 +378,7 @@ pub unsafe fn serialize_into_ptr(semantic: &Semantic<'_>, dst: *mut u8, cap: usi
             writer.write_u32(reference.flags.raw());
         }
         // uses
-        for &id in &semantic.use_ids {
+        for &id in semantic.use_ids {
             writer.write_u32(!(id.index() as u32));
         }
         for range in &semantic.use_ranges.raw {
