@@ -346,12 +346,12 @@ function encodePluginPlan(afterParseCount, beforeCodegenCount, passes, wasmCount
 }
 
 function isPlainObject(value) {
-  if (value === null || typeof value !== "object") return false;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return (
     prototype === Object.prototype ||
     prototype === null ||
-    (!Array.isArray(value) && Object.getPrototypeOf(prototype) === null)
+    Object.getPrototypeOf(prototype) === null
   );
 }
 
@@ -359,7 +359,7 @@ function validatePlugin(plugin, path) {
   if (!isPlainObject(plugin)) {
     throw new TypeError(`${path} must be a plain object`);
   }
-  for (const key in plugin) {
+  for (const key of Object.getOwnPropertyNames(plugin)) {
     if (key !== "name" && key !== "stage" && key !== "semantic" && key !== "visitor") {
       throw new TypeError(`Unsupported option ${path}.${key}`);
     }

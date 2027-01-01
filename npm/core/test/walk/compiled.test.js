@@ -143,6 +143,21 @@ test("createWalker accepts visitor arrays directly with the same order as merge"
   expect(() => createWalker([{}, { UnknownNode() {} }])).toThrow(/Unknown/);
 });
 
+test("visitor arrays capture hooks once when a later visitor needs alias or global dispatch", () => {
+  const events = [];
+  let reads = 0;
+  const visitor = {
+    get Identifier() {
+      const captured = ++reads;
+      return () => { events.push(captured); };
+    },
+  };
+  const walker = createWalker([visitor, { Function() {} }, { enter() { events.push("global"); } }]);
+  walker.walk(id("x"));
+  expect(events).toEqual([1, "global"]);
+  expect(reads).toBe(1);
+});
+
 test("merge accepts merged visitors and snapshots callback arrays", () => {
   const events = [];
   const callbacks = [() => { events.push("A"); }, () => { events.push("B"); }];
