@@ -177,8 +177,7 @@ impl Transformer {
 struct TransformInput<'ctx, 'a> {
     ctx: &'ctx mut AstCtx<'a>,
     semantic: Semantic<'a>,
-    interner: context::StringInterner<'a>,
-    used_names: Option<context::UidGenerator>,
+    used_names: Option<context::UidGenerator<'a>>,
     #[cfg(test)]
     reanalyses: usize,
 }
@@ -186,13 +185,9 @@ struct TransformInput<'ctx, 'a> {
 impl<'ctx, 'a> TransformInput<'ctx, 'a> {
     fn new(analyzed: SemanticAst<'a, &'ctx mut AstCtx<'a>>) -> Self {
         let (ctx, semantic) = analyzed.into_parts();
-        // SAFETY: Only reads arena allocator and source length.
-        let ast = unsafe { ctx.ast() };
-        let interner = context::StringInterner::new(ast.allocator(), ast.source().len());
         Self {
             ctx,
             semantic,
-            interner,
             used_names: None,
             #[cfg(test)]
             reanalyses: 0,

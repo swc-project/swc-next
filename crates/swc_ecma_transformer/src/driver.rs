@@ -104,12 +104,11 @@ impl<'o, 'a> Driver<'o, 'a> {
         let TransformInput {
             ctx: ast,
             semantic,
-            interner,
             used_names,
             ..
         } = input;
         let program = ast.root_program();
-        let mut state = TransformerState::new(semantic, interner, used_names);
+        let mut state = TransformerState::new(semantic, used_names);
         state.convert_modules =
             ast.is_module() && self.options.module.format != crate::ModuleFormat::Preserve;
         // SAFETY: The input owns the analyzed tree. All handles come from

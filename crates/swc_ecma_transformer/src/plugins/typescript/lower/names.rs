@@ -1,73 +1,66 @@
-use super::TypeScriptLowerer;
-use crate::context::StringId;
-use swc_next_allocator::IndexVec;
-use swc_next_ecma_ast::SymbolId;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum SourceNameOwner {
-    Unseen,
-    Single(Option<SymbolId>),
-    Conflict,
-}
+use super::{TypeScriptAnalysis, TypeScriptLowerer};
+use rustc_hash::FxHashMap;
+use swc_next_ecma_ast::{Ast, AstUtf8, SymbolId};
+use swc_next_ecma_semantic::ScopeModel;
 
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
-    pub(super) fn fresh_uid(&mut self, base: &'ast str) -> swc_next_ecma_ast::AstUtf8 {
+    pub(super) fn fresh_uid(&mut self, base: &'ast str) -> AstUtf8 {
         self.ctx.generate_name(base, 2)
     }
 
-    fn can_reuse_source_name(
-        &mut self,
-        name: swc_next_ecma_ast::AstUtf8,
-        symbol: SymbolId,
-    ) -> bool {
-        let (ast, semantic, interner) = self.ctx.source_names();
-        // An enum or namespace wrapper can reuse its source name only if
-        // every occurrence resolves to that symbol. Include free reads so
-        // the generated parameter cannot capture one.
+    pub(super) fn container_parameter(&mut self, name: AstUtf8, symbol: SymbolId) -> AstUtf8 {
+        let ast = &*self.ctx.ast;
         let owners = self.state.source_name_owners.get_or_insert_with(|| {
-            let mut owners = IndexVec::new();
-            for (id, &name) in semantic.symbol_names().iter_enumerated() {
-                let name_id = interner.intern_wtf8(ast, name);
-                record_source_name_owner(&mut owners, name_id, Some(id));
-            }
-            let reference_names = semantic.reference_names();
-            for entry in semantic.iter_references() {
-                let id = interner.intern_utf8(ast, reference_names[entry.id]);
-                record_source_name_owner(&mut owners, id, entry.reference.symbol);
-            }
-            owners
+            reusable_parameters(ast, self.ctx.semantic(), &self.state.analysis)
         });
-        let id = interner.intern_utf8(ast, name);
-        owners.get(id).copied() == Some(SourceNameOwner::Single(Some(symbol)))
-    }
-
-    pub(super) fn container_parameter(
-        &mut self,
-        name: swc_next_ecma_ast::AstUtf8,
-        symbol: SymbolId,
-    ) -> swc_next_ecma_ast::AstUtf8 {
-        if self.can_reuse_source_name(name, symbol) {
+        let base = ast.get_utf8(name);
+        if owners.get(base.as_bytes()) == Some(&symbol) {
             return name;
         }
-        let base = self.ast_ref().get_utf8(name);
         self.fresh_uid(base)
     }
 }
 
-#[inline]
-fn record_source_name_owner(
-    owners: &mut IndexVec<StringId, SourceNameOwner>,
-    id: StringId,
-    owner: Option<SymbolId>,
-) {
-    if id.index() >= owners.len() {
-        owners.resize(id.index() + 1, SourceNameOwner::Unseen);
-    }
-    match owners[id] {
-        SourceNameOwner::Unseen => owners[id] = SourceNameOwner::Single(owner),
-        SourceNameOwner::Single(existing) if existing == owner => {}
-        SourceNameOwner::Single(_) | SourceNameOwner::Conflict => {
-            owners[id] = SourceNameOwner::Conflict;
+// An enum or namespace wrapper can reuse its name only if every occurrence
+// resolves to that symbol. Index just the names a wrapper might request.
+fn reusable_parameters<'ast>(
+    ast: &Ast<'ast>,
+    semantic: &ScopeModel<'ast>,
+    analysis: &TypeScriptAnalysis<'ast>,
+) -> FxHashMap<&'ast [u8], SymbolId> {
+    let mut owners = FxHashMap::default();
+    // Lengths sharing a bit still go through the exact byte comparison.
+    let mut lengths = 0u64;
+    for (id, flags) in semantic.symbol_flags_slice().iter_enumerated() {
+        if flags.in_namespace_space() && !analysis.const_enum_is_removable(id) {
+            let name = semantic.symbol_name(id);
+            lengths |= 1u64.wrapping_shl(name.len());
+            owners.insert(ast.get_wtf8(name).as_bytes(), id);
         }
     }
+    for (id, &name) in semantic.symbol_names().iter_enumerated() {
+        if lengths & 1u64.wrapping_shl(name.len()) == 0 {
+            continue;
+        }
+        let key = ast.get_wtf8(name).as_bytes();
+        if owners.get(key).is_some_and(|&owner| owner != id) {
+            owners.remove(key);
+        }
+    }
+    for (id, &name) in semantic.reference_names().iter_enumerated() {
+        if lengths & 1u64.wrapping_shl(name.len()) == 0 {
+            continue;
+        }
+        let key = ast.get_utf8(name).as_bytes();
+        let Some(&owner) = owners.get(key) else {
+            continue;
+        };
+        // Include unresolved reads so the generated parameter cannot capture
+        // one. As in iter_references(), ignore detached reference entries.
+        let reference = semantic.reference(id);
+        if reference.symbol != Some(owner) && semantic.reference_of(reference.node).is_some() {
+            owners.remove(key);
+        }
+    }
+    owners
 }

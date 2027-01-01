@@ -16,7 +16,7 @@ use swc_next_ecma_semantic::{
     scope::{ScopeFlags, ScopeKind},
 };
 
-use super::{StringInterner, TransformCtx, UidGenerator};
+use super::{TransformCtx, UidGenerator};
 
 /// A generated declaration and its symbol. Attach the declaration once
 /// and build a fresh reference at each use.
@@ -149,33 +149,33 @@ impl TransformCtx<'_, '_> {
     /// use(_temp2);
     /// ```
     pub fn generate_name(&mut self, base: &str, start_suffix: u64) -> AstUtf8 {
-        let (names, ast, interner) = self.names();
-        names.next_name(ast, interner, base, start_suffix)
+        let (names, ast) = self.names(Some(base));
+        names.next_name(ast, base, start_suffix)
     }
 
     /// Reserve implicit names such as a JSX factory before generating
     /// temporaries. The initial scan only sees names in the semantic model.
     pub(crate) fn reserve_name(&mut self, name: &str) {
-        let (names, _, interner) = self.names();
-        names.observe_str(interner, name);
+        let (names, ast) = self.names(None);
+        names.observe_str(ast, name);
     }
 }
 
 impl<'a> TransformCtx<'_, 'a> {
-    fn names(&mut self) -> (&mut UidGenerator, &mut Ast<'a>, &mut StringInterner<'a>) {
-        let ast = &mut *self.ast;
-        let interner = &mut self.state.interner;
+    fn names(&mut self, base: Option<&str>) -> (&mut UidGenerator<'a>, &mut Ast<'a>) {
         let semantic = &self.state.semantic;
         let names = self.state.used_names.get_or_insert_with(|| {
             UidGenerator::from_source(
-                ast,
-                interner,
+                self.ast,
                 semantic.symbol_names(),
                 semantic.iter_declarations(),
                 semantic.reference_names(),
             )
         });
-        (names, ast, interner)
+        if base.is_some_and(|name| !name.starts_with('_')) {
+            names.include_other_prefixes(self.ast, semantic);
+        }
+        (names, self.ast)
     }
 
     /// `None` can mean an unresolved name or a node without a reference.

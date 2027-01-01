@@ -778,7 +778,7 @@ impl ClassLayout {
 ///
 /// Tracks only collisions with the `_` prefix so scanning a class body with no
 /// colliding private fields performs zero allocations and does not touch the
-/// transformer-wide string interner.
+/// program-wide name generator.
 pub(super) struct PrivateNameGenerator {
     base_used: bool,
     next_suffix: u64,

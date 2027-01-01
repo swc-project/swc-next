@@ -1,0 +1,17 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import { jsx as _jsx } from "react/jsx-runtime";
+function App() {
+  return /* #__PURE__ */ _jsx("div", {});
+}
+_c = App;
+var Token;
+(function(Token3) {
+  Token3[Token3["A"] = 0] = "A";
+})(Token || (Token = {}));
+function read(Token) {
+  return Token;
+}
+var _c;
+$RefreshReg$(_c, "App");

@@ -27,22 +27,21 @@ impl TransformInput<'_, '_> {
         // and signature injection retain source handles and allocate new handles in this AST.
         let ast = unsafe { self.ctx.ast_mut() };
         let semantic = &self.semantic;
-        let interner = &mut self.interner;
+
         let mut uid = UidGenerator::from_source(
             ast,
-            interner,
             semantic.symbol_names(),
             semantic.iter_declarations(),
             semantic.reference_names(),
         );
         for name in bindings.implicit_roots().into_iter().flatten() {
-            uid.observe_str(interner, name);
+            uid.observe_str(ast, name);
         }
         for callback in [&options.refresh_reg, &options.refresh_sig] {
             let root = callback
                 .split_once('.')
                 .map_or(callback.as_str(), |(root, _)| root);
-            uid.observe_str(interner, root);
+            uid.observe_str(ast, root);
         }
         let analysis = analysis::Analysis::collect(program, ast, semantic);
         let original_nodes = ast.node_count();
@@ -51,7 +50,6 @@ impl TransformInput<'_, '_> {
             ast,
             semantic,
             options,
-            interner,
             &mut uid,
             analysis.used_in_jsx,
         );
@@ -61,17 +59,18 @@ impl TransformInput<'_, '_> {
             None
         } else {
             let mut signatures =
-                SignatureTransformer::new(ast, analysis.signatures, options, interner, &mut uid);
+                SignatureTransformer::new(ast, analysis.signatures, options, &mut uid);
             program.visit_mut_children_with(&mut signatures);
             signatures.program_signature_declaration()
         };
-        // The driver can reuse the source names and every reservation made here.
-        self.used_names = Some(uid);
         // Both transforms only change bindings by inserting nodes. Bind new
         // names before TypeScript and JSX resolve their runtime dependencies.
         if ast.node_count() != original_nodes {
             self.analyze();
+            uid.after_refresh(&self.semantic);
         }
+        // The driver can reuse the source names and every reservation made here.
+        self.used_names = Some(uid);
         runtime_import_anchor
     }
 }

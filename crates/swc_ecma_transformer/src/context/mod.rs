@@ -13,7 +13,6 @@ mod expression;
 mod function;
 mod global_constant;
 mod helpers;
-mod intern;
 mod lexical_env;
 pub(crate) use lexical_env::visit_class_outer_expressions;
 mod semantic;
@@ -29,7 +28,6 @@ pub(crate) use statement_injector::{Anchor, StatementInjector};
 
 pub(crate) use helpers::HelperKind;
 use helpers::Helpers;
-pub(crate) use intern::{StringId, StringInterner};
 use swc_next_ecma_semantic::{ScopeModel, Semantic, SymbolFlags, TypeScriptBindings};
 pub(crate) use uid::{UidGenerator, write_u64_decimal};
 
@@ -48,8 +46,7 @@ pub(crate) struct TransformerState<'a> {
     pub(crate) statement_injector: StatementInjector,
     pub(crate) container: Container,
     pub(crate) comments: CommentState,
-    pub(crate) interner: StringInterner<'a>,
-    pub(crate) used_names: Option<UidGenerator>,
+    pub(crate) used_names: Option<UidGenerator<'a>>,
 }
 
 impl<'a> TransformerState<'a> {
@@ -84,11 +81,7 @@ impl<'a> TransformerState<'a> {
         }
     }
 
-    pub(crate) fn new(
-        semantic: Semantic<'a>,
-        interner: StringInterner<'a>,
-        used_names: Option<UidGenerator>,
-    ) -> Self {
+    pub(crate) fn new(semantic: Semantic<'a>, used_names: Option<UidGenerator<'a>>) -> Self {
         let (semantic, typescript) = ScopeModel::with_typescript(semantic);
         Self {
             typescript,
@@ -103,7 +96,6 @@ impl<'a> TransformerState<'a> {
             statement_injector: Default::default(),
             container: Default::default(),
             comments: Default::default(),
-            interner,
             used_names,
         }
     }
@@ -197,10 +189,6 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
 
     pub(crate) fn inherit_span(&mut self, child: impl GetSpan, span: swc_next_ecma_ast::Span) {
         self.state.comments.inherit(child.span(self.ast), span);
-    }
-
-    pub(crate) fn source_names(&mut self) -> (&Ast<'a>, &ScopeModel<'a>, &mut StringInterner<'a>) {
-        (self.ast, &self.state.semantic, &mut self.state.interner)
     }
 
     pub(crate) fn parent(&self) -> Option<NodeId> {

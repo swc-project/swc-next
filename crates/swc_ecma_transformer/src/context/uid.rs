@@ -1,141 +1,143 @@
-use swc_next_allocator::{IndexSlice, IndexVec};
+use rustc_hash::FxHashMap;
+use swc_next_allocator::{CloneIn, IndexSlice};
 use swc_next_ecma_ast::{Ast, AstUtf8, AstWtf8, NodeKindData, ReferenceId, SymbolId};
-use swc_next_ecma_semantic::DeclarationIterator;
+use swc_next_ecma_semantic::{DeclarationIterator, ScopeModel, Semantic};
 
-use super::{StringId, StringInterner};
-
-/// Tracks names used in one collision domain using dense [`StringId`] slots.
-///
-/// Each slot stores `0` when unused, or the next suffix (`>= 1`) to try for
-/// that base name once observed or reserved.
-#[derive(Debug, Default)]
-pub(crate) struct UidGenerator {
-    next_suffix: IndexVec<StringId, u64>,
+/// Names occupied at the first reservation. The mutable model can append
+/// bindings and references as lowering proceeds.
+#[derive(Debug)]
+struct SourceCounts {
+    symbols: usize,
+    references: usize,
 }
 
-impl UidGenerator {
-    pub(crate) fn from_source<'a>(
+/// A spelling maps to the next suffix to try, including names reserved by
+/// other plug-ins. Borrow stable spellings from the source or the AST arena.
+#[derive(Debug)]
+pub(crate) struct UidGenerator<'a> {
+    next_suffix: FxHashMap<&'a [u8], u64>,
+    deferred: Option<SourceCounts>,
+}
+
+impl<'a> UidGenerator<'a> {
+    pub(crate) fn from_source(
         ast: &Ast<'a>,
-        interner: &mut StringInterner<'a>,
         symbols: &IndexSlice<SymbolId, [AstWtf8]>,
         declarations: DeclarationIterator<'_>,
         references: &IndexSlice<ReferenceId, [AstUtf8]>,
     ) -> Self {
-        let mut names = Self::default();
+        // Most generated bindings start with '_'. Appending a numeric
+        // suffix preserves that prefix, so other spellings cannot collide.
+        let mut next_suffix = FxHashMap::default();
         for &name in symbols {
-            names.observe_id(interner.intern_wtf8(ast, name));
+            let key = ast.get_wtf8(name).as_bytes();
+            if key.starts_with(b"_") {
+                next_suffix.insert(key, 1);
+            }
         }
         // Merged TypeScript declarations can have different source names
-        // while sharing a canonical symbol, notably default exports.
+        // while sharing a canonical symbol, notably default exports. Capture
+        // these aliases before their binding nodes can be rewritten.
         for entry in declarations {
-            if let NodeKindData::BindingIdentifier(identifier) =
-                ast.kind_data(entry.declaration.node)
+            let decl = entry.declaration;
+            if let NodeKindData::BindingIdentifier(binding) = ast.kind_data(decl.node)
+                && AstWtf8::from(binding.name(ast)) != symbols[decl.symbol]
             {
-                names.observe_id(interner.intern_utf8(ast, identifier.name(ast)));
+                next_suffix.insert(ast.get_utf8(binding.name(ast)).as_bytes(), 1);
             }
         }
         for &name in references {
-            names.observe_id(interner.intern_utf8(ast, name));
-        }
-        names
-    }
-
-    #[inline]
-    fn observe_id(&mut self, id: StringId) {
-        if id.index() >= self.next_suffix.len() {
-            self.next_suffix.resize(id.index() + 1, 0);
-        }
-        if self.next_suffix[id] == 0 {
-            self.next_suffix[id] = 1;
-        }
-    }
-
-    #[inline]
-    pub(crate) fn observe_str(&mut self, interner: &mut StringInterner<'_>, name: &str) {
-        let id = interner.intern_copy(name.as_bytes());
-        self.observe_id(id);
-    }
-
-    #[inline]
-    fn is_used(&self, id: StringId) -> bool {
-        self.next_suffix.get(id).copied().unwrap_or(0) != 0
-    }
-
-    #[inline]
-    fn set_next_suffix(&mut self, id: StringId, value: u64) {
-        if id.index() >= self.next_suffix.len() {
-            self.next_suffix.resize(id.index() + 1, 0);
-        }
-        self.next_suffix[id] = value;
-    }
-
-    /// Reserves and interns an available generated name based on `base`.
-    ///
-    /// The unsuffixed base is preferred. If it is occupied, suffixes start at
-    /// `min_suffix`, for example `next_name(..., "_temp", 2)` produces `_temp2`.
-    pub(crate) fn next_name<'a>(
-        &mut self,
-        ast: &mut Ast<'a>,
-        interner: &mut StringInterner<'a>,
-        base: &str,
-        min_suffix: u64,
-    ) -> AstUtf8 {
-        debug_assert!(min_suffix > 0, "generated name suffix must be positive");
-        let base_id = interner.intern_copy(base.as_bytes());
-        if !self.is_used(base_id) {
-            self.set_next_suffix(base_id, min_suffix);
-            return ast.add_utf8(base);
-        }
-
-        let mut suffix = self.next_suffix[base_id].max(min_suffix);
-        let mut stack_buf = [0u8; 128];
-        let base_bytes = base.as_bytes();
-        let use_stack = base_bytes.len() + 20 <= stack_buf.len();
-        if use_stack {
-            stack_buf[..base_bytes.len()].copy_from_slice(base_bytes);
-        }
-
-        loop {
-            if use_stack {
-                let total_len = write_u64_decimal(suffix, &mut stack_buf[base_bytes.len()..])
-                    + base_bytes.len();
-                let candidate = &stack_buf[..total_len];
-                if !interner
-                    .lookup_bytes(candidate)
-                    .is_some_and(|id| self.is_used(id))
-                {
-                    // SAFETY: `base` is valid UTF-8 and decimal digits are ASCII.
-                    let candidate_str = unsafe { std::str::from_utf8_unchecked(candidate) };
-                    let handle = ast.add_utf8(candidate_str);
-                    let cand_id = interner.intern_utf8(ast, handle);
-                    self.set_next_suffix(cand_id, min_suffix);
-                    let next_suffix = suffix
-                        .checked_add(1)
-                        .expect("generated name suffix overflow");
-                    self.set_next_suffix(base_id, next_suffix);
-                    return handle;
-                }
-            } else {
-                let candidate = format!("{base}{suffix}");
-                if !interner
-                    .lookup_bytes(candidate.as_bytes())
-                    .is_some_and(|id| self.is_used(id))
-                {
-                    let handle = ast.add_utf8(&candidate);
-                    let cand_id = interner.intern_utf8(ast, handle);
-                    self.set_next_suffix(cand_id, min_suffix);
-                    let next_suffix = suffix
-                        .checked_add(1)
-                        .expect("generated name suffix overflow");
-                    self.set_next_suffix(base_id, next_suffix);
-                    return handle;
-                }
+            let key = ast.get_utf8(name).as_bytes();
+            if key.starts_with(b"_") {
+                next_suffix.insert(key, 1);
             }
+        }
+        Self {
+            next_suffix,
+            deferred: Some(SourceCounts {
+                symbols: symbols.len(),
+                references: references.len(),
+            }),
+        }
+    }
 
+    /// Refresh only inserts references to source bindings and names it has
+    /// already reserved. Rebinding can renumber entries, so take the new
+    /// boundaries while retaining callback roots and generated suffixes.
+    pub(crate) fn after_refresh(&mut self, semantic: &Semantic<'_>) {
+        self.deferred = Some(SourceCounts {
+            symbols: semantic.symbol_names().len(),
+            references: semantic.reference_names().len(),
+        });
+    }
+
+    /// A wrapper parameter such as `State2` can collide with any source
+    /// spelling, including a free read. Expand the index at most once.
+    pub(crate) fn include_other_prefixes(&mut self, ast: &Ast<'a>, model: &ScopeModel<'a>) {
+        let Some(counts) = self.deferred.take() else {
+            return;
+        };
+        for &name in model.symbol_names().iter().take(counts.symbols) {
+            self.next_suffix
+                .entry(ast.get_wtf8(name).as_bytes())
+                .or_insert(1);
+        }
+        for &name in model.reference_names().iter().take(counts.references) {
+            self.next_suffix
+                .entry(ast.get_utf8(name).as_bytes())
+                .or_insert(1);
+        }
+    }
+
+    pub(crate) fn observe_str(&mut self, ast: &Ast<'a>, name: &str) {
+        if !self.next_suffix.contains_key(name.as_bytes()) {
+            self.next_suffix
+                .insert(name.as_bytes().clone_in(ast.allocator()), 1);
+        }
+    }
+
+    /// Prefer the unsuffixed base. When occupied, start at `min_suffix`,
+    /// for example `next_name(..., "_temp", 2)` produces `_temp2`.
+    pub(crate) fn next_name(&mut self, ast: &mut Ast<'a>, base: &str, min_suffix: u64) -> AstUtf8 {
+        debug_assert!(min_suffix > 0);
+        debug_assert!(base.starts_with('_') || self.deferred.is_none());
+        let Some(&next) = self.next_suffix.get(base.as_bytes()) else {
+            return self.reserve(ast, base, min_suffix);
+        };
+
+        let mut suffix = next.max(min_suffix);
+        let mut buffer = [0; 128];
+        let short = base.len() + 20 <= buffer.len();
+        if short {
+            buffer[..base.len()].copy_from_slice(base.as_bytes());
+        }
+        let handle = loop {
+            let long;
+            let candidate = if short {
+                let len = write_u64_decimal(suffix, &mut buffer[base.len()..]);
+                std::str::from_utf8(&buffer[..base.len() + len]).unwrap()
+            } else {
+                long = format!("{base}{suffix}");
+                &long
+            };
+            if !self.next_suffix.contains_key(candidate.as_bytes()) {
+                break self.reserve(ast, candidate, min_suffix);
+            }
             suffix = suffix
                 .checked_add(1)
                 .expect("generated name suffix overflow");
-        }
+        };
+        *self.next_suffix.get_mut(base.as_bytes()).unwrap() = suffix
+            .checked_add(1)
+            .expect("generated name suffix overflow");
+        handle
+    }
+
+    fn reserve(&mut self, ast: &mut Ast<'a>, name: &str, min_suffix: u64) -> AstUtf8 {
+        let handle = ast.add_utf8(name);
+        self.next_suffix
+            .insert(ast.get_utf8(handle).as_bytes(), min_suffix);
+        handle
     }
 }
 

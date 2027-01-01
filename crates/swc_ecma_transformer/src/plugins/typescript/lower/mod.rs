@@ -3,10 +3,9 @@
 use super::analysis::TypeScriptAnalysis;
 use crate::{
     TransformInput,
-    context::{StringId, TransformCtx, TransformerState},
+    context::{TransformCtx, TransformerState},
 };
-use rustc_hash::FxHashSet;
-use swc_next_allocator::IndexVec;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{Ast, Lang, SubRange, SymbolId, TraverseMutCtx};
 
 mod bindings;
@@ -20,7 +19,6 @@ mod runtime;
 mod statements;
 mod visit;
 
-use names::SourceNameOwner;
 use namespaces::NamespaceState;
 use statements::StatementExpansion;
 
@@ -31,12 +29,12 @@ pub(crate) struct TypeScript<'ast> {
     commonjs_assignment: bool,
     legacy_decorators: bool,
     defer_imports: bool,
-    pub(crate) metadata_enums: Option<rustc_hash::FxHashMap<SymbolId, &'static str>>,
+    pub(crate) metadata_enums: Option<FxHashMap<SymbolId, &'static str>>,
     analysis: TypeScriptAnalysis<'ast>,
     semantic_node_count: usize,
     runtime_binding_scopes: Vec<FxHashSet<SymbolId>>,
     namespaces: NamespaceState,
-    source_name_owners: Option<IndexVec<StringId, SourceNameOwner>>,
+    source_name_owners: Option<FxHashMap<&'ast [u8], SymbolId>>,
 }
 
 impl<'ast> TypeScript<'ast> {
