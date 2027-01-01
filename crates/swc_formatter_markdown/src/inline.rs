@@ -13,7 +13,7 @@ use swc_next_markdown_parser::{
         alert_label, bullet_forms_thematic_break, can_continue_link_definition,
         html_interrupts_paragraph, interrupts_paragraph, is_standalone_html_tag,
         is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
-        rewrite, starts_block_math, starts_footnote_definition, starts_mdx_esm,
+        rewrite, starts_block_math, starts_description, starts_footnote_definition, starts_mdx_esm,
     },
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
@@ -917,14 +917,31 @@ impl<'a> Prose<'a> {
             .split(['\r', '\n'])
             .next()
             .unwrap_or_default();
-        if interrupts_paragraph(line, self.source.document.syntax()) {
+        let syntax = self.source.document.syntax();
+        if interrupts_paragraph(line, syntax) {
             writer.text("    ");
             return;
         }
-        if !blank || starts_with_list_marker(line) {
+        // A fresh paragraph may open a description list. Check the lines
+        // that survived reflow, so a second pass chooses the same separator.
+        let description = syntax.extensions.description_lists
+            && self.words[1..].iter().any(|word| {
+                word.before >= Separation::SourceLine
+                    && word.prefix == LinePrefix::None
+                    && starts_description(word.text(&self.buffer))
+            });
+        if blank && !starts_with_list_marker(line) && !description {
+            writer.hard_line();
             return;
         }
-        writer.hard_line();
+        // Restoring a lazy list prefix can turn the definition into a GFM
+        // table header. Keep its attached paragraph outside the table grammar.
+        if self.starts_table_delimiter(0, line) && line.contains(['|', ':']) {
+            writer.text(match syntax.dialect {
+                Dialect::Markdown => "    ",
+                Dialect::Mdx => "\\",
+            });
+        }
     }
 
     fn into_buffers(self) -> ProseBuffers {

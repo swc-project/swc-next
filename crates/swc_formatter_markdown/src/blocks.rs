@@ -90,6 +90,7 @@ impl<'a> InlinePlacement<'a> {
 struct BlockLayout {
     list: ListLayout,
     quote_end: QuoteEnd,
+    keep_attached: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -100,8 +101,10 @@ pub(super) enum QuoteEnd {
     Separate,
 }
 
-fn needs_block_layout(block: &Block) -> bool {
+fn needs_block_layout(block: &Block, previous: Option<&Block>) -> bool {
     matches!(block.kind, BlockKind::List(_) | BlockKind::BlockQuote(_))
+        || matches!(block.kind, BlockKind::Paragraph(_) | BlockKind::Heading(_))
+            && previous.is_some_and(|before| matches!(before.kind, BlockKind::Definition(_)))
 }
 
 impl Block {
@@ -189,6 +192,31 @@ impl<'a> Formatter<'a, '_, '_> {
     ) -> BlockLayout {
         let index = window.start;
         let block = &blocks[index];
+        if matches!(block.kind, BlockKind::Paragraph(_) | BlockKind::Heading(_)) {
+            // An attached paragraph cannot start a new term. Separating it
+            // from its definition can admit a marker across a blank line,
+            // even if the marker is outside a selected range.
+            let keep_attached = match &block.kind {
+                // Adjacent definitions share the Setext paragraph's range.
+                BlockKind::Heading(heading) => {
+                    heading.opening().is_none()
+                        && (self.setext_needs_definition(block, heading)
+                            || matches!(&blocks[..index], [.., before, _] if matches!(before.kind, BlockKind::Definition(_))))
+                }
+                _ => {
+                    self.document.syntax().extensions.description_lists
+                        && blocks[index + 1..]
+                            .iter()
+                            .find(|b| !matches!(b.kind, BlockKind::Blank))
+                            .and_then(|b| b.lines.first())
+                            .is_some_and(|line| line.has_description_marker(self.document.source))
+                }
+            };
+            return BlockLayout {
+                keep_attached,
+                ..BlockLayout::default()
+            };
+        }
         // With no intervening blank, a marker-only line can be the sole
         // barrier to lazy continuation. Pass the boundary down the final
         // container chain so the quote prints it at its actual indentation.
@@ -197,9 +225,7 @@ impl<'a> Formatter<'a, '_, '_> {
             Some(next) => {
                 // A range edit doesn't own the following separator or paragraph.
                 let selected = index + 1 < window.end;
-                if selected
-                    && self.needs_blank_line(&blocks[..=index], block, next, container, false)
-                {
+                if selected && self.needs_blank_line(block, next, container, false) {
                     QuoteEnd::None
                 } else {
                     self.quote_end_before(next, selected)
@@ -212,7 +238,11 @@ impl<'a> Formatter<'a, '_, '_> {
             },
         };
         let list = self.list_layout(blocks, window, previous, container, alternate, ignored);
-        BlockLayout { list, quote_end }
+        BlockLayout {
+            list,
+            quote_end,
+            ..BlockLayout::default()
+        }
     }
 
     pub(super) fn blocks(
@@ -254,7 +284,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let container = Container::Document {
             keep_front_matter_open,
         };
-        let layout = if needs_block_layout(first) {
+        let layout = if needs_block_layout(first, before) {
             let alternate = before.is_some_and(|block| match &block.kind {
                 BlockKind::List(list) => list
                     .items
@@ -313,7 +343,7 @@ impl<'a> Formatter<'a, '_, '_> {
             }
 
             let nested;
-            let layout = if needs_block_layout(block) {
+            let layout = if needs_block_layout(block, previous) {
                 nested = self.block_layout(
                     blocks,
                     (index..window.end).into(),
@@ -344,13 +374,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
             }
             if let Some(before) = previous {
-                let blank = self.needs_blank_line(
-                    &selected[..index],
-                    before,
-                    block,
-                    container,
-                    ignore_next,
-                );
+                let blank = self.needs_blank_line(before, block, container, ignore_next);
                 if blank && let Container::Item(item) = &mut container {
                     item.needs_loose_separator = false;
                 }
@@ -605,39 +629,56 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let first = previous.is_none();
+        let prose_placement = |nodes: &[Inline]| {
+            if let Some(before) = previous
+                && matches!(before.kind, BlockKind::Definition(_))
+                && !has_blank_line(self.text(before.span().end..block.span().start))
+            {
+                // The printed continuation lines can expose more openers.
+                // Let the inline layout make the final separator decision.
+                let html = nodes
+                    .first()
+                    .is_some_and(|first| matches!(first.kind, InlineKind::Html));
+                let tight = matches!(container, Container::Item(ItemLayout { loose: false, .. }));
+                InlinePlacement::AfterDefinition {
+                    indent: alignment,
+                    blank: !html && !tight && !layout.keep_attached,
+                }
+            } else if let Some(before) = previous
+                && matches!(before.kind, BlockKind::Table(_))
+                && !self.needs_blank_line(before, block, container, false)
+            {
+                InlinePlacement::AfterTable(alignment)
+            } else {
+                container.prose_placement(first, alignment)
+            }
+        };
         match &block.kind {
             BlockKind::Paragraph(inlines) => {
                 let nodes = self.document.inlines(*inlines);
-                let placement = if let Some(before) = previous
-                    && matches!(before.kind, BlockKind::Definition(_))
-                    && !has_blank_line(self.text(before.span().end..block.span().start))
+                // Restoring the container prefix makes a lazy colon marker
+                // eligible for the preceding term, even across a blank row.
+                if previous.is_some_and(|before| {
+                    matches!(
+                        before.kind,
+                        BlockKind::Extension(BlockExtension::DescriptionList { .. })
+                    )
+                }) && block.lines[0].has_description_marker(self.document.source)
                 {
-                    // A leading inline tag may stand alone after reflow. Tight items also keep the source gap.
-                    let html = nodes
-                        .first()
-                        .is_some_and(|first| matches!(first.kind, InlineKind::Html));
-                    let tight =
-                        matches!(container, Container::Item(ItemLayout { loose: false, .. }));
-                    InlinePlacement::AfterDefinition {
-                        indent: alignment,
-                        blank: !html && !tight,
-                    }
-                } else if let Some(before) = previous
-                    && matches!(before.kind, BlockKind::Table(_))
-                    && !self.needs_blank_line(&[], before, block, container, false)
-                {
-                    InlinePlacement::AfterTable(alignment)
-                } else {
-                    container.prose_placement(first, alignment)
-                };
+                    writer.text("\\");
+                }
+                let placement = prose_placement(nodes);
                 let wrap = self.paragraph_wrap(block, previous, nodes);
                 self.inlines(block, nodes, wrap, placement, writer);
             }
             BlockKind::Heading(heading) => self.heading(
                 block,
                 heading,
-                container.prose_placement(first && heading.opening().is_none(), alignment),
-                previous,
+                if heading.opening().is_none() {
+                    prose_placement(self.document.inlines(heading.children))
+                } else {
+                    container.prose_placement(false, alignment)
+                },
                 writer,
             ),
             BlockKind::ThematicBreak => {
@@ -772,23 +813,10 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         heading: &Heading,
         placement: InlinePlacement<'_>,
-        previous: Option<&Block>,
         writer: &mut Writer<'a>,
     ) {
-        let alignment = placement.hanging_indent();
         let children = self.document.inlines(heading.children);
         if heading.opening().is_none() {
-            let placement = if let Some(before) = previous
-                && matches!(before.kind, BlockKind::Definition(_))
-                && !has_blank_line(self.text(before.span().end..block.span().start))
-            {
-                InlinePlacement::AfterDefinition {
-                    indent: alignment,
-                    blank: false,
-                }
-            } else {
-                placement
-            };
             self.inlines(block, children, self.prose_wrap, placement, writer);
             if let Some(underline) = heading.closing {
                 writer.hard_line();
@@ -838,7 +866,6 @@ impl<'a> Formatter<'a, '_, '_> {
 
     fn needs_blank_line(
         &self,
-        siblings: &[Block],
         previous: &Block,
         next: &Block,
         container: Container<'_>,
@@ -861,22 +888,10 @@ impl<'a> Formatter<'a, '_, '_> {
         if matches!(previous.kind, BlockKind::Definition(_)) {
             match &next.kind {
                 BlockKind::Definition(_) => return false,
-                BlockKind::Paragraph(_) => {
-                    // An attached paragraph chooses its separator from its printed opening.
-                    return source_blank();
-                }
+                // Attached prose chooses its separator after reflow.
+                BlockKind::Paragraph(_) => return source_blank(),
                 BlockKind::Heading(heading) if heading.opening().is_none() => {
-                    if self.setext_needs_definition(next, heading) {
-                        return source_blank();
-                    }
-                    // Adjacent definitions at the start of a Setext paragraph share
-                    // its original source range. A single definition can itself reflow.
-                    let previous_definition = siblings
-                        .iter()
-                        .rev()
-                        .nth(1)
-                        .is_some_and(|block| matches!(block.kind, BlockKind::Definition(_)));
-                    return source_blank() || !previous_definition;
+                    return source_blank();
                 }
                 _ => {}
             }
@@ -891,7 +906,16 @@ impl<'a> Formatter<'a, '_, '_> {
                 )
             )
         };
-        if preserve_gap(previous) || preserve_gap(next) {
+        // The separator after a description changes the required
+        // continuation column, even outside a list item. Readers can
+        // also keep unmarked prose in the last description.
+        if preserve_gap(previous)
+            || preserve_gap(next)
+            || matches!(
+                previous.kind,
+                BlockKind::Extension(BlockExtension::DescriptionList { .. })
+            )
+        {
             return source_blank();
         }
         if matches!(&next.kind, BlockKind::Html | BlockKind::Ignore(_))

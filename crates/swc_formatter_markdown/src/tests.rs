@@ -943,6 +943,44 @@ fn definition_paragraphs() {
         let source = "- Read on.\n\n  [ref]: /manual\n  2) Step two\n";
         assert_eq!(format(source, layout, syntax), source);
 
+        let source = "- [docs]: /u\n|-|\nUse `a | b`\n";
+        let result = format(source, layout, syntax);
+        let document = parse(&result);
+        assert!(document.definition("docs").is_some());
+        let BlockKind::List(list) = &document.blocks[0].kind else {
+            panic!()
+        };
+        let BlockKind::Paragraph(nodes) = list.items[0].blocks[1].kind else {
+            panic!()
+        };
+        assert!(
+            document
+                .inlines(nodes)
+                .iter()
+                .any(|node| matches!(node.kind, InlineKind::CodeSpan(_)))
+        );
+
+        let mut descriptions = syntax;
+        descriptions.extensions_mut().description_lists = true;
+        let source = "[ref]: /url\nTerm\n: definition\n";
+        let expected = if prose_wrap == ProseWrap::Preserve {
+            source
+        } else {
+            "[ref]: /url\n\nTerm : definition\n"
+        };
+        assert_eq!(format(source, layout, descriptions), expected);
+
+        let source = "[ref]: /url\nTerm\n\n: definition\n";
+        assert_eq!(format(source, layout, descriptions), source);
+
+        let source = "[ref]: /url\nTerm\n: definition\n---\n";
+        let result = format(source, layout, descriptions);
+        let document = descriptions.parse(&result);
+        assert!(matches!(
+            document.blocks.last().unwrap().kind,
+            BlockKind::Heading(_)
+        ));
+
         let source = "[a]: /u\ntext\n";
         assert_eq!(format(source, layout, syntax), "[a]: /u\n\ntext\n");
     }
@@ -2863,6 +2901,37 @@ fn description_lists() {
 
     let source = "Rapport\n: valider.\n";
     assert_eq!(format(source, layout, syntax), source);
+
+    let wide_indent = PrintOptions {
+        indent_width: 4.try_into().unwrap(),
+        ..PrintOptions::default()
+    };
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Never, ProseWrap::Always] {
+        let options = SyntaxOptions {
+            prose_wrap,
+            ..preserve
+        };
+        let source = "- Term\n  : definition\n: more\n";
+        assert_eq!(
+            format(source, wide_indent, options),
+            "- Term\n  : definition\n  \\: more\n"
+        );
+
+        let source = "- Term\n  : definition\n  - item\n";
+        assert_eq!(format(source, wide_indent, options), source);
+
+        let source = "- Term\n  : one\n  - item\n\n  : extra\n";
+        assert_eq!(format(source, wide_indent, options), source);
+
+        let source = "- Term\n  : one\n  > note\n\n- Next\n";
+        assert_eq!(format(source, wide_indent, options), source);
+
+        let source = "- Term\n  : one\n\n  - item\n";
+        assert_eq!(
+            format(source, wide_indent, options),
+            "- Term\n  : one\n\n    - item\n"
+        );
+    }
 }
 
 #[test]

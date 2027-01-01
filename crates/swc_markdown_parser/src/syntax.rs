@@ -5,7 +5,7 @@ pub use crate::block::{
     alert_label, bullet_forms_thematic_break, can_continue_link_definition, front_matter_opener,
     html_interrupts_paragraph, interrupts_paragraph, is_front_matter_closing_line,
     is_standalone_html_tag, is_table_delimiter_row, liquid_block_delimiter, starts_block_math,
-    starts_footnote_definition,
+    starts_description, starts_footnote_definition,
 };
 pub use crate::inline::{delimiter_flanking, emphasis_runs_match};
 pub use crate::link::{link_suffix_fields, link_title_end};

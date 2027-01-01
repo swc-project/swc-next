@@ -1029,6 +1029,36 @@ mod tests {
     }
 
     #[test]
+    fn description_lists() {
+        let notes = gfm_with_notes();
+        let source = "Term\n: first\n\n: second\n\noutside";
+        assert_eq!(
+            spans(source, notes, SyntaxKind::DescriptionList),
+            ["Term\n: first\n\n: second"]
+        );
+        assert_eq!(
+            spans(source, notes, SyntaxKind::Description),
+            [": first", ": second"]
+        );
+
+        let source = "Term\r\n\r\n: first\r\n\r\n    continuation";
+        assert_eq!(
+            spans(source, notes, SyntaxKind::Description),
+            [": first\r\n\r\n    continuation"]
+        );
+
+        let source = "Term\n: first\n\n[id]: /url\n\n: text";
+        assert_eq!(
+            spans(source, notes, SyntaxKind::DescriptionList),
+            ["Term\n: first"]
+        );
+        assert_eq!(
+            spans(source, notes, SyntaxKind::LinkDefinition),
+            ["[id]: /url"]
+        );
+    }
+
+    #[test]
     fn alerts() {
         let notes = gfm_with_notes();
         let source = "> [!nOtE]\n> text";

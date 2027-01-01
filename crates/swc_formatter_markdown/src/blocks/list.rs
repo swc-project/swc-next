@@ -365,7 +365,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 if unformatted {
                     has_blank_line(self.text(block.span().end..next.span().start))
                 } else {
-                    self.needs_blank_line(&blocks[..next_index], block, next, container, false)
+                    self.needs_blank_line(block, next, container, false)
                 }
             };
             let empty_indent = if indent != 0 && separated() {
@@ -556,6 +556,7 @@ impl<'a> Formatter<'a, '_, '_> {
             let first = children.next();
             let mut loose = blank_after;
             let mut adjacent_lists = false;
+            let mut needs_continuation = blocks.len() > 1;
             let mut minimum_indent = if wide_from.is_some_and(|start| index < start) {
                 0
             } else if first.is_some() {
@@ -573,12 +574,23 @@ impl<'a> Formatter<'a, '_, '_> {
                 for child in children {
                     adjacent_lists |= matches!(before.kind, BlockKind::List(_))
                         && matches!(child.kind, BlockKind::List(_));
+                    let gap = has_blank_line(self.text(before.span().end..child.span().start));
                     if !matches!(before.kind, BlockKind::Definition(_)) {
-                        blank_after_content =
-                            has_blank_line(self.text(before.span().end..child.span().start));
+                        blank_after_content = gap;
                     }
                     loose |= blank_after_content
                         && (next.is_some() || !matches!(child.kind, BlockKind::Definition(_)));
+                    // Siblings share a continuation column. Immediately after a
+                    // description two extra columns nest the next block. Across
+                    // a blank it takes four, beyond the maximum hanging indent.
+                    if !gap
+                        && matches!(
+                            before.kind,
+                            BlockKind::Extension(BlockExtension::DescriptionList { .. })
+                        )
+                    {
+                        needs_continuation = false;
+                    }
                     if matches!(child.kind, BlockKind::Html)
                         && let Some(line) = lazy_html_opening(before, child)
                     {
@@ -660,7 +672,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 aligned: if list.ordered { self.lists_aligned } else { 0 },
                 starts_with_list: first
                     .is_some_and(|child| matches!(child.kind, BlockKind::List(_))),
-                needs_continuation: blocks.len() > 1,
+                needs_continuation,
                 wide: wide_from.is_some() && minimum_indent > 4,
                 last: next.is_none(),
             };
@@ -813,18 +825,12 @@ impl<'a> Formatter<'a, '_, '_> {
     fn has_item_separator(&self, blocks: &[Block], item: ItemLayout) -> bool {
         let mut previous = None;
         let mut ignored = false;
-        for (index, block) in blocks.iter().enumerate() {
+        for block in blocks {
             if matches!(block.kind, BlockKind::Blank) {
                 continue;
             }
             if let Some(before) = previous
-                && self.needs_blank_line(
-                    &blocks[..index],
-                    before,
-                    block,
-                    Container::Item(item),
-                    ignored,
-                )
+                && self.needs_blank_line(before, block, Container::Item(item), ignored)
             {
                 return true;
             }

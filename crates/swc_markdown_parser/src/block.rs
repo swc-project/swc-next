@@ -888,12 +888,13 @@ impl SourceLine {
 
     /// Whether the first non-space text is a description list marker.
     pub fn has_description_marker(self, source: &str) -> bool {
-        let mut text = self.content_bytes(source);
-        while let [b' ' | b'\t', rest @ ..] = text {
-            text = rest;
-        }
-        matches!(text, [b':'] | [b':', b' ' | b'\t', ..])
+        starts_description(self.content_text(source).trim_start_matches([' ', '\t']))
     }
+}
+
+/// Whether text at a term boundary starts a description.
+pub fn starts_description(text: &str) -> bool {
+    matches!(text.as_bytes(), [b':'] | [b':', b' ' | b'\t', ..])
 }
 
 fn can_continue(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
@@ -1215,6 +1216,13 @@ impl Parser<'_> {
             let line = visible(source, line, syntax.dialect)?;
             (!line.lazy && line.has_description_marker(source)).then_some(line)
         };
+        let skip_blanks = |start: usize| {
+            start
+                + lines[start..]
+                    .iter()
+                    .take_while(|line| line.blank(source))
+                    .count()
+        };
         // Bound the lookahead to one candidate paragraph. A blank before the
         // first definition is permitted, but it cannot connect unrelated terms.
         let terms_end = |start: usize| -> Option<(usize, usize)> {
@@ -1232,7 +1240,7 @@ impl Parser<'_> {
             if end == start {
                 return None;
             }
-            let definition = end + lines[end..].iter().take_while(|l| l.blank(source)).count();
+            let definition = skip_blanks(end);
             marker(*lines.get(definition)?)?;
             Some((end, definition))
         };
@@ -1251,14 +1259,19 @@ impl Parser<'_> {
                 }));
             count = definition;
             let mut descriptions = 0;
-            while let Some(start) = lines.get(count).and_then(|&line| marker(line)) {
+            loop {
+                // A blank can separate descriptions of one term. Consume
+                // the gap only when another marker follows.
+                let begin = skip_blanks(count);
+                let Some(start) = lines.get(begin).and_then(|&line| marker(line)) else {
+                    break;
+                };
                 let colon = start.content_prefix(1);
                 let first = start.marker(1);
                 let pad = first.indent(source).clamp(1, 4);
                 let mut body = vec![first.strip(source, pad)];
                 let mut body_indent = pad + 1;
-                let begin = count;
-                count += 1;
+                count = begin + 1;
                 for (i, &next) in lines.iter().enumerate().skip(count) {
                     if next.blank(source) {
                         continue;
@@ -1295,11 +1308,17 @@ impl Parser<'_> {
                 descriptions,
             };
             groups += 1;
-            let next = count
-                + lines[count..]
-                    .iter()
-                    .take_while(|l| l.blank(source))
-                    .count();
+            let next = skip_blanks(count);
+            // A subsequent term has the same precedence as the first one.
+            // Leave a leading reference definition to the outer block parser.
+            if lines
+                .get(next)
+                .and_then(|line| line.first_content_byte(source))
+                == Some(b'[')
+                && parse_definition(source, &lines[next..], syntax).is_some()
+            {
+                break;
+            }
             let Some(next_group) = terms_end(next) else {
                 break;
             };
