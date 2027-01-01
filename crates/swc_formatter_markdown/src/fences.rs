@@ -60,12 +60,13 @@ pub struct FenceLayout<'a> {
 }
 
 impl<'a> FenceLayout<'a> {
-    /// Labels are local to this template. Both delimiters use 0, the guest uses 1.
+    /// Both delimiters use label 0. Label 1 holds the separator to append
+    /// to the guest unless its last line already ends in a line break.
     pub fn write_template(self, writer: &mut Writer<'a>) {
         self.write(
             writer,
             |writer| writer.label(LabelId(0), |writer| writer.text(self.info.short())),
-            |writer| writer.label(LabelId(1), |_| {}),
+            |writer| writer.label(LabelId(1), |writer| writer.literal_line_with_indent()),
         );
     }
 
@@ -79,9 +80,6 @@ impl<'a> FenceLayout<'a> {
             self.info.write(writer, delimiter, |writer| {
                 writer.hard_line();
                 guest(writer);
-                // The guest owns the last line's content. This separator
-                // places the closing delimiter on its own line.
-                writer.literal_line_with_indent();
             });
         });
     }
@@ -194,6 +192,12 @@ impl<'a> Formatter<'a, '_, '_> {
         }
 
         let body = fence_document(self.document.source, code);
+        // With no code lines, the opening line break already puts the closing
+        // delimiter on its own line. A single blank line has a nonempty LF.
+        if body.is_empty() {
+            self.source_fence(writer, info, code);
+            return Ok(());
+        }
         let layout = FenceLayout {
             info,
             blank_lines: match self.blank_prefix {
@@ -221,7 +225,7 @@ impl<'a> Formatter<'a, '_, '_> {
 
         match self.context.embed_code_fence(language, body)? {
             DispatchOutcome::Formatted(guest) => {
-                let guest = guest.replace_end_of_line();
+                let guest = guest.normalize_literal_lines();
                 // The same delimiters must enclose every layout of the guest.
                 let longest = guest.max_text_run(info.marker);
                 // Shared fragments can describe much more text than the input.
@@ -234,12 +238,16 @@ impl<'a> Formatter<'a, '_, '_> {
                 layout.write(
                     writer,
                     |writer| writer.text(delimiter),
-                    |writer| match layout.blank_lines {
-                        FenceBlankLines::Trim if guest.is_empty() => writer.trim(),
-                        FenceBlankLines::Preserve => {
-                            writer.write_doc(&guest.preserve_blank_indent())
+                    |writer| {
+                        match layout.blank_lines {
+                            FenceBlankLines::Trim if guest.is_empty() => writer.trim(),
+                            FenceBlankLines::Preserve => {
+                                writer.write_doc(&guest.preserve_blank_indent())
+                            }
+                            _ => writer.write_doc(&guest),
                         }
-                        _ => writer.write_doc(&guest),
+                        // Native producers leave the final separator to the host.
+                        writer.literal_line_with_indent();
                     },
                 );
             }

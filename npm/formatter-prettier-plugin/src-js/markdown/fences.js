@@ -1,6 +1,7 @@
 import { builders, utils } from "prettier/doc";
 import { decodeDoc } from "../decode.js";
 import {
+  documentEnding,
   guestOptions,
   printsCompleteDocument,
   resolveEmbeddedLanguage,
@@ -73,10 +74,16 @@ export async function embedBlock(block, options, textToDoc) {
   if (!child) return;
 
   try {
-    // Fragment parsers expect the Markdown AST value without its last LF.
+    // YAML needs the physical last LF for block chomping. Fragment parsers
+    // expect the Markdown AST value without that LF.
     const complete = printsCompleteDocument(child.parser);
-    const source = complete ? block.body : block.body.replace(/\n$/u, "");
+    const yaml = child.parser === "yaml";
+    const source =
+      complete || yaml ? block.body : block.body.replace(/\n$/u, "");
     const doc = await textToDoc(source, guestOptions(options, child));
+    const ending = yaml ? documentEnding(doc) : "text";
+    if (ending === undefined) return;
+    const hasSeparator = ending === "line";
     // The first label is the opening delimiter. Its default text supplies
     // both the marker and minimum length for the two matching delimiters.
     const { doc: template } = decodeDoc(block.template, options, [
@@ -86,8 +93,16 @@ export async function embedBlock(block, options, textToDoc) {
     let replacements;
     return utils.mapDoc(template, (part) => {
       if (part.type !== "label") return part;
-      replacements ??= prepareFence(doc, part.contents, block, complete);
-      return replacements[part.label];
+      replacements ??= prepareFence(
+        doc,
+        part.contents,
+        block,
+        complete || hasSeparator,
+      );
+      if (part.label === "delimiter") return replacements.delimiter;
+      return hasSeparator
+        ? replacements.body
+        : [replacements.body, part.contents];
     });
   } catch {
     // The parent label already contains the logical source fallback.
@@ -105,7 +120,7 @@ function restoreContainerPrefix(part) {
   return part;
 }
 
-function prepareFence(doc, minimum, block, complete) {
+function prepareFence(doc, minimum, block, keepLastLine) {
   const marker = minimum[0];
   let hasMarker = false;
   let hasTrim = false;
@@ -122,7 +137,7 @@ function prepareFence(doc, minimum, block, complete) {
     throw new RangeError("Excessive Markdown fence length");
   if (block.blankLines === "preserve") {
     body = preserveBlankLines(body);
-  } else if (block.blankLines === "trim" && !complete) {
+  } else if (block.blankLines === "trim" && !keepLastLine) {
     // The template closes with a literal line. Trim the last row of
     // Prettier fragments, but keep significant whitespace in complete documents.
     body = [body, builders.trim];

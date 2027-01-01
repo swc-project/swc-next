@@ -5288,6 +5288,12 @@ fn markdown_yaml() {
     use swc_next_formatter::markdown::{FormatOptions, format};
 
     let options = FormatOptions::default();
+    let source = "```yaml\na: 1\n# comment\n\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "> ```yaml\n> a: 1\n> # comment\n>\n> ```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
     let output = format("```yaml\nmessage:   |+\n  value\n\n```\n", options).unwrap();
     assert_eq!(output, "```yaml\nmessage: |+\n  value\n\n```\n");
     assert_eq!(format(&output, options).unwrap(), output);
@@ -5991,6 +5997,15 @@ fn markdown_fence_dispatch() {
     use swc_next_formatter::markdown::{FormatOptions, ProseWrap, format};
 
     let mut options = FormatOptions::default();
+    let source = "```js\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "> ```js\n> ```\n\nNext.\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "> ```js\n>\n> ```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
     let source = "[^demo]:\n    ```js\n    const t=`one\n\n    two`;\n    ```\n";
     let result = format(source, options).unwrap();
     assert_eq!(
@@ -6124,6 +6139,28 @@ fn markdown_fence_syntax() {
 }
 
 #[test]
+fn markdown_quotes() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let double = FormatOptions::default();
+    let mut single = double;
+    single.syntax.single_quote = true;
+
+    let source = "```js\nconst value = \"text\";\n```\n";
+    assert_eq!(format(source, double).unwrap(), source);
+    assert_eq!(
+        format(source, single).unwrap(),
+        "```js\nconst value = 'text';\n```\n"
+    );
+
+    let output = format("```tsx\nconst el = <A x=\"a\" y={\"b\"} />;\n```\n", single).unwrap();
+    assert_eq!(output, "```tsx\nconst el = <A x=\"a\" y={'b'} />;\n```\n");
+
+    let output = format("```hbs\n{{foo \"bar\"}}\n```\n", single).unwrap();
+    assert_eq!(output, "```hbs\n{{foo 'bar'}}\n```\n");
+}
+
+#[test]
 fn markdown_embedded_host() {
     use swc_next_formatter::{BuiltinFormatters, markdown};
 
@@ -6223,8 +6260,12 @@ fn markdown_front_matter_dispatch() {
         ) -> DispatchResult<Doc<'a>> {
             assert!(matches!(request.language, "yaml" | "toml"));
             let mut writer = Writer::new(context.allocator());
-            let body = self.0.strip_suffix(['\r', '\n']).unwrap_or(self.0);
-            writer.literal_text(context.allocator().alloc_str(body));
+            let body = self
+                .0
+                .strip_suffix("\r\n")
+                .or_else(|| self.0.strip_suffix(['\r', '\n']))
+                .unwrap_or(self.0);
+            writer.text_copied(body);
             Ok(DispatchOutcome::Formatted(writer.finish()))
         }
     }
@@ -6262,6 +6303,12 @@ fn markdown_front_matter_dispatch() {
     assert_eq!(body_after_formatting(source, body), original);
 
     let body = "message: |+\r  value\r\r";
+    assert_eq!(
+        body_after_formatting(source, body),
+        "message: |+\n  value\n\n"
+    );
+
+    let body = "message: |+\r\n  value\r\n\r\n";
     assert_eq!(
         body_after_formatting(source, body),
         "message: |+\n  value\n\n"

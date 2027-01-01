@@ -339,7 +339,14 @@ impl<'a> Formatter<'a> {
         // A kept scalar owns its blank lines. Discard only the indentation
         // of an empty final line, even when the host supplies the separator.
         let preserve_spaces = self.preserve_spaces(last);
-        if kept_block.is_some() && !preserve_spaces {
+        if kept_block.is_some() {
+            if !preserve_spaces {
+                w.trim();
+            }
+        } else if self.ends_with_comment(last) && self.trailing_blank_line(last) {
+            // The empty row belongs to the stream. The host supplies only
+            // the final separator and may indent its closing delimiter.
+            w.hard_line();
             w.trim();
         }
         if self.embedded {
@@ -348,9 +355,6 @@ impl<'a> Formatter<'a> {
         if preserve_spaces {
             w.literal_line();
         } else {
-            w.hard_line();
-        }
-        if kept_block.is_none() && self.ends_with_comment(last) && self.trailing_blank_line(last) {
             w.hard_line();
         }
     }

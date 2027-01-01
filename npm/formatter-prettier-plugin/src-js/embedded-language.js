@@ -1,3 +1,4 @@
+import { utils } from "prettier/doc";
 import { requestedRange } from "./range.js";
 
 // A guest formats its own source independently of the host selection.
@@ -12,6 +13,52 @@ export function guestOptions(options, child) {
 // These SWC printers own the final layout line of a full document.
 export function printsCompleteDocument(parser) {
   return parser === "swc-yaml" || parser === "swc-toml";
+}
+
+// A terminal line can survive textToDoc's removal of the file separator.
+// An empty alternative exposes the preceding sibling's ending. Keep every
+// possibility until the whole Doc has been examined, including shared Docs.
+const empty = 1;
+const text = 2;
+const line = 4;
+const rootLine = 8;
+
+function append(previous, next) {
+  return next & empty ? (next & ~empty) | previous : next;
+}
+
+export function documentEnding(doc, inspect) {
+  const end = utils.mapDoc(doc, (part) => {
+    inspect?.(part);
+    if (typeof part === "string") return part ? text : empty;
+    if (Array.isArray(part)) return part.reduce(append, empty);
+    if (part.type === "fill") return part.parts.reduce(append, empty);
+    if (part.type === "line") {
+      const broken = part.literal ? rootLine : line;
+      return part.hard ? broken : broken | (part.soft ? empty : text);
+    }
+    if (part.type === "if-break")
+      return (
+        part.flatContents |
+        part.breakContents |
+        (part.groupId == null ? 0 : empty)
+      );
+    if (part.expandedStates)
+      return part.expandedStates.reduce((a, b) => a | b, part.contents);
+    const contents = part.contents ?? empty;
+    if (part.type === "indent-if-break") return contents | empty;
+    if (part.type === "align" && part.n === Number.NEGATIVE_INFINITY)
+      return contents & line ? (contents & ~line) | rootLine : contents;
+    // A closing delimiter must also return to the host's margin.
+    if ((part.type === "indent" || part.type === "align") && contents & line)
+      return contents | text;
+    return contents;
+  });
+  if (end === empty) return "empty";
+  if (end === text) return "text";
+  if (!(end & (text | empty))) return "line";
+  // No single separator is safe for all layouts. Keep the source fallback.
+  return undefined;
 }
 
 export function resolveEmbeddedLanguage(language, plugins) {

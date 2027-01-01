@@ -614,6 +614,24 @@ impl<'a> Doc<'a> {
         transform::replace_end_of_line(self, Some(replacement))
     }
 
+    /// Interpret CR, LF and CRLF in each text fragment as physical lines,
+    /// as in [`Writer::literal_text`]. In particular a rendered guest's last
+    /// CR must stay separate from a line break supplied by its parent.
+    pub fn normalize_literal_lines(mut self) -> Self {
+        if !self.root.summary.has_multiline_text() {
+            return self;
+        }
+        let allocator = self.allocator;
+        let replace = |source: &'a str| {
+            memchr::memchr2(b'\r', b'\n', source.as_bytes())?;
+            let mut writer = Writer::new(allocator);
+            writer.literal_text(source);
+            Some(writer.finish().root)
+        };
+        self.root = transform::rewrite(allocator, self.root, transform::Operation::Text(&replace));
+        self
+    }
+
     /// Maps string Docs in every layout, retaining group scopes and recomputing widths.
     pub fn map_text(mut self, map: impl Fn(&'a str) -> std::borrow::Cow<'a, str>) -> Self {
         let allocator = self.allocator;

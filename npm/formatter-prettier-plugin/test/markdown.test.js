@@ -298,6 +298,24 @@ test("keeps the MDX container margin when replacing JSX in a list", async () => 
 });
 
 test("retains container prefixes on literal lines in embedded documents", async () => {
+  const empty = "> ```js\n> ```\n\nNext.\n";
+  assert.equal(await formatWithPlugin(empty), empty);
+
+  const blank = "> ```js\n>\n> ```\n";
+  assert.equal(await formatWithPlugin(blank), blank);
+
+  const scalar = "```yaml\nmessage:   |+\n  hello\n```\n";
+  const expectedScalar = "```yaml\nmessage: |+\n  hello\n```\n";
+  assert.equal(await formatWithPlugin(scalar), expectedScalar);
+  assert.equal(await formatWithPrettierGuests(scalar), expectedScalar);
+
+  const comment = "> ```yaml\n> a: 1\n> # comment\n>\n> ```\n";
+  assert.equal(await formatWithPlugin(comment), comment);
+  assert.equal(
+    await formatWithPlugin(comment, { plugins: [markdown, yaml] }),
+    comment,
+  );
+
   const quoted = "> ```yaml\n> message: |+\n>   value\n>\n> ```\n";
   assert.equal(await formatWithPrettierGuests(quoted), quoted);
 
@@ -498,6 +516,40 @@ async function renderProbe(child, printWidth, source = "```probe\nold\n```\n") {
   return (width) =>
     printer.printDocToString(doc, { ...options, printWidth: width }).formatted;
 }
+
+test("closes YAML documents outside every guest layout", async () => {
+  function guest(doc) {
+    const child = probe(undefined, () => [doc, builders.hardline]);
+    child.languages[0].name = "YAML";
+    child.languages[0].parsers = ["yaml"];
+    child.parsers.yaml = child.parsers.probe;
+    return child;
+  }
+
+  const source = "```yaml\na: 1\n```\n\nAfter.\n";
+  const line = builders.hardlineWithoutBreakParent;
+  const conditional = guest(
+    builders.group(["a: 2", builders.ifBreak(line, "")]),
+  );
+  const print = await renderProbe(conditional, 80, source);
+  assert.equal(print(80), source);
+  assert.equal(print(2), source);
+
+  const header = "---\na: 1\n---\n\nAfter.\n";
+  const matter = await renderProbe(conditional, 80, header);
+  assert.equal(matter(80), header);
+
+  const expanded = guest(
+    builders.conditionalGroup([["a: 2", line], "a: 2"], { shouldBreak: true }),
+  );
+  assert.equal((await renderProbe(expanded, 80, source))(80), source);
+
+  const consistent = guest(
+    builders.group(["a: 2", builders.ifBreak(" # note", "")]),
+  );
+  const format = await renderProbe(consistent, 80, source);
+  assert.equal(format(80), "```yaml\na: 2\n```\n\nAfter.\n");
+});
 
 test("keeps an asynchronous guest reflowable when it has no fence marker", async () => {
   const child = probe(

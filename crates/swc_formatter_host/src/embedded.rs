@@ -97,7 +97,7 @@ pub type DispatchResult<T> = Result<DispatchOutcome<T>, EmbeddedError>;
 pub fn write_fenced_body<'a>(writer: &mut Writer<'a>, body: Doc<'a>) {
     writer.hard_line();
     if !body.is_empty() {
-        writer.write_doc(&body.replace_end_of_line());
+        writer.write_doc(&body.normalize_literal_lines());
         writer.literal_line_with_indent();
     }
 }
