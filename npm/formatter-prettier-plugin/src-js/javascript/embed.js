@@ -1,4 +1,5 @@
 import { builders, utils } from "prettier/doc";
+import { mayPrintPair } from "../marker-run.js";
 import { requestedRange } from "../range.js";
 import { interpolationSlot } from "./templates.js";
 
@@ -252,8 +253,7 @@ function markdown({ quasis, margin }) {
   };
 }
 
-export function embedTemplate(site, options) {
-  if (site.quasis.length === 1 && !site.quasis[0].raw.trim()) return "``";
+function templatePrinter(site, options) {
   switch (site.language) {
     case "css":
       return css(site, options);
@@ -265,4 +265,17 @@ export function embedTemplate(site, options) {
     case "markdown":
       return markdown(site);
   }
+}
+
+export function embedTemplate(site, options) {
+  if (site.quasis.length === 1 && !site.quasis[0].raw.trim()) return "``";
+  const print = templatePrinter(site, options);
+  if (!print) return;
+  return async (textToDoc) => {
+    const doc = await print(textToDoc);
+    // Real substitutions are opaque slots until the parent inserts them.
+    // Cooked guests already escape pairs within strings. CSS uses raw text.
+    if (doc && !mayPrintPair(doc, "$", "{", site.language === "css"))
+      return doc;
+  };
 }

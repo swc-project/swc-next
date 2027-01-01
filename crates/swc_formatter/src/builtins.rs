@@ -230,7 +230,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         context: FormatContext<'a, '_>,
         request: TemplateRequest<'a, '_>,
     ) -> DispatchResult<TemplateDocument<'a>> {
-        match (request.language, request.quasis) {
+        let result = match (request.language, request.quasis) {
             ("css", quasis) => css_template::format(context, quasis, self.css),
             ("graphql", quasis) => graphql_template::format(context, quasis, self.graphql),
             ("markdown", [quasi]) => {
@@ -252,7 +252,17 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 )
             }
             _ => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
+        }?;
+        // Cooked guests escape delimiters inside each string. Also check
+        // joins across fragments before inserting the real substitutions.
+        // Raw CSS must preserve its spelling even inside a single string.
+        if let DispatchOutcome::Formatted(guest) = &result
+            && (guest.doc.may_join_text(b'$', b'{')
+                || request.language == "css" && guest.doc.any_text(|s| s.contains("${")))
+        {
+            return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
         }
+        Ok(result)
     }
 }
 

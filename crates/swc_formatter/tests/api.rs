@@ -1387,6 +1387,10 @@ fn markdown_template_layout() {
     let source = "md`\n\tconst input = read();\n    const output = parse(input);\n`;";
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source}\n"));
+
+    let source = "md`~~~jsx\nconst el = <A>\\${1}</A>;\n~~~`;\n";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, source);
 }
 
 #[test]

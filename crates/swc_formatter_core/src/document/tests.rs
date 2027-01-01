@@ -3633,6 +3633,20 @@ fn recording_scopes() {
 fn text_queries() {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);
+    writer.text("price$");
+    writer.soft_line();
+    writer.group(false, |w| w.if_flat("{amount}"));
+    let doc = writer.finish();
+    assert!(doc.may_join_text(b'$', b'{'));
+    assert!(!doc.may_join_text(b'{', b'$'));
+
+    let mut writer = Writer::new(&allocator);
+    writer.text("$");
+    writer.hard_line();
+    writer.text("{amount}");
+    assert!(!writer.finish().may_join_text(b'$', b'{'));
+
+    let mut writer = Writer::new(&allocator);
     let markers = record(&mut writer, |writer| writer.text("~~"));
     writer.write_fragment(markers);
     writer.soft_line();

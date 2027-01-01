@@ -568,6 +568,13 @@ impl<'a> Doc<'a> {
         query::runs::maximum(self.root, marker)
     }
 
+    /// Whether separate text fragments may form an ASCII pair in any
+    /// layout. Use [`Self::any_text`] for pairs inside a single fragment.
+    pub fn may_join_text(&self, left: u8, right: u8) -> bool {
+        assert!(left.is_ascii_graphic() && right.is_ascii_graphic());
+        query::runs::may_join(self.root, left, right)
+    }
+
     /// Keeps the current indentation on hard lines, including blank ones.
     pub fn preserve_blank_indent(mut self) -> Self {
         self.root = transform::rewrite(

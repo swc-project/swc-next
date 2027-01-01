@@ -588,6 +588,22 @@ function scssGuest(print) {
   };
 }
 
+test("embedded layout cannot create template interpolations", async () => {
+  const source = "css`a { background: url($ {1}); }`;";
+  await check(source, source + "\n");
+
+  const mixed = "css`a { background: url($ {1}); color: ${color}; }`;";
+  await check(mixed, mixed + "\n");
+
+  const jsx = "md`~~~jsx\nconst el = <A>\\${1}</A>;\n~~~`;";
+  await check(jsx, jsx + "\n");
+
+  const guest = scssGuest(() =>
+    builders.conditionalGroup(["ok", ["$", builders.softline, "{1}"]]),
+  );
+  await check(source, source + "\n", { plugins: [javascript, guest] });
+});
+
 test("a guest must preserve every interpolation once and in source order in every layout", async () => {
   const source = "css`x:${f()} ${g()};`";
   const raw = "css`x:${f()} ${g()};`;\n";
