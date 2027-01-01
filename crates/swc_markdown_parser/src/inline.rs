@@ -368,7 +368,7 @@ pub(crate) fn parse<'s>(
     let urls = options.parse.syntax.extensions.autolink_literals;
     let first_marker = |bytes: &[u8]| {
         if urls {
-            marker_or_url(bytes)
+            marker_or_url(bytes, &INLINE_CANDIDATES)
         } else {
             INLINE_MARKERS.find(bytes)
         }
@@ -423,12 +423,15 @@ pub(crate) fn parse<'s>(
         return &[];
     }
     let bytes = input.text.as_bytes();
-    let (ascii, emails) = if urls {
+    let (ascii, has_at) = if urls {
         ascii_and_at(bytes)
     } else {
         (bytes.is_ascii(), false)
     };
-    let autolinks = LiteralAutolinks { urls, emails };
+    let autolinks = LiteralAutolinks {
+        urls,
+        emails: has_at && autolink::has_email_candidate(bytes),
+    };
     let budget = bytes
         .len()
         .saturating_mul(24)
@@ -474,7 +477,7 @@ pub(crate) fn parse<'s>(
     let remaining = (start..bytes.len()).into();
     parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
     let group = if parser.needs_text_merge {
-        merged_text(nodes)
+        merged_text(source, nodes)
     } else {
         nodes
     };
@@ -728,17 +731,21 @@ const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
 // Scan for punctuation, so ordinary words containing H or W don't
 // interrupt the vectorized text scan. A URL prefix cannot cross a marker.
 #[inline]
-fn marker_or_url(bytes: &[u8]) -> Option<usize> {
-    let pos = INLINE_CANDIDATES.find(bytes)?;
+fn marker_or_url(bytes: &[u8], candidates: &AsciiByteSet) -> Option<usize> {
+    let pos = candidates.find(bytes)?;
     if INLINE_MARKERS.contains(bytes[pos]) {
         return Some(pos);
     }
-    scan_autolink_punctuation(bytes, pos)
+    scan_autolink_punctuation(bytes, pos, candidates)
 }
 
 // Keep the initial marker search small enough to inline in the text loop.
 #[inline(never)]
-fn scan_autolink_punctuation(bytes: &[u8], mut pos: usize) -> Option<usize> {
+fn scan_autolink_punctuation(
+    bytes: &[u8],
+    mut pos: usize,
+    candidates: &AsciiByteSet,
+) -> Option<usize> {
     // Only the plain-line check can encounter '@'. An email
     // requires a dot, so an isolated mention still counts as text.
     if bytes[pos] == b'@' {
@@ -749,7 +756,7 @@ fn scan_autolink_punctuation(bytes: &[u8], mut pos: usize) -> Option<usize> {
             return Some(begin);
         }
         let next = pos + 1;
-        pos = next + INLINE_CANDIDATES.find(&bytes[next..])?;
+        pos = next + candidates.find(&bytes[next..])?;
     }
     Some(pos)
 }
@@ -779,7 +786,9 @@ impl LiteralAutolinks {
         let scan_end = bytes
             .len()
             .min(limit.saturating_add(autolink::MAX_PREFIX - 1));
-        marker_or_url(&bytes[..scan_end])
+        // Emails were ruled out for this range. Skip all mentions in the
+        // same scan instead of probing the suffix at each '@'.
+        marker_or_url(&bytes[..scan_end], &URL_MARKERS)
             .unwrap_or(limit)
             .min(limit)
     }
@@ -944,19 +953,42 @@ impl<'a> Parser<'a> {
                     };
                     (p, next, kind)
                 }),
-                b if autolink::EMAIL_LOCAL_BYTES.contains(b) => autolink::literal(
-                    &self.input.text[p..end],
-                    (p > start).then(|| bytes[p - 1]),
-                    autolinks,
-                    || {
-                        nodes.last().and_then(|node| {
-                            (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
-                                .then(|| span_text(self.source, node.span))
-                        })
-                    },
-                    &mut self.work,
-                )
-                .map(|size| (p, p + size, InlineKind::Autolink)),
+                b if autolink::EMAIL_LOCAL_BYTES.contains(b) => {
+                    // An opening underscore is still tentative. Parse the
+                    // address after it, then attach any unpaired prefix when
+                    // the surrounding delimiter stack is settled.
+                    let previous = (p > start).then(|| bytes[p - 1]).filter(|&ch| {
+                        ch != b'_'
+                            || p != text_start
+                            || !nodes
+                                .last()
+                                .is_some_and(|node| matches!(node.kind, InlineKind::Text))
+                    });
+                    autolink::literal(
+                        &self.input.text[p..end],
+                        previous,
+                        autolinks,
+                        || {
+                            nodes.last().and_then(|node| {
+                                (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
+                                    .then(|| span_text(self.source, node.span))
+                            })
+                        },
+                        &mut self.work,
+                    )
+                    .filter(|link| {
+                        if link.underscores == 0 {
+                            return true;
+                        }
+                        let (opens, closes) =
+                            self.delimiter_flanks(p + link.len, link.underscores, b'_');
+                        closes
+                            && self
+                                .opener(&openings, b'_', link.underscores, opens)
+                                .is_some()
+                    })
+                    .map(|link| (p, p + link.len, InlineKind::Autolink))
+                }
                 _ => None,
             };
             if let Some((begin, next, kind)) = value {
@@ -1430,7 +1462,9 @@ impl<'a> Parser<'a> {
                 self.store.rewind(opening.checkpoint);
                 InlineKind::Recovery(RecoveryReason::Nesting)
             } else {
-                let children = self.store.append(merged_text(&mut nodes[first_child..]));
+                let children = self
+                    .store
+                    .append(merged_text(self.source, &mut nodes[first_child..]));
                 if mark == b'~' {
                     InlineKind::Delete(children)
                 } else if count == 2 {
@@ -1842,7 +1876,7 @@ impl<'a> Parser<'a> {
             urls: false,
             emails: !plain_label
                 && autolinks.emails
-                && raw.contains('@')
+                && autolink::has_email_candidate(raw.as_bytes())
                 && (image || !may_resolve()),
         };
         let (label_openers, checkpoint) = if plain_label
@@ -1956,7 +1990,7 @@ impl<'a> Parser<'a> {
                 kind,
             },
         };
-        let children = self.store.append(merged_text(children));
+        let children = self.store.append(merged_text(self.source, children));
         // Each delimiter occupies one source byte, even across projected lines.
         let delimiters = |start, end| {
             let span = self.input.span(start, end);
@@ -2143,25 +2177,38 @@ fn inline_depth(store: &InlineStore, node: &Inline) -> usize {
         .unwrap_or_default()
 }
 
-/// Coalesce adjacent physical text runs before publishing a sibling group.
-fn merged_text(nodes: &mut [Inline]) -> &[Inline] {
-    let joins = |left: &Inline, right: &Inline| {
-        matches!(left.kind, InlineKind::Text)
-            && matches!(right.kind, InlineKind::Text)
-            && left.span.end == right.span.start
-    };
-    let Some(mut last) = nodes.windows(2).position(|pair| joins(&pair[0], &pair[1])) else {
+/// Coalesce adjacent physical text and unpaired email prefixes before
+/// publishing a sibling group.
+fn merged_text<'a>(source: &str, nodes: &'a mut [Inline]) -> &'a [Inline] {
+    if nodes.len() < 2 {
         return nodes;
-    };
-    for index in last + 1..nodes.len() {
-        if joins(&nodes[last], &nodes[index]) {
-            nodes[last].span.end = nodes[index].span.end;
-        } else {
-            last += 1;
-            nodes[last] = nodes[index];
-        }
     }
-    &nodes[..=last]
+    let mut written = 1;
+    for index in 1..nodes.len() {
+        let (before, rest) = nodes.split_at_mut(index);
+        let node = &mut rest[0];
+        let last = &mut before[written - 1];
+        if matches!(last.kind, InlineKind::Text) && last.span.end == node.span.start {
+            if matches!(node.kind, InlineKind::Text) {
+                last.span.end = node.span.end;
+                continue;
+            }
+            if matches!(node.kind, InlineKind::Autolink)
+                && span_text(source, last.span).ends_with('_')
+                && autolink::accepts_email_prefix(span_text(source, node.span))
+            {
+                let prefix = span_text(source, last.span).trim_end_matches('_');
+                last.span.end = last.span.start + prefix.len() as u32;
+                node.span.start = last.span.end;
+                written -= usize::from(prefix.is_empty());
+            }
+        }
+        if written != index {
+            before[written] = *node;
+        }
+        written += 1;
+    }
+    &nodes[..written]
 }
 
 pub(crate) fn starts_html_declaration(source: &str) -> bool {

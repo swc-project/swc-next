@@ -36,6 +36,23 @@ fn neighbor(ch: char) -> Neighbor {
     }
 }
 
+// Some readers treat a tilde run as transparent when determining the
+// neighbor of an emphasis delimiter. Check the two sides symmetrically.
+fn across_tildes(mut chars: impl Iterator<Item = char>) -> bool {
+    chars.next() == Some('~')
+        && chars
+            .find(|&ch| ch != '~')
+            .is_some_and(|ch| neighbor(ch) != Neighbor::Boundary)
+}
+
+fn touches_tilde_run(source: &str, span: Span, width: usize) -> bool {
+    let content = &source[span.start as usize + width..span.end as usize - width];
+    across_tildes(source[..span.start as usize].chars().rev())
+        || across_tildes(source[span.end as usize..].chars())
+        || across_tildes(content.chars())
+        || across_tildes(content.chars().rev())
+}
+
 #[derive(Clone, Copy)]
 enum Spelling {
     Check,
@@ -192,15 +209,11 @@ impl<'a> EmphasisScope<'a> {
             .next();
         let adjacent = [left, right].map(|ch| ch.map_or(Neighbor::Boundary, neighbor));
         let adjoins_word = adjacent.contains(&Neighbor::Word);
-        // Keep the source marker where renderers disagree about punctuation.
-        let preferred = if adjacent.contains(&Neighbor::Ambiguous) {
-            original
-        } else if strong {
+        let preferred = if strong {
             "**"
-        } else if children
-            .first()
-            .is_some_and(|n| matches!(n.kind, InlineKind::Autolink))
-        {
+        } else if children.first().is_some_and(|n| {
+            matches!(n.kind, InlineKind::Autolink) && !self.document.text(n.span).starts_with('<')
+        }) {
             original
         } else if context.italic
             || context.strong_adjoins_word
@@ -223,13 +236,16 @@ impl<'a> EmphasisScope<'a> {
         } else {
             preferred
         };
-        // A delimiter that is also punctuation in another inline construct
-        // cannot safely participate in nested marker substitutions.
-        let protected = preferred != original
-            && (left == Some('\\')
-                && super::ends_with_unescaped_backslash(&source[..node.span.start as usize])
-                || self.touches_email(children)
-                || original == "*" && self.protects_html(node.span));
+        // If readers disagree about flanking, changing even an enclosing
+        // delimiter can split a run or give this closer a different opener.
+        // Protect the whole group before making any substitutions.
+        let protected = adjacent.contains(&Neighbor::Ambiguous)
+            || touches_tilde_run(source, node.span, original.len())
+            || self.touches_email(before, children, after)
+            || preferred != original
+                && (left == Some('\\')
+                    && super::ends_with_unescaped_backslash(&source[..node.span.start as usize])
+                    || original == "*" && self.protects_html(node.span));
         Pair {
             original,
             preferred,
@@ -294,7 +310,12 @@ impl<'a> EmphasisScope<'a> {
 
     // An underscore can be part of an email name, and some readers also
     // reject a domain followed by one. Keep the enclosing pairs intact.
-    fn touches_email(&self, children: &[Inline]) -> bool {
+    fn touches_email(
+        &self,
+        before: Option<&Inline>,
+        children: &[Inline],
+        after: Option<&Inline>,
+    ) -> bool {
         if !self.document.syntax().extensions.autolink_literals {
             return false;
         }
@@ -311,13 +332,17 @@ impl<'a> EmphasisScope<'a> {
                 return true;
             }
         }
-        children.last().is_some_and(|last| {
-            if !matches!(last.kind, InlineKind::Autolink) {
+        let email = |node: &Inline| {
+            if !matches!(node.kind, InlineKind::Autolink) {
                 return false;
             }
-            let link = self.document.text(last.span);
+            let link = self.document.text(node.span);
             link.contains('@') && !link.contains(['<', '/'])
-        })
+        };
+        email(first)
+            || children.last().is_some_and(email)
+            || before.is_some_and(email)
+            || after.is_some_and(email)
     }
 
     fn protects_html(&self, span: Span) -> bool {
@@ -326,6 +351,19 @@ impl<'a> EmphasisScope<'a> {
         });
         let index = stops.partition_point(|&stop| stop < span.start);
         stops.get(index).is_some_and(|&stop| stop < span.end)
+    }
+
+    // Emphasis can cross the brackets of an unresolved shortcut, even
+    // inside another link. Its marker then contributes to the lookup key.
+    // Resolved links and code spans have their own boundaries.
+    fn crosses_bracket(&self, children: &[Inline]) -> bool {
+        children.iter().any(|child| match child.kind {
+            InlineKind::Text => self.document.text(child.span).contains(['[', ']']),
+            InlineKind::Emphasis(group) | InlineKind::Strong(group) | InlineKind::Delete(group) => {
+                self.crosses_bracket(self.document.inlines(group))
+            }
+            _ => false,
+        })
     }
 
     // Text and escape nodes keep their source spelling. Check a maximal
@@ -337,7 +375,8 @@ impl<'a> EmphasisScope<'a> {
         children: &[Inline],
         pair: &Pair<'a>,
     ) -> bool {
-        if pair.protected {
+        if pair.protected || !self.document.definitions.is_empty() && self.crosses_bracket(children)
+        {
             return false;
         }
         let (left, right) = (pair.left, pair.right);
@@ -372,12 +411,18 @@ impl<'a> EmphasisScope<'a> {
                 .get_or_init(|| LiteralRuns::in_scope(self.document, self.nodes))
         };
         if nested {
-            if literals().any() {
+            if is_marker(left) || is_marker(right) {
                 return false;
             }
             let mut parts = Vec::new();
             return self.delimiters(&nodes[index], children, pair, &mut parts)
-                && nested_pairs_match(self.document.source, &parts, left, right);
+                && nested_pairs_match(
+                    self.document.source,
+                    &parts,
+                    left,
+                    right,
+                    literals().openers(),
+                );
         }
 
         let mark = pair.marker();
@@ -423,7 +468,7 @@ impl<'a> EmphasisScope<'a> {
             opens: true,
         };
         parts.push(opening);
-        if LiteralRuns::in_scope(self.document, children).any() {
+        if LiteralRuns::in_scope(self.document, children).can_pair() {
             return false;
         }
         for (i, child) in children.iter().enumerate() {
@@ -435,7 +480,16 @@ impl<'a> EmphasisScope<'a> {
                         return false;
                     }
                 }
-                InlineKind::Delete(_) => return false,
+                // An independent deletion leaves the emphasis stack intact.
+                InlineKind::Delete(group)
+                    if self
+                        .document
+                        .inlines(*group)
+                        .iter()
+                        .any(|n| is_pair(n) || matches!(n.kind, InlineKind::Delete(_))) =>
+                {
+                    return false;
+                }
                 _ => {}
             }
         }
@@ -463,6 +517,7 @@ fn nested_pairs_match(
     mut parts: &[Delimiter],
     left: Option<char>,
     right: Option<char>,
+    mut open_marks: u8,
 ) -> bool {
     struct Opening {
         marker: char,
@@ -472,7 +527,6 @@ fn nested_pairs_match(
         previous: u8,
     }
     let mut openings: Vec<Opening> = Vec::new();
-    let mut open_marks = 0;
     let start = parts[0].start;
     while let [first, rest @ ..] = parts {
         let mut end = first.start + first.width;

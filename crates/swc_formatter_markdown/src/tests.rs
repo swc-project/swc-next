@@ -2210,6 +2210,36 @@ fn inline_markers() {
     let source = "*Tip*💡 use it\n";
     assert_eq!(format(source, layout, syntax), source);
 
+    let source = "Takes *about*~5 minutes.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[**ETA*~5 min*]\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*New __price__≈5*\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*Contact*_support@example.org\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "__Breaking__~~removed~~ API\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "__a ~~b~~ c__\n";
+    assert_eq!(format(source, layout, syntax), "**a ~~b~~ c**\n");
+
+    let source = "*x **y** z* and snake_case\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "_x **y** z_ and snake_case\n"
+    );
+
+    let source = "*<https://example.org>*\n";
+    assert_eq!(format(source, layout, syntax), "_<https://example.org>_\n");
+
+    let source = "Open [*[the* project page]](/project).\n\n[the_ project page]: /reference\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "_Tip_💡 use it\n";
     assert_eq!(format(source, layout, syntax), source);
 
@@ -2242,6 +2272,16 @@ fn inline_markers() {
 
     let source = "*Send _me@example.org a note_ today*\n";
     assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*Contact _dev@example.org today.*\n";
+    let formatted = format(source, layout, syntax);
+    assert_eq!(emphasized_autolink(&formatted), Some("_dev@example.org"));
+
+    let source = "*Contact dev_team@example.org today.*\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "_Contact dev_team@example.org today._\n"
+    );
 
     let source = "*Write to me@example.org*\n";
     assert_eq!(format(source, layout, syntax), source);

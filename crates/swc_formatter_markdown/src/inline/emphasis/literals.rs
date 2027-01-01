@@ -21,6 +21,14 @@ impl LiteralRuns {
         self.open & bit(mark) != 0
     }
 
+    pub(super) fn openers(&self) -> u8 {
+        self.open
+    }
+
+    pub(super) fn can_pair(&self) -> bool {
+        self.conflicts != 0
+    }
+
     pub(super) fn conflicts_with(&self, mark: char) -> bool {
         self.conflicts & bit(mark) != 0
     }
@@ -40,6 +48,13 @@ impl LiteralRuns {
             match node.kind {
                 InlineKind::Text => {
                     for (mark, flanks) in marker_runs(document.source, node.span) {
+                        self.record(mark, flanks, in_reference);
+                    }
+                }
+                // The parser attaches an unpaired opening run to a bare
+                // address. Only that prefix is still visible to emphasis.
+                InlineKind::Autolink if document.text(node.span).starts_with('_') => {
+                    if let Some((mark, flanks)) = marker_runs(document.source, node.span).next() {
                         self.record(mark, flanks, in_reference);
                     }
                 }
@@ -71,7 +86,10 @@ impl LiteralRuns {
         let width = marker.len() as u32;
         let opening = Span::from(node.span.start..node.span.start + width);
         let closing = Span::from(node.span.end - width..node.span.end);
-        if source_flanking(source, opening, mark).1 || source_flanking(source, closing, mark).0 {
+        if source_flanking(source, opening, mark).1
+            || source_flanking(source, closing, mark).0
+            || super::touches_tilde_run(source, node.span, marker.len())
+        {
             self.record(mark, (true, true), true);
         }
     }

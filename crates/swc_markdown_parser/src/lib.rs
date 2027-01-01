@@ -1368,6 +1368,22 @@ mod tests {
         let result = tokens("Résumé 😀`x`", limited);
         assert_eq!(result, [(SyntaxKind::Text, "Résumé 😀"), (recovery, "`x`")]);
 
+        let limited = ParseOptions {
+            limits: Limits {
+                max_inline_steps: Some(17),
+                ..Default::default()
+            },
+            ..gfm
+        };
+        let result = tokens("https://a.com/文書", limited);
+        assert_eq!(result, [(SyntaxKind::Autolink, "https://a.com/文書")]);
+
+        let result = tokens("https://a.com/文書集", limited);
+        assert_eq!(
+            result,
+            [(SyntaxKind::Text, "h"), (recovery, "ttps://a.com/文書集")]
+        );
+
         // Move the email marker across vector boundaries and stop at the
         // same character boundary when the work limit ends before the email.
         for len in 1..=32 {

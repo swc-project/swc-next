@@ -1,18 +1,16 @@
 use swc_next_simd::memchr::AsciiByteSet;
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
-use super::LiteralAutolinks;
+use super::{LiteralAutolinks, scan_until};
 
 pub(super) fn angle(text: &str, work: &mut usize) -> Option<usize> {
     debug_assert!(text.starts_with('<'));
-    let bytes = &text.as_bytes()[1..text.len().min(work.saturating_add(1))];
-    let closing = bytes
-        .iter()
-        .position(|&byte| matches!(byte, 0..=b' ' | b'<' | b'>' | 0x7f));
-    *work = work.saturating_sub(closing.map_or(bytes.len(), |index| index + 1));
-    let closing = closing.filter(|&index| bytes[index] == b'>')?;
-    let value = &text[1..1 + closing];
-    (is_angle_uri(value) || is_angle_email(value)).then_some(closing + 2)
+    let closing = 1 + scan_until(&text[1..], work, |ch| {
+        matches!(ch, '\0'..=' ' | '<' | '>' | '\x7f')
+    })?;
+    let value = &text[1..closing];
+    (text.as_bytes().get(closing) == Some(&b'>') && (is_angle_uri(value) || is_angle_email(value)))
+        .then_some(closing + 1)
 }
 
 fn is_angle_uri(value: &str) -> bool {
@@ -47,6 +45,16 @@ pub(super) const EMAIL_LOCAL_BYTES: AsciiByteSet = AsciiByteSet::new(b"._+-")
     .with_range(b'A', b'Z')
     .with_range(b'0', b'9');
 
+/// Only a nonempty local part can make an earlier word an email candidate.
+pub(super) fn has_email_candidate(bytes: &[u8]) -> bool {
+    memchr::memchr_iter(b'@', bytes).any(|at| at > 0 && EMAIL_LOCAL_BYTES.contains(bytes[at - 1]))
+}
+
+pub(super) fn accepts_email_prefix(text: &str) -> bool {
+    text.split_once('@')
+        .is_some_and(|(local, _)| local.bytes().all(|b| EMAIL_LOCAL_BYTES.contains(b)))
+}
+
 fn autolink_host_start(ch: char) -> bool {
     if ch.is_ascii() {
         ch.is_ascii_alphanumeric()
@@ -55,29 +63,21 @@ fn autolink_host_start(ch: char) -> bool {
     }
 }
 
-/// A budget boundary is not a token boundary: never accept a partial link.
-fn scan_link_part(text: &str, work: &mut usize, stop: impl Fn(char) -> bool) -> Option<usize> {
-    let limit = text.floor_char_boundary((*work).min(text.len()));
-    if let Some((end, ch)) = text[..limit].char_indices().find(|&(_, ch)| stop(ch)) {
-        *work -= end + ch.len_utf8();
-        return Some(end);
-    }
-    if limit < text.len() {
-        *work = 0;
-        return None;
-    }
-    *work -= limit;
-    Some(limit)
+pub(super) struct Literal {
+    pub len: usize,
+    // A trailing underscore cannot end an email domain. It is permissible
+    // only if the surrounding inline parser can close emphasis with it.
+    pub underscores: usize,
 }
 
-/// GFM literal links consume a single word; punctuation outside a balanced URL stays ordinary text.
+/// GFM literal links consume a single word. Punctuation outside a balanced URL stays ordinary text.
 pub(super) fn literal<'a>(
     text: &str,
     previous: Option<u8>,
     autolinks: LiteralAutolinks,
     preceding_link: impl FnOnce() -> Option<&'a str>,
     work: &mut usize,
-) -> Option<usize> {
+) -> Option<Literal> {
     // An ASCII letter would extend the scheme, www prefix, or email name.
     if previous.is_some_and(|byte| byte.is_ascii_alphabetic()) {
         return None;
@@ -85,7 +85,10 @@ pub(super) fn literal<'a>(
     if autolinks.urls
         && let Some(size) = bare_url(text, previous, work)
     {
-        return Some(size);
+        return Some(Literal {
+            len: size,
+            underscores: 0,
+        });
     }
     if autolinks.emails
         && !previous.is_some_and(|byte| EMAIL_LOCAL_BYTES.contains(byte))
@@ -101,7 +104,7 @@ fn is_bare_email(text: &str) -> bool {
     // A slash can separate immediately adjacent email links. In other
     // contexts it keeps a possible email inside the surrounding path.
     let mut work = text.len();
-    bare_email(text, &mut work) == Some(text.len())
+    bare_email(text, &mut work).is_some_and(|email| email.len == text.len())
 }
 
 const HTTPS: &[u8] = b"https://";
@@ -115,7 +118,8 @@ pub fn has_literal_autolink_prefix(word: &str) -> bool {
     let bytes = word.as_bytes();
     let mut work = bytes.len();
     memchr::memchr2_iter(b'.', b':', bytes).any(|pos| url_start(bytes, pos).is_some())
-        || bytes.contains(&b'@') && bare_email(word, &mut work).is_some()
+        || bytes.contains(&b'@')
+            && bare_email(word, &mut work).is_some_and(|email| email.underscores == 0)
 }
 
 /// Locate a possible literal URL from the punctuation in its prefix.
@@ -162,10 +166,10 @@ fn bare_url(text: &str, previous: Option<u8>, work: &mut usize) -> Option<usize>
     if !after_scheme.starts_with(autolink_host_start) {
         return None;
     }
-    let terminates = |ch: char| ch.is_whitespace() || matches!(ch, '<' | '>' | '"');
+    let terminates = |ch: char| ch.is_whitespace() || ch == '<';
     *work = work.saturating_sub(scheme);
     let host_end = scheme
-        + scan_link_part(after_scheme, work, |ch| {
+        + scan_until(after_scheme, work, |ch| {
             matches!(ch, '/' | ':' | '?' | '#') || terminates(ch)
         })?;
     // cmark-gfm checks initial ASCII hostname labels before the last byte
@@ -186,7 +190,7 @@ fn bare_url(text: &str, previous: Option<u8>, work: &mut usize) -> Option<usize>
     }
     let rest = &text[host_end..];
     let end = if let Some(path) = rest.strip_prefix(['/', ':', '?', '#']) {
-        host_end + 1 + scan_link_part(path, work, terminates)?
+        host_end + 1 + scan_until(path, work, terminates)?
     } else {
         host_end
     };
@@ -227,25 +231,55 @@ fn bare_url(text: &str, previous: Option<u8>, work: &mut usize) -> Option<usize>
     (scheme != 0 || adjusted.len() > WWW.len()).then_some(adjusted.len())
 }
 
-fn bare_email(text: &str, work: &mut usize) -> Option<usize> {
-    let at = scan_link_part(text, work, |ch| {
+fn bare_email(text: &str, work: &mut usize) -> Option<Literal> {
+    let xmpp = text.starts_with("xmpp:");
+    let scheme = if xmpp {
+        "xmpp:".len()
+    } else if text.starts_with("mailto:") {
+        "mailto:".len()
+    } else {
+        0
+    };
+    *work = work.saturating_sub(scheme);
+    let local = scan_until(&text[scheme..], work, |ch| {
         !ch.is_ascii() || !EMAIL_LOCAL_BYTES.contains(ch as u8)
     })?;
-    if text.as_bytes().get(at) != Some(&b'@') {
+    let at = scheme + local;
+    if local == 0 || text.as_bytes().get(at) != Some(&b'@') {
         return None;
     }
     let domain = &text[at + 1..];
-    let count = scan_link_part(domain, work, |ch| {
-        !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '.')
+    let count = scan_until(domain, work, |ch| {
+        !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '.' | '_')
     })?;
-    let domain = domain[..count].trim_end_matches('.');
-    (domain
-        .as_bytes()
-        .last()
-        .is_some_and(u8::is_ascii_alphabetic)
-        && domain.contains('.')
-        && domain.split('.').all(|segment| {
-            !segment.is_empty() && !segment.starts_with('-') && !segment.ends_with('-')
-        }))
-    .then_some(at + 1 + domain.len())
+    // A period followed by punctuation ends the address, even in the
+    // middle of a word such as an ellipsis without a following space.
+    let end = domain.as_bytes()[..count]
+        .windows(2)
+        .position(|pair| pair[0] == b'.' && !pair[1].is_ascii_alphanumeric())
+        .unwrap_or(count);
+    let host = domain[..end].trim_end_matches('.');
+    let name = host.trim_end_matches('_');
+    if !name.as_bytes().last().is_some_and(u8::is_ascii_alphabetic)
+        || !name.contains('.')
+        || name
+            .split('.')
+            .any(|s| s.is_empty() || s.starts_with('-') || s.ends_with('-'))
+    {
+        return None;
+    }
+    let mut len = at + 1 + name.len();
+    if xmpp && let Some(resource) = text[len..].strip_prefix('/') {
+        let count = scan_until(resource, work, |ch| {
+            !ch.is_ascii_alphanumeric() && !matches!(ch, '@' | '.')
+        })?;
+        let resource = resource[..count].trim_end_matches('.');
+        if !resource.is_empty() {
+            len += 1 + resource.len();
+        }
+    }
+    Some(Literal {
+        len,
+        underscores: host.len() - name.len(),
+    })
 }

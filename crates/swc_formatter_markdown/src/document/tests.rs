@@ -845,6 +845,23 @@ fn autolinks() {
         let source = "cc @team: email first.last@example.org";
         assert_eq!(links(source, options), ["first.last@example.org"]);
 
+        let source = "Contact mailto:help@example.org.";
+        assert_eq!(links(source, options), ["mailto:help@example.org"]);
+
+        let source = "Chat xmpp:foo@bar.baz/txt@bin.com.";
+        assert_eq!(links(source, options), ["xmpp:foo@bar.baz/txt@bin.com"]);
+
+        let source = "Write to _support@example.org_ today.";
+        assert_eq!(links(source, options), ["support@example.org"]);
+
+        let source = "_dmarc@sub_domain.example...or";
+        assert_eq!(links(source, options), ["_dmarc@sub_domain.example"]);
+
+        assert!(links("support@example.org_", options).is_empty());
+
+        let source = "Read https://example.org/?q=\"x>y\" now";
+        assert_eq!(links(source, options), ["https://example.org/?q=\"x>y"]);
+
         assert_eq!(links("git+https://ci/repo", options), ["https://ci/repo"]);
 
         assert!(links("abchttp://ci", options).is_empty());
