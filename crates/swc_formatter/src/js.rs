@@ -426,6 +426,7 @@ pub mod bridge {
     use crate::bridge::{decode_layout, field, utf8_range, utf16_range_record};
 
     pub use crate::bridge::FormatDocOutput;
+    pub use swc_next_formatter_js::TemplateCallLayout;
 
     /// Inputs for an unprinted JS document. The target line ending matters for
     /// preserving literal newlines inside JSX attributes.
@@ -500,7 +501,7 @@ pub mod bridge {
         Native,
         Prettier {
             input_origin: InputOrigin,
-            formatted_arguments: Option<&'a [u32]>,
+            call_layouts: Option<&'a [TemplateCallLayout]>,
         },
     }
 
@@ -520,13 +521,13 @@ pub mod bridge {
         let selected = match host {
             RangeHost::Prettier {
                 input_origin,
-                formatted_arguments,
-            } => producer.produce_range_for_plugin(
+                call_layouts,
+            } => producer.produce_range_with_template_layouts(
                 session.context().with_input_origin(input_origin),
                 &source,
                 bytes,
                 options.syntax,
-                formatted_arguments,
+                call_layouts,
             ),
             RangeHost::Native => {
                 let builtins = crate::BuiltinFormatters::from(options.syntax);

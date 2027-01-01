@@ -12,7 +12,7 @@ import { decodeDoc } from "../decode.js";
 import { withLocation } from "../result.js";
 import {
   decodeTemplates,
-  formattedCallArguments,
+  templateCallLayouts,
   substituteTemplates,
 } from "./templates.js";
 import { embedTemplate } from "./embed.js";
@@ -56,9 +56,9 @@ function preprocess(node, options) {
       return { ...node, doc, bounds, embeds: [], layouts: [] };
     const templates = decodeTemplates(labelData, fragments, source);
     const refineCalls = templates.layouts.some(
-      (layout) => layout.callArgument !== undefined,
+      ({ call }) => call?.releaseCallee || call?.sourceBreak !== undefined,
     )
-      ? (offsets) => {
+      ? (decisions) => {
           const buffer = formatDocument(
             binding.formatJsTemplateCallDocBufferSync,
             source,
@@ -66,7 +66,7 @@ function preprocess(node, options) {
             config,
             range?.start ?? 0,
             range?.end ?? source.length,
-            offsets,
+            decisions,
             codeFence,
           );
           const { doc, labelData, fragments } = decodeDoc(buffer, options);
@@ -118,9 +118,9 @@ export const printers = {
         let guests = path.map(print, "embeds");
         let document = node;
         if (node.refineCalls) {
-          const offsets = formattedCallArguments(node.layouts, guests);
-          if (offsets.length) {
-            document = node.refineCalls(offsets);
+          const decisions = templateCallLayouts(node.layouts, guests);
+          if (decisions) {
+            document = node.refineCalls(decisions);
             const byStart = new Map(
               node.embeds.map(({ start }, i) => [start, guests[i]]),
             );

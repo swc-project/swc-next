@@ -13,7 +13,6 @@ const {
   label,
   line,
   literalline,
-  softline,
 } = builders;
 const escapeCooked = (text) =>
   text.replace(/([\\`]|\$\{)/gu, "\\$1").replaceAll("\r", "\\r");
@@ -90,7 +89,7 @@ function css({ quasis }, options) {
     });
     const body =
       quasis.length === 1 ? doc : markInterpolations(doc, marker, (s) => s);
-    return ["`", indent([hardline, body]), softline, "`"];
+    return ["`", indent([hardline, body]), hardline, "`"];
   };
 }
 
@@ -249,7 +248,7 @@ function markdown({ quasis, margin }) {
           : indent(body);
       return ["`", aligned, hardline, "`"];
     }
-    return ["`", literalline, dedentToRoot(content), softline, "`"];
+    return ["`", literalline, dedentToRoot(content), hardline, "`"];
   };
 }
 
@@ -268,7 +267,11 @@ function templatePrinter(site, options) {
 }
 
 export function embedTemplate(site, options) {
-  if (site.quasis.length === 1 && !site.quasis[0].raw.trim()) return "``";
+  if (site.quasis.length === 1 && !site.quasis[0].raw.trim()) {
+    // A markup fragment can consist entirely of a significant text node.
+    if (site.language === "html" || site.language === "angular") return;
+    return "``";
+  }
   const print = templatePrinter(site, options);
   if (!print) return;
   return async (textToDoc) => {

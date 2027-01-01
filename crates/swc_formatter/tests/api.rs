@@ -1363,6 +1363,39 @@ fn markdown_template_layout() {
         assert_eq!(format_checked(source, parser, layout), source);
     }
 
+    let output = format_checked("md`# Title`.toString().trim();", parser, options);
+    assert_eq!(output, "md`\n# Title\n`\n  .toString()\n  .trim();\n");
+
+    let output = format_checked("md`\n`.toString().trim();", parser, options);
+    assert_eq!(output, "md``.toString().trim();\n");
+
+    let output = format_checked("a.d(md`\n`).e(md`Title`);", parser, options);
+    assert_eq!(output, "a.d(md``).e(md`\nTitle\n`);\n");
+
+    let source = "const x=1;\nrender(html`\n<b>Hi</b>\n`, {name});\n";
+    let edit = range_edit(source, text_range(source, "Hi"), options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "const x=1;\nrender(html` <b>Hi</b> `, { name });\n"
+    );
+
+    let output = format_checked("render(1, md`Hi`, {name});", parser, options);
+    assert_eq!(output, "render(\n  1,\n  md`\nHi\n  `,\n  { name },\n);\n");
+
+    let source = "render([md`Hi`], {name});";
+    let output = format_checked(source, parser, options);
+    assert_eq!(
+        output,
+        "render(\n  [\n    md`\nHi\n    `,\n  ],\n  { name },\n);\n"
+    );
+
+    let source = "const x=1;\nrender([md`Hi`], {name});\n";
+    let edit = range_edit(source, text_range(source, "Hi"), options).unwrap();
+    assert_eq!(apply_edit(source, edit), format!("const x=1;\n{output}"));
+
+    let output = format_checked("render(md``, {name});", parser, options);
+    assert_eq!(output, "render(md``, { name });\n");
+
     let source = "function f() { return md`\n  # Title\n`; }";
     let output = format_checked(source, parser, options);
     assert_eq!(output, "function f() {\n  return md`\n  # Title\n  `;\n}\n");

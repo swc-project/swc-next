@@ -12,6 +12,7 @@ import {
 } from "../dist/binding.js";
 import { decodeDoc } from "../src-js/decode.js";
 import { formatDocument, formatJsDoc } from "../src-js/javascript/format.js";
+import { templateCallLayouts } from "../src-js/javascript/templates.js";
 
 const formatDocBufferSync = (source, parser, options) =>
   formatJsDoc(formatJsDocBufferSync, source, parser, options);
@@ -231,6 +232,32 @@ test("range binding selects complete statements at UTF-16 offsets", () => {
     false,
   );
   assert.equal(printDocBufferSync(buffer), "const xs = get();");
+});
+
+test("template layout feedback distinguishes call ownership from guest breaks", async () => {
+  const source = 'render("😀", md`Title`, { name });';
+  const parser = javascript.parsers.swc;
+  const swcPrinter = javascript.printers[parser.astFormat];
+  const root = parser.parse(source, {});
+  const { layouts, refineCalls } = await swcPrinter.preprocess(root, {});
+  assert.equal(templateCallLayouts(layouts, [undefined]), undefined);
+  assert.equal(templateCallLayouts(layouts, [["flat"]]), undefined);
+
+  const decisions = templateCallLayouts(layouts, [
+    ["a", builders.hardline, "b"],
+  ]);
+  const start = Buffer.byteLength(source.slice(0, source.indexOf("`")));
+  assert.equal(decisions.length, 5);
+  assert.equal(new DataView(decisions.buffer).getUint32(0, true), start);
+  assert.equal(decisions[4], 2);
+  assert.equal(refineCalls(decisions).embeds.length, 1);
+  assert.throws(() => refineCalls(decisions.subarray(0, 4)));
+
+  const chain = parser.parse("api.one(x).two(md`\n`);", {});
+  const document = await swcPrinter.preprocess(chain, {});
+  const inline = templateCallLayouts(document.layouts, ["``"]);
+  assert.equal(inline[4], 1);
+  assert.equal(document.refineCalls(inline).embeds.length, 1);
 });
 
 test("range records carry the host's Markdown layout decision", async () => {

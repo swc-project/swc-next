@@ -61,7 +61,7 @@ pub(super) fn format<'a>(
         Layout::Root => {
             writer.literal_line();
             writer.dedent_to_root(|w| w.write_doc(&doc));
-            writer.soft_line();
+            writer.hard_line();
         }
     }
     writer.text("`");

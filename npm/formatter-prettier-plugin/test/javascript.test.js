@@ -301,6 +301,20 @@ test("single-line interpolations take their layout from the resolved nested temp
 
 test("calls select their layout from the formatted template argument", async () => {
   await checkAgainstPrettier(
+    "const v = html`\n<b>Hi</b>\n`.toString().trim();",
+    "const v = html` <b>Hi</b> `.toString().trim();\n",
+  );
+  await checkAgainstPrettier(
+    "a.d(md`\n`).e(html`\n<b>Hi</b>\n`);",
+    "a.d(md``).e(html` <b>Hi</b> `);\n",
+  );
+  await checkAgainstPrettier(
+    "a.d(md`\n`).e(md`Title`);",
+    "a.d(md``).e(md`\nTitle\n`);\n",
+  );
+  await check("html` `;", "html` `;\n");
+
+  await checkAgainstPrettier(
     "const x = a.d(css`color: red;`).e(css`margin: 0;`);",
     "const x = a\n  .d(css`\n    color: red;\n  `)\n  .e(css`\n    margin: 0;\n  `);\n",
   );
