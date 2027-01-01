@@ -1,5 +1,5 @@
-//! Match a read before descending into its operands. A replacement can
-//! expose new expressions to the remaining hooks.
+//! Match a read before descending into its operands. The driver inserts
+//! the replacement once and skips its whole expression tree.
 //!
 //! `cargo run --example define`
 //!
@@ -12,8 +12,8 @@ mod template;
 use std::collections::BTreeMap;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{
-    Ast, DUMMY_SP, Diagnostic, Expr, ExprData, GetSpan, NodeId, NodeKindData, PropertyKeyData,
-    SetSpan, SourceType, UnaryOperator, Visit, VisitWith,
+    Ast, DUMMY_SP, Diagnostic, Expr, ExprData, GetSpan, NodeKindData, PropertyKeyData, SetSpan,
+    SourceType, UnaryOperator, Visit, VisitWith,
 };
 use swc_next_ecma_parser::{FragmentContext, NoTokenParserConfig, Options, Parser};
 use swc_next_ecma_semantic::SymbolFlags;
@@ -59,6 +59,11 @@ impl<T: Default> NameMap<T> {
 /// Substitutions for reads of globals, static paths (including `import.meta`)
 /// and `typeof` expressions.
 /// Local value bindings and mutation targets are left intact.
+///
+/// Each match is replaced once. The caller must supply expressions supported
+/// by the target. The lowering visitor skips the replacement, including any
+/// references to other definitions inside it. Module conversion still
+/// resolves references to imports at the insertion site.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct DefineOptions {
     reads: Keys,
@@ -70,7 +75,6 @@ pub struct DefineOptions {
 impl DefineOptions {
     /// Validate keys and parse replacement values as JavaScript expressions.
     /// Include quotes in the expression to substitute a string literal.
-    /// Replacements can reference other keys. Expansion stops at a cycle.
     ///
     /// ```
     /// use swc_next_ecma_transformer::DefineOptions;
@@ -224,7 +228,6 @@ impl<'a, B> Visit<'a, B> for Names<'_, 'a, B> {
 pub(crate) struct Defines<'o> {
     options: &'o DefineOptions,
     templates: Vec<Option<Template>>,
-    active: Vec<(usize, Option<NodeId>)>,
 }
 
 impl<'o> Defines<'o> {
@@ -235,11 +238,7 @@ impl<'o> Defines<'o> {
         let templates = std::iter::repeat_with(|| None)
             .take(options.values.len())
             .collect();
-        Self {
-            options,
-            templates,
-            active: Vec::new(),
-        }
+        Self { options, templates }
     }
 
     pub(crate) fn enter_expr(
@@ -249,11 +248,11 @@ impl<'o> Defines<'o> {
         ctx: &mut TransformCtx<'_, '_>,
     ) -> Option<Expr> {
         let index = self.options.lookup(node, typescript, ctx)?;
-        if self.active.iter().any(|&(key, _)| key == index) || mutation_target(node, ctx) {
+        if mutation_target(node, ctx) {
             return None;
         }
-        let parent = ctx.parent();
-        if let Some(NodeKindData::ObjectProperty(prop)) = parent.map(|id| ctx.ast.kind_data(id))
+        if let Some(NodeKindData::ObjectProperty(prop)) =
+            ctx.parent().map(|id| ctx.ast.kind_data(id))
             && prop.value(ctx.ast) == node
         {
             prop.set_shorthand(ctx.ast, false);
@@ -263,21 +262,7 @@ impl<'o> Defines<'o> {
         }
         let value = self.templates[index].as_ref()?.instantiate(ctx);
         value.set_span(ctx.ast, node.span(ctx.ast));
-        self.active.push((index, parent));
         Some(ctx.inherits_comments(value, node))
-    }
-
-    // ReplaceContinue enters a new root in the same slot. A chain of
-    // definitions remains active until that slot finishes, including all
-    // nested expansions, so self-referential definitions terminate.
-    pub(crate) fn exit_expr(&mut self, parent: Option<NodeId>) {
-        while self
-            .active
-            .last()
-            .is_some_and(|&(_, owner)| owner == parent)
-        {
-            self.active.pop();
-        }
     }
 }
 

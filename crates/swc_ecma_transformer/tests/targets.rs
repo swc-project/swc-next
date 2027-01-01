@@ -313,12 +313,22 @@ fn directive_strings() {
     let source = "\"\\x61\u{2028}\u{2029}\"; use(value);";
     let output = transform(source, options);
     assert!(output.code.starts_with(r#""\x61\u2028\u2029";"#));
+}
 
-    let options =
-        json!({"target": "es2018", "define": {"handler": "() => { 'a\u{2029}b'; return 1_000 }"}});
-    let output = transform("handler()", options);
-    assert!(output.code.contains(r"'a\u2029b'"));
-    assert!(!output.code.contains("1_000"));
+#[test]
+fn define() {
+    // This replacement deliberately exceeds the target. Check the public
+    // transform directly since the output checks cover the entire file.
+    let config = json!({"transformer": {"target": "es2018", "define": {
+        "handler": "() => { 'a\u{2029}b'; return other?.size ?? 1_000 }",
+        "other": "false"
+    }}});
+    let options = serde_json::from_value(config).unwrap();
+    let output = swc_next::js::transformer::transform_js_v2("data?.send(handler())", options);
+    assert!(output.diagnostics.is_empty());
+    assert!(!output.code.contains("data?."));
+    assert!(output.code.contains("'a\u{2029}b'"));
+    assert!(output.code.contains("other?.size ?? 1_000"));
 }
 
 #[test]

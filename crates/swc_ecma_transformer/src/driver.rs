@@ -645,7 +645,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
                     && let Some(value) =
                         defines.enter_expr(node, self.typescript.is_some(), &mut ctx)
                 {
-                    return TraverseAction::ReplaceContinue(value);
+                    // A define value is supplied in its final syntax.
+                    return TraverseAction::ReplaceSkip(value);
                 }
                 return TraverseAction::Continue;
             }
@@ -676,9 +677,6 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     #[inline(always)]
     fn exit_expr(&mut self, node: Expr, ctx: &mut Context<'_, 'a>) -> TraverseAction<Expr> {
         let mut ctx = TransformCtx::new(ctx);
-        if let Some(defines) = &mut self.defines {
-            defines.exit_expr(ctx.parent());
-        }
         if let Some(usage) = &mut self.polyfills {
             usage.exit_expr(node, &ctx);
         }

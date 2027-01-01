@@ -2627,12 +2627,12 @@ fn define() {
     let output = transform(input, options);
     assert_eq!(execute(&output).trim(), "9 false");
 
-    let options = json!({"define":{"A":"B","B":"A","C":"C.value","OK":"true"}});
-    let input = "globalThis.A = 1; globalThis.C = {value:2}; console.log(A, C, {OK}.OK, A, C)";
+    let options = json!({"define":{"A":"B","B":"42","C":"C.value","OK":"true"}});
+    let input = "globalThis.B = 1; globalThis.C = {value:2}; console.log(A, B, C, {OK}.OK, A)";
     let output = transform(input, options);
-    assert_eq!(execute(&output).trim(), "1 2 true 1 2");
+    assert_eq!(execute(&output).trim(), "1 42 2 true 1");
 
-    let options = json!({"define":{"LOOKUP":"x=>x?.n ?? read()", "x":"42"}, "module":"commonjs","target":"es2015"});
+    let options = json!({"define":{"LOOKUP":"x=>x?.n ?? read()", "read":"false"}, "module":"commonjs","target":"es2020"});
     let input =
         "import {read} from 'pkg'; declare const LOOKUP: Function; export const f = LOOKUP;";
     let output = tsx(input, options);
@@ -2643,7 +2643,7 @@ fn define() {
     );
 
     let options =
-        json!({"define":{"C":"class { #x=3; get(){return this.#x} }"}, "target":"es2015"});
+        json!({"define":{"C":"class { #x=3; get(){return this.#x} }"}, "target":"es2022"});
     let input = "console.log(new C().get(), new C().get())";
     let output = transform(input, options);
     assert_eq!(execute(&output).trim(), "3 3");

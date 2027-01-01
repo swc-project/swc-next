@@ -12,7 +12,7 @@ use swc_next_ecma_semantic::{
     scope::{ScopeFlags, ScopeKind},
 };
 
-use crate::{context::TransformCtx, normalize::Normalizer};
+use crate::context::TransformCtx;
 
 pub(super) struct Template {
     expression: Expr,
@@ -42,7 +42,7 @@ impl Template {
         if !output.diagnostics.is_empty() {
             return None;
         }
-        let mut parsed = output.ast;
+        let parsed = output.ast;
         let root = parsed.root_program();
         // SAFETY: All handles below come from the parsed template. Only the
         // destination clone and ordinal positions survive the temporary AST.
@@ -54,11 +54,11 @@ impl Template {
         let stmt = ast
             .get_node_in_sub_range(body.iter().next()?)
             .as_expression_statement(ast)?;
-        stmt.expression(ast).as_parenthesized_expression(ast)?;
-        Normalizer::normalize_runtime(&mut parsed);
-        // SAFETY: Normalization retained the expression statement owner.
-        let ast = unsafe { parsed.ast() };
-        let source = stmt.expression(ast);
+        // Remove just the wrapper added above. Keep the caller's grouping.
+        let source = stmt
+            .expression(ast)
+            .as_parenthesized_expression(ast)?
+            .expression(ast);
         let expression = source.clone_into_ast(ast, ctx.ast);
         if !ast.node_kinds().iter().any(|kind| {
             matches!(

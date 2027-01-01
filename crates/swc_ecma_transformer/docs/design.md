@@ -47,6 +47,9 @@ and [loose preset](https://babeljs.io/docs/assumptions#migrating-from-babelprese
 
 ## State that spans rewrites
 
+- A [define](../src/plugins/define) supplies a complete expression in syntax
+  the target can run. The visitor inserts it once and skips its subtree.
+  Module conversion still rewrites references to imports in that expression.
 - Before removing **runtime imports**, [TypeScript](../src/plugins/typescript) needs the
   [JSX factory](../src/plugins/react/pragma.rs).
   A factory can be used even when its name never appears in an expression.
