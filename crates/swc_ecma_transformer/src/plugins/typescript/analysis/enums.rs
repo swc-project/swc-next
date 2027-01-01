@@ -14,7 +14,7 @@ use super::constants::{
 };
 
 pub(super) struct EnumCollector {
-    collect_const_enum_uses: bool,
+    pub(super) collect_const_enum_uses: bool,
     remove_const_enums: bool,
     assignment_target: Option<NodeId>,
     enum_declarations: Vec<EnumDeclaration>,
@@ -22,7 +22,7 @@ pub(super) struct EnumCollector {
     pub(super) availability: AvailabilityBuilder,
     removal_candidates: Vec<ConstEnumRemovalCandidate>,
     const_bindings: ConstBindings,
-    collect_const_bindings: bool,
+    pub(super) collect_const_bindings: bool,
     inline_candidates: Vec<MemberExpression>,
 }
 
@@ -151,7 +151,6 @@ impl EnumCollector {
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
     ) {
-        let initialization = self.availability.initialization();
         if !self.collect_const_bindings || !constant {
             return;
         }
@@ -169,18 +168,41 @@ impl EnumCollector {
         if semantic.symbol_flags(symbol).contains(SymbolFlags::AMBIENT) {
             return;
         }
+        let initialization = self.availability.initialization();
         self.const_bindings.entry(symbol).or_insert(ConstBinding {
             syntax: declarator,
             initialization,
         });
     }
 
-    pub(super) fn record_member_expression(&mut self, member: MemberExpression, ast: &Ast<'_>) {
+    pub(super) fn record_member_expression(
+        &mut self,
+        member: MemberExpression,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+    ) {
         if !self.collect_const_enum_uses
             || self.assignment_target == Some(member.node_id())
             || member.optional(ast)
         {
             return;
+        }
+        // Ordinary property reads dominate the input. A direct base must be
+        // a const enum or an alias. Resolve aliases and qualified names once
+        // all import-equals declarations have been collected.
+        if let NodeKindData::IdentifierReference(id) = ast.kind_data(member.object(ast).node_id()) {
+            let Some(symbol) = semantic
+                .reference_of(id.node_id())
+                .and_then(|id| semantic.reference(id).symbol)
+            else {
+                return;
+            };
+            if !semantic
+                .symbol_flags(symbol)
+                .intersects(SymbolFlags::CONST_ENUM | SymbolFlags::IMPORT_EQUALS)
+            {
+                return;
+            }
         }
         self.inline_candidates.push(member);
     }

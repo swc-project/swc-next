@@ -1,51 +1,13 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, Decl, DeclData, ImportOrExportKind, NodeId, NodeKindData, Stmt,
-    StmtData, SymbolId, TsModuleBody, TsModuleBodyData, TsModuleDeclaration, TsModuleName,
-    TsModuleNameData,
+    Ast, Decl, DeclData, ImportOrExportKind, NodeId, NodeKindData, Stmt, StmtData, SymbolId,
+    TsModuleBody, TsModuleBodyData, TsModuleDeclaration, TsModuleName, TsModuleNameData,
 };
 use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 use super::super::TypeScriptOptions;
 use super::{enums::EnumAnalysis, modules::ModuleAnalysis};
-
-#[derive(Default)]
-pub(super) struct NamespaceCollector {
-    declarations: Vec<TsModuleDeclaration>,
-    runtime_value_candidates: Vec<BindingIdentifier>,
-}
-
-impl NamespaceCollector {
-    pub(super) fn record_statement(&mut self, statement: Stmt, ast: &Ast<'_>) {
-        match ast.stmt_data(statement) {
-            StmtData::Declaration(declaration) => {
-                self.record_runtime_value_declaration(declaration, ast);
-            }
-            StmtData::ExportNamedDeclaration(export) => {
-                if let Some(declaration) = export.declaration(ast) {
-                    self.record_runtime_value_declaration(declaration, ast);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    pub(super) fn record_declaration(&mut self, declaration: TsModuleDeclaration) {
-        self.declarations.push(declaration);
-    }
-
-    fn record_runtime_value_declaration(&mut self, declaration: Decl, ast: &Ast<'_>) {
-        let binding = match ast.decl_data(declaration) {
-            DeclData::Function(function) => function.id(ast),
-            DeclData::Class(class) if !class.declare(ast) => class.id(ast),
-            _ => None,
-        };
-        if let Some(binding) = binding {
-            self.runtime_value_candidates.push(binding);
-        }
-    }
-}
 
 #[derive(Default)]
 pub(super) struct NamespaceAnalysis {
@@ -60,21 +22,13 @@ impl NamespaceAnalysis {
         options: &TypeScriptOptions,
         enums: &EnumAnalysis<'_>,
         modules: &ModuleAnalysis,
-        collector: &NamespaceCollector,
+        declarations: &[TsModuleDeclaration],
+        has_merged_runtime_bindings: bool,
     ) -> Self {
-        if collector.declarations.is_empty() {
+        if declarations.is_empty() {
             return Self::default();
         }
 
-        let has_merged_runtime_bindings =
-            collector.runtime_value_candidates.iter().any(|binding| {
-                let Some(symbol) = semantic.symbol_of(binding.node_id()) else {
-                    return false;
-                };
-                let flags = semantic.symbol_flags(symbol);
-                flags.intersects(SymbolFlags::FUNCTION | SymbolFlags::CLASS)
-                    && flags.intersects(SymbolFlags::VALUE_MODULE | SymbolFlags::NAMESPACE_MODULE)
-            });
         let mut analysis = Self {
             has_merged_runtime_bindings,
             ..Self::default()
@@ -82,7 +36,7 @@ impl NamespaceAnalysis {
 
         let mut finalizer =
             NamespaceFinalizer::new(ast, semantic, options, enums, modules, &mut analysis);
-        for &declaration in &collector.declarations {
+        for &declaration in declarations {
             finalizer.namespace_instantiation(declaration);
         }
         analysis

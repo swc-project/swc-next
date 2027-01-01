@@ -39,13 +39,7 @@ impl<'ast> TypeScriptAnalysis<'ast> {
         // Ordinary imports use semantic reference flags directly during lowering.
         // Only enums, namespaces and import-equals need a precomputed emission plan.
         let needs_plan = semantic.symbol_flags_slice().iter().any(|flags| {
-            flags.intersects(
-                SymbolFlags::REGULAR_ENUM
-                    | SymbolFlags::CONST_ENUM
-                    | SymbolFlags::VALUE_MODULE
-                    | SymbolFlags::NAMESPACE_MODULE
-                    | SymbolFlags::IMPORT_EQUALS,
-            )
+            flags.intersects(SymbolFlags::NAMESPACE_SPACE | SymbolFlags::IMPORT_EQUALS)
         });
         if !needs_plan {
             return Self {
@@ -89,6 +83,7 @@ impl<'ast> TypeScriptAnalysis<'ast> {
             &enums,
             &modules,
             &collector.namespaces,
+            collector.has_merged_runtime_bindings,
         );
         Self {
             enums,

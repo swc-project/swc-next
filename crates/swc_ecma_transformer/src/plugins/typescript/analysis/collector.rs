@@ -1,13 +1,13 @@
 use super::super::TypeScriptOptions;
-use super::{enums::EnumCollector, modules::ModuleCollector, namespaces::NamespaceCollector};
+use super::{enums::EnumCollector, modules::ModuleCollector};
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, Ast, CallExpression, ExprData, Function, Lang, MemberExpression,
-    MethodDefinition, NodeId, ObjectProperty, PropertyDefinition, PropertyKind,
-    SimpleAssignmentTarget, Stmt, TsEnumDeclaration, TsEnumMember, TsGlobalDeclaration,
-    TsImportEqualsDeclaration, TsInterfaceDeclaration, TsModuleDeclaration, TsType,
-    UnaryExpression, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    ArrowFunctionExpression, Ast, BlockStatement, CallExpression, ExprData, Function, Lang,
+    MemberExpression, MethodDefinition, NodeId, ObjectProperty, PropertyDefinition, PropertyKind,
+    ScopeId, SimpleAssignmentTarget, TsEnumDeclaration, TsEnumMember, TsGlobalDeclaration,
+    TsImportEqualsDeclaration, TsModuleDeclaration, UnaryExpression, VariableDeclaration,
+    VariableDeclarator, VariableKind, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::Semantic;
+use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 pub(super) struct AnalysisCollector<'visit, 'ast> {
     ast: &'visit Ast<'ast>,
@@ -18,7 +18,9 @@ pub(super) struct AnalysisCollector<'visit, 'ast> {
     constant: bool,
     immediately_invoked: Option<NodeId>,
     pub(super) modules: ModuleCollector,
-    pub(super) namespaces: NamespaceCollector,
+    pub(super) namespaces: Vec<TsModuleDeclaration>,
+    pub(super) has_merged_runtime_bindings: bool,
+    required_scopes: Vec<bool>,
 }
 
 impl<'visit, 'ast> AnalysisCollector<'visit, 'ast> {
@@ -27,17 +29,74 @@ impl<'visit, 'ast> AnalysisCollector<'visit, 'ast> {
         semantic: &'visit Semantic<'ast>,
         options: &TypeScriptOptions,
     ) -> Self {
+        let enums = EnumCollector::new(ast, semantic, options);
+        let mut required_scopes = vec![false; semantic.scope_count()];
+        let mut has_merged_runtime_bindings = false;
+
+        // A use inside a closure keeps the path to that closure live. Stop at
+        // the first marked ancestor so each scope is marked at most once.
+        let mut mark = |mut scope: ScopeId| {
+            while !required_scopes[scope.index()] {
+                required_scopes[scope.index()] = true;
+                let Some(parent) = semantic.scope(scope).parent else {
+                    break;
+                };
+                scope = parent;
+            }
+        };
+        let containers = SymbolFlags::NAMESPACE_SPACE | SymbolFlags::IMPORT_EQUALS;
+        let mut declarations = containers;
+        // Include all const declarations when a member initializer can depend
+        // on a const. Intermediate bindings in a chain may live in other scopes.
+        if enums.collect_const_bindings {
+            declarations |= SymbolFlags::CONST_VAR;
+        }
+        for (symbol, flags) in semantic.symbol_flags_slice().iter_enumerated() {
+            if !flags.intersects(declarations) {
+                continue;
+            }
+            has_merged_runtime_bindings |= flags
+                .intersects(SymbolFlags::FUNCTION | SymbolFlags::CLASS)
+                && flags.intersects(SymbolFlags::VALUE_MODULE | SymbolFlags::NAMESPACE_MODULE);
+            for declaration in semantic.declarations(symbol) {
+                mark(declaration.scope);
+            }
+            // A member read may start with a namespace or import alias as in N.E.A.
+            if enums.collect_const_enum_uses && flags.intersects(containers) {
+                for &id in semantic.uses(symbol) {
+                    mark(semantic.reference(id).scope);
+                }
+            }
+        }
+
         Self {
             ast,
             semantic,
-            enums: EnumCollector::new(ast, semantic, options),
+            enums,
+            required_scopes,
+            has_merged_runtime_bindings,
             ambient: ast.lang() == Lang::Dts,
             current_enum: None,
             constant: false,
             immediately_invoked: None,
             modules: ModuleCollector::new(options),
-            namespaces: NamespaceCollector::default(),
+            namespaces: Vec::new(),
         }
+    }
+
+    fn visit_function_contents(&mut self, node: NodeId, function: impl VisitWith<'ast, Self>) {
+        let region = (self.immediately_invoked != Some(node))
+            .then(|| self.enums.availability.enter_deferred());
+        function.visit_children_with(self);
+        if let Some(region) = region {
+            self.enums.availability.exit_deferred(region);
+        }
+    }
+
+    fn needs_body(&self, node: NodeId) -> bool {
+        self.semantic
+            .scope_of(node)
+            .is_none_or(|scope| self.required_scopes[scope.index()])
     }
 }
 
@@ -48,9 +107,13 @@ impl<'ast> Visit<'ast> for AnalysisCollector<'_, 'ast> {
 
     // Runtime emission does not depend on expressions inside erased types.
     // Semantic reference flags already distinguish type uses from runtime uses.
-    fn visit_ts_type(&mut self, _node: TsType) {}
+    const VISIT_TS_TYPES: bool = false;
 
-    fn visit_ts_interface_declaration(&mut self, _node: TsInterfaceDeclaration) {}
+    fn visit_block_statement(&mut self, block: BlockStatement) {
+        if self.needs_body(block.node_id()) {
+            block.visit_children_with(self);
+        }
+    }
 
     fn visit_call_expression(&mut self, call: CallExpression) {
         let mut callee = call.callee(self.ast);
@@ -64,20 +127,14 @@ impl<'ast> Visit<'ast> for AnalysisCollector<'_, 'ast> {
     }
 
     fn visit_function(&mut self, function: Function) {
-        let region = (self.immediately_invoked != Some(function.node_id()))
-            .then(|| self.enums.availability.enter_deferred());
-        function.visit_children_with(self);
-        if let Some(region) = region {
-            self.enums.availability.exit_deferred(region);
+        if self.needs_body(function.node_id()) {
+            self.visit_function_contents(function.node_id(), function);
         }
     }
 
     fn visit_arrow_function_expression(&mut self, function: ArrowFunctionExpression) {
-        let region = (self.immediately_invoked != Some(function.node_id()))
-            .then(|| self.enums.availability.enter_deferred());
-        function.visit_children_with(self);
-        if let Some(region) = region {
-            self.enums.availability.exit_deferred(region);
+        if self.needs_body(function.node_id()) {
+            self.visit_function_contents(function.node_id(), function);
         }
     }
 
@@ -88,7 +145,14 @@ impl<'ast> Visit<'ast> for AnalysisCollector<'_, 'ast> {
         // evaluation rule; computed names still execute when the class is created.
         let region = self.enums.availability.enter_deferred();
         method.key(self.ast).visit_with(self);
-        method.value(self.ast).visit_with(self);
+        let function = method.value(self.ast);
+        if self.needs_body(function.node_id()) {
+            self.visit_function_contents(function.node_id(), function);
+        } else {
+            // Parameter decorators resolve in the class scope, so their
+            // enum reads need not appear among the method's references.
+            function.params(self.ast).visit_with(self);
+        }
         self.enums.availability.exit_deferred(region);
     }
 
@@ -123,11 +187,6 @@ impl<'ast> Visit<'ast> for AnalysisCollector<'_, 'ast> {
         self.enums.set_assignment_target(previous, self.ast);
     }
 
-    fn visit_stmt(&mut self, statement: Stmt) {
-        self.namespaces.record_statement(statement, self.ast);
-        statement.visit_children_with(self);
-    }
-
     fn visit_ts_enum_declaration(&mut self, declaration: TsEnumDeclaration) {
         let owner =
             self.enums
@@ -150,7 +209,7 @@ impl<'ast> Visit<'ast> for AnalysisCollector<'_, 'ast> {
     }
 
     fn visit_ts_module_declaration(&mut self, declaration: TsModuleDeclaration) {
-        self.namespaces.record_declaration(declaration);
+        self.namespaces.push(declaration);
         let ambient = self.ambient;
         self.ambient |= declaration.declare(self.ast);
         declaration.visit_children_with(self);
@@ -186,7 +245,8 @@ impl<'ast> Visit<'ast> for AnalysisCollector<'_, 'ast> {
     }
 
     fn visit_member_expression(&mut self, member: MemberExpression) {
-        self.enums.record_member_expression(member, self.ast);
+        self.enums
+            .record_member_expression(member, self.ast, self.semantic);
         member.visit_children_with(self);
     }
 }
