@@ -973,7 +973,11 @@ pub fn front_matter_opener(line: &str, style: FrontMatterStyle) -> Option<(&str,
         FrontMatterStyle::Yaml => tag.is_empty() && delimiter == "---",
         FrontMatterStyle::Toml => tag.is_empty() && delimiter == "+++",
         FrontMatterStyle::YamlAndToml => tag.is_empty(),
-        FrontMatterStyle::Tagged => true,
+        // A bare delimiter may open metadata. Extra dashes in a thematic
+        // break are not a language tag, even if another delimiter follows.
+        FrontMatterStyle::Tagged => {
+            tag.is_empty() || !thematic(line, SourceLine::single(line), Dialect::Markdown)
+        }
     };
     accepted.then_some((delimiter, tag))
 }

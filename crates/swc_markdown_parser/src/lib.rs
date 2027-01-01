@@ -1283,6 +1283,8 @@ mod tests {
         assert!(header(FrontMatterStyle::YamlAndToml, toml));
         assert!(!header(FrontMatterStyle::YamlAndToml, tagged));
         assert!(header(FrontMatterStyle::Tagged, tagged));
+        assert!(header(FrontMatterStyle::Tagged, "---custom-lang\nx\n---"));
+        assert!(!header(FrontMatterStyle::Tagged, "--- --\n\ntext\n\n---"));
     }
 
     #[test]

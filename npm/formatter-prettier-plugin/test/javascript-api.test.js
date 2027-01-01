@@ -233,9 +233,9 @@ test("range binding selects complete statements at UTF-16 offsets", () => {
   assert.equal(printDocBufferSync(buffer), "const xs = get();");
 });
 
-test("range records distinguish Markdown margins with the same prefix", async () => {
+test("range records carry the host's Markdown layout decision", async () => {
   const source =
-    "const a=1;\nshow(md`\n  ~~~\n    x\n  ~~~\n`, markdown`  Example:\n\n    x\n`);";
+    "const a=1;\nshow(md`\n  ~~~\n    x\n  ~~~\n`, markdown`  Example:\n\n    x\n`, md`---\ntitle: A\n---\n`, md`  ----\n  text\n  ---\n`);";
   const parser = javascript.parsers.swc;
   const swcPrinter = javascript.printers[parser.astFormat];
   const start = source.indexOf("show");
@@ -246,8 +246,10 @@ test("range records distinguish Markdown margins with the same prefix", async ()
   assert.deepEqual(
     embeds.map((site) => site.margin),
     [
-      { prefix: "  ", fixed: true },
-      { prefix: "  ", fixed: false },
+      { prefix: "  ", mode: "fixed" },
+      { prefix: "", mode: "indent" },
+      { prefix: "", mode: "frontMatter" },
+      { prefix: "", mode: "verbatim" },
     ],
   );
 });

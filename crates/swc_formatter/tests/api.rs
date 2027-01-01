@@ -1314,12 +1314,12 @@ fn markdown_template_syntax() {
     host.markdown.extensions_mut().inline_math = markdown::InlineMath::SingleOrMore;
     check(&host, "md`$a *b* c$`;", "md`\n$a *b* c$\n`;\n");
 
-    // With math fences disabled the code block determines the template margin.
+    // With math fences disabled the fifth column is part of the code.
     host.markdown.extensions_mut().block_math = markdown::BlockMath::Off;
     check(
         &host,
         "md`\n $$\n\n     x\n\n $$\n`;",
-        "md`\n  $$\n\n      x\n\n  $$\n`;\n",
+        "md`\n$$\n\n     x\n\n$$\n`;\n",
     );
 
     let mut mdx = BuiltinFormatters::for_markdown(mdx_options().syntax);
@@ -1341,6 +1341,15 @@ fn markdown_template_layout() {
         ..options
     };
     for layout in [options, tabs, four_spaces] {
+        let source = "md`\n    const x = 1;\n    const y = 2;\n`;\n";
+        assert_eq!(format_checked(source, parser, layout), source);
+
+        let source = "md`\n    # Setup\n    npm  ci\n    # Build\n    npm  run build\n`;\n";
+        assert_eq!(format_checked(source, parser, layout), source);
+
+        let output = format_checked("md`  Example:\n\n    npm install\n`;", parser, layout);
+        assert_eq!(output, "md`\nExample:\n\n    npm install\n`;\n");
+
         let output = format_checked("md`\n  # Title\n`;", parser, layout);
         assert_eq!(output, "md`\n  # Title\n`;\n");
 

@@ -459,7 +459,16 @@ test("Markdown template margins and front matter agree across hosts", async () =
   );
   await checkTemplate('const doc = md`+++\ntitle = "Home"\n+++\n\n# Welcome`;');
   await checkTemplate("const doc = md`\n\tread();\n    parse();\n`;");
+  await check(
+    "const doc = markdown`  Example:\n\n    npm install\n`;",
+    "const doc = markdown`\nExample:\n\n    npm install\n`;\n",
+  );
   await check("md`---\n\n# Heading`", "md`\n***\n\n# Heading\n`;\n");
+  await check("md`----\n\nA   *note*.\n`;", "md`\n***\n\nA _note_.\n`;\n");
+
+  // The guest can close a header in the middle of a thematic break.
+  const source = "md`---\ntitle:   Guide\n----\n\nA   *note*.\n`;";
+  await check(source, source + "\n");
 });
 
 test("both Markdown hosts preserve the values passed to the tag", async () => {
@@ -483,6 +492,8 @@ test("both Markdown hosts preserve the values passed to the tag", async () => {
     "md`  ---\n  title: A\n  ---\n  # Title\n`",
     "md`\uFEFF---\ntitle: A\n---\n`",
     "md`    npm install\n    npm test`",
+    "md`\n    const x = 1;\n    const y = 2;\n`",
+    "md`\n    #!/bin/sh\n    # Install deps\n    npm  ci\n`",
   ]) {
     const original = values(source);
     for (const render of [format, formatNative]) {

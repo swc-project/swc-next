@@ -75,13 +75,13 @@ export function decodeTemplates(records, fragments, source) {
     }
     let margin;
     if (language === "markdown") {
-      // Markdown has one quasi. Rust supplies its layout and common prefix.
-      if (count !== 1 || offset >= bytes.length || bytes[offset] > 1)
-        throw invalid();
-      const fixed = bytes[offset++] === 1;
+      // The host classifies the dedented Markdown for both printers.
+      const mode = ["indent", "fixed", "frontMatter", "verbatim"][
+        bytes[offset++]
+      ];
       const prefix = utf8.decode(bytes.subarray(offset));
-      if (/[^\t ]/u.test(prefix)) throw invalid();
-      margin = { fixed, prefix };
+      if (count !== 1 || !mode || /[^\t ]/u.test(prefix)) throw invalid();
+      margin = { mode, prefix };
     } else if (offset !== bytes.length) throw invalid();
     return {
       language,

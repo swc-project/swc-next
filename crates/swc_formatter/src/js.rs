@@ -482,10 +482,16 @@ pub mod bridge {
 
     fn encode_template_data(request: TemplateRequest<'_, '_>, data: &mut Vec<u8>) {
         if let ("markdown", [quasi]) = (request.language, request.quasis) {
-            let text = quasi.cooked.expect("validated cooked text");
-            let margin = crate::builtins::markdown_template::margin(text, Default::default());
-            data.push(u8::from(margin.fixed));
-            data.extend_from_slice(margin.indent.as_bytes());
+            use crate::builtins::markdown_template::{Layout, plugin_layout};
+            match plugin_layout(*quasi) {
+                Some(Layout::Root) => data.push(0),
+                Some(Layout::Indented { indent, fixed }) => {
+                    data.push(u8::from(fixed));
+                    data.extend_from_slice(indent.as_bytes());
+                }
+                Some(Layout::FrontMatter) => data.push(2),
+                None => data.push(3),
+            }
         }
     }
 

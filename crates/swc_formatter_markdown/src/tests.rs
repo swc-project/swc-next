@@ -3505,6 +3505,10 @@ fn front_matter_boundary() {
     let source = "---yaml\nkey: value\n---\n";
     assert_eq!(format_body(source, markdown, layout, syntax), source);
 
+    let source = "-----\n\n#  Release notes  #\n\n---\n";
+    let output = format_body(source, markdown, layout, syntax);
+    assert_eq!(output, "***\n\n# Release notes\n\n---\n");
+
     let narrow = PrintOptions {
         line_width: 8,
         ..layout
