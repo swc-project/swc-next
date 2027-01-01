@@ -103,9 +103,10 @@ impl<'a> Formatter<'a, '_, '_> {
 }
 
 #[derive(Clone, Copy)]
-enum CodeLayout {
+pub(super) enum LiteralLayout<'a> {
     Fence,
-    Indented,
+    Verbatim(&'a [SourceLine]),
+    Body,
 }
 
 // The guest consumes a whole document. Literal printing instead walks the
@@ -289,7 +290,7 @@ impl<'a> Formatter<'a, '_, '_> {
         info.write(
             writer,
             |writer| writer.text(delimiter),
-            |writer| self.write_code_lines(writer, lines, CodeLayout::Fence),
+            |writer| self.write_literal_lines(writer, lines, LiteralLayout::Fence),
         );
     }
 
@@ -310,7 +311,7 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         writer.text("    ");
         self.aligned(Prefix::Columns(4), writer, |formatter, writer| {
-            formatter.write_code_lines(writer, lines, CodeLayout::Indented);
+            formatter.write_literal_lines(writer, lines, LiteralLayout::Body);
         });
     }
 
@@ -325,30 +326,41 @@ impl<'a> Formatter<'a, '_, '_> {
         }
     }
 
-    fn write_code_lines(
+    pub(super) fn write_literal_lines(
         &self,
         writer: &mut Writer<'a>,
-        lines: CodeLines<'a, '_>,
-        layout: CodeLayout,
+        lines: impl Iterator<Item = (u8, &'a str)>,
+        layout: LiteralLayout<'_>,
     ) {
-        let fenced = matches!(layout, CodeLayout::Fence);
+        let fenced = matches!(layout, LiteralLayout::Fence);
         let mut previous_blank = true;
         for (i, (spaces, text)) in lines.enumerate() {
+            // With verbatim content, restoring a missing prefix can activate
+            // syntax within the block, for example a description marker.
+            if i != 0
+                && let LiteralLayout::Verbatim(rows) = layout
+                && rows[i].lazy
+            {
+                self.lazy_line(rows[i], writer);
+                previous_blank = false;
+                continue;
+            }
             if fenced || i != 0 {
-                self.line_after_code(writer, previous_blank);
+                self.line_after_literal(writer, previous_blank);
             }
             if spaces != 0 {
-                writer.text(&"   "[..usize::from(spaces)]);
+                // Four code columns and up to three columns left by a partial tab.
+                writer.text(&"       "[..usize::from(spaces)]);
             }
             writer.text(text);
             previous_blank = spaces == 0 && text.is_empty();
         }
         if fenced {
-            self.line_after_code(writer, previous_blank);
+            self.line_after_literal(writer, previous_blank);
         }
     }
 
-    fn line_after_code(&self, writer: &mut Writer<'_>, blank: bool) {
+    fn line_after_literal(&self, writer: &mut Writer<'_>, blank: bool) {
         if blank {
             self.blank_line(writer);
         } else {

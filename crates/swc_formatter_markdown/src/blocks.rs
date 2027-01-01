@@ -10,6 +10,7 @@ use swc_next_markdown_parser::{
 };
 
 use self::list::{ItemLayout, ListLayout};
+use crate::fences::LiteralLayout;
 use crate::inline::starts_with_list_marker;
 use crate::{
     BlankPrefix, DeferredBlock, EmbeddedBlock, Formatter, MdxJsxContent, Prefix, ProseWrap,
@@ -1009,25 +1010,43 @@ impl<'a> Formatter<'a, '_, '_> {
     fn raw_block(&self, block: &Block, container: Container<'_>, writer: &mut Writer<'a>) {
         if matches!(container, Container::Document { .. }) {
             write_borrowed_lines(writer, self.text(block.span()));
-        } else {
-            let content = block.logical_text(self.document.source, block.span());
-            if list::prints_verbatim(&block.kind)
-                && let Some(&line) = block.lines.first()
-                && content.trim_start_matches(' ').starts_with('\t')
-            {
-                // A tab can move the opening line to code indentation at its new column.
-                let source = self.document.source;
-                let indent = line.indent(source);
-                let output = line.with_column(self.prefix_columns);
-                if (line.lazy || output.indent(source) != indent)
-                    && let Some(spaces) = "   ".get(..indent)
-                {
-                    writer.text(spaces);
-                    write_source_lines(writer, content.trim_start_matches([' ', '\t']));
-                    return;
-                }
+            return;
+        }
+        let source = self.document.source;
+        let lines = block.lines.iter().enumerate().map(|(index, &line)| {
+            let text = self.text(line.content);
+            if !text.trim_start_matches(' ').starts_with('\t') {
+                return (line.virtual_spaces, text);
             }
-            write_source_lines(writer, &content);
+            let indent = line.indent(source);
+            if !line.lazy && line.with_column(self.prefix_columns).indent(source) == indent {
+                return (line.virtual_spaces, text);
+            }
+            // Moving a tab across a stop can turn ignored code into HTML
+            // or vice versa. Restore only the syntax, leaving payload tabs intact.
+            if let BlockKind::IndentedCode(code) = &block.kind {
+                let body = code.original().lines[index];
+                return (4 + body.virtual_spaces, self.text(body.content));
+            }
+            if index == 0 && list::prints_verbatim(&block.kind) && indent < 4 {
+                return (indent as u8, text.trim_start_matches([' ', '\t']));
+            }
+            (line.virtual_spaces, text)
+        });
+        self.write_literal_lines(writer, lines, LiteralLayout::Verbatim(&block.lines));
+    }
+
+    // Replay the physical margin unless it included an item whose marker
+    // changed width. In that case retain the new outer indent and omit the
+    // innermost prefix. A row with no prefix starts outside all containers.
+    pub(super) fn lazy_line(&self, line: SourceLine, writer: &mut Writer<'a>) {
+        if self.original_item_widths || line.prefix().is_empty() {
+            writer.literal_line();
+            writer.text(self.text(line.raw));
+        } else {
+            writer.dedent(Writer::literal_line_with_indent);
+            writer.text(&"   "[..usize::from(line.virtual_spaces)]);
+            writer.text(self.text(line.content));
         }
     }
 

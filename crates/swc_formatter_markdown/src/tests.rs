@@ -363,6 +363,15 @@ fn list_items() {
     let source = "- <!-- prettier-ignore -->\n  > a\n  >\n  b\n";
     assert_eq!(format(source, layout, syntax), source);
 
+    let source = "-   <!-- prettier-ignore -->\n\n\t\t<sample>\n\t\t\tbody\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- <!-- prettier-ignore -->\n\n      <sample>\n      \tbody\n"
+    );
+
+    let source = "- <!-- prettier-ignore -->\n  - a\n\n  - b\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "- > a\n  >\n  b\n";
     assert_eq!(format(source, layout, syntax), source);
 
@@ -732,6 +741,9 @@ fn list_html() {
         rest
     }
 
+    let source = "> - x\n>\n>   <!--\n>   a\n>\n>   b\n>   -->\n";
+    assert_eq!(preserve(source), source);
+
     let layout = PrintOptions::default();
     let wider = PrintOptions {
         indent_width: 4.try_into().unwrap(),
@@ -1088,10 +1100,7 @@ fn footnote_code() {
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "[^note]: Note.\n\n    <pre>\n\n    other </pre>\n";
-    assert_eq!(
-        format(source, layout, syntax),
-        "[^note]: Note.\n\n    <pre>\n    \n    other </pre>\n"
-    );
+    assert_eq!(format(source, layout, syntax), source);
 
     let source = "- [^note]:\n      ```\n        \n      ```\n";
     assert_eq!(format(source, layout, syntax), source);
@@ -2948,6 +2957,15 @@ fn description_lists() {
 
         let source = "- Term\n  : definition\n  - item\n";
         assert_eq!(format(source, wide_indent, options), source);
+
+        let source = "- Term\n: text\n  : definition\n";
+        assert_eq!(format(source, wide_indent, options), source);
+
+        let source = "- - Term\n    : first\n  : note\n    : next\n";
+        assert_eq!(
+            format(source, wide_indent, options),
+            "-   - Term\n      : first\n    : note\n      : next\n"
+        );
 
         let source = "- Term\n  : one\n  - item\n\n  : extra\n";
         assert_eq!(format(source, wide_indent, options), source);
