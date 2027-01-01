@@ -494,74 +494,116 @@ pub(crate) fn parse<'s>(
     group
 }
 
-/// Consecutive equal-width runs pair directly. A link label often revisits
-/// exactly the pair found by lookahead. Only index older or mixed-width runs.
+/// Like ordinary inline text, a scan costs one step per Unicode scalar.
+/// Return byte offsets, and never accept a budget boundary as a terminator.
+fn scan_until(text: &str, work: &mut usize, stop: impl Fn(char) -> bool) -> Option<usize> {
+    for (offset, ch) in text.char_indices() {
+        *work = work.checked_sub(1)?;
+        if stop(ch) {
+            return Some(offset);
+        }
+    }
+    Some(text.len())
+}
+
+/// The last match ends at the forward scan cursor. A miss leaves an empty
+/// range at that cursor. Only earlier openers need the index.
 #[derive(Default)]
 pub(super) struct RunClosers<const MARK: u8> {
-    /// Opener and closer offsets, or an empty range at the end of a failed scan.
     last: Range<usize>,
-    pairs: Option<HashMap<usize, usize>>,
+    index: Option<Box<RunIndex>>,
 }
 
 impl<const MARK: u8> RunClosers<MARK> {
     pub(super) fn closing(
         &mut self,
-        bytes: &[u8],
+        text: &str,
         start: usize,
         width: usize,
         end: usize,
+        mut steps: Option<&mut usize>,
     ) -> Option<usize> {
-        if self.pairs.is_none() && start >= self.last.end {
-            let after = start + width;
-            let Some(offset) = memchr::memchr(MARK, &bytes[after..end]) else {
+        let bytes = text.as_bytes();
+        let mut pos = start + width;
+        if pos < self.last.end {
+            if matches!(steps, Some(0)) {
+                return None;
+            }
+            if start == self.last.start {
+                return (self.last.end <= end).then_some(self.last.end - width);
+            }
+            if let Some(close) = self.indexed(bytes, start) {
+                return (close + width <= end).then_some(close);
+            }
+            pos = self.last.end;
+        }
+        while pos < end {
+            // Forward scans are disjoint. Only an explicit limit needs
+            // to count the Unicode scalars in the skipped text.
+            let next = match steps.as_deref_mut() {
+                Some(work) => Self::limited_run(text, pos, end, work),
+                None => memchr::memchr(MARK, &bytes[pos..end])
+                    .map(|n| (pos + n, run(bytes, pos + n, end))),
+            };
+            let Some((close, size)) = next else {
                 self.last = (end..end).into();
                 return None;
             };
-            let next = after + offset;
-            if run(bytes, next, bytes.len()) == width {
-                self.last = (start..next).into();
-                return (next + width <= end).then_some(next);
+            pos = close + size;
+            if bytes.get(pos) == Some(&MARK) {
+                // Neither a range nor a budget can truncate a closing run.
+                self.last = (close..close).into();
+                return None;
             }
-        } else if self.pairs.is_none() && start == self.last.start {
-            return (self.last.end + width <= end).then_some(self.last.end);
+            if size == width {
+                self.last = (start..pos).into();
+                return Some(close);
+            }
+            self.last = (pos..pos).into();
         }
-        self.indexed_closer(bytes, start)
-            .filter(|&next| next + width <= end)
+        None
     }
 
     #[cold]
-    fn indexed_closer(&mut self, bytes: &[u8], start: usize) -> Option<usize> {
-        self.pairs
-            .get_or_insert_with(|| Self::index(bytes))
-            .get(&start)
-            .copied()
+    fn limited_run(text: &str, pos: usize, end: usize, work: &mut usize) -> Option<(usize, usize)> {
+        let at = pos + scan_until(&text[pos..end], work, |ch| ch == char::from(MARK))?;
+        (at < end).then(|| (at, inline_run(text.as_bytes(), at, end, work)))
     }
 
-    fn index(bytes: &[u8]) -> HashMap<usize, usize> {
-        let mut pairs = HashMap::new();
-        let mut last = HashMap::new();
-        let mut pos = bytes.len();
-        while let Some(marker) = memchr::memrchr(MARK, &bytes[..pos]) {
-            let end = marker + 1;
-            pos = marker;
-            while pos > 0 && bytes[pos - 1] == MARK {
-                pos -= 1;
+    #[cold]
+    fn indexed(&mut self, bytes: &[u8], start: usize) -> Option<usize> {
+        let index = self.index.get_or_insert_with(Box::default);
+        index.extend::<MARK>(&bytes[..self.last.end]);
+        index.pairs.get(&start).copied()
+    }
+}
+
+#[derive(Default)]
+struct RunIndex {
+    through: usize,
+    pairs: HashMap<usize, usize>,
+    pending: HashMap<usize, SmallVec<[usize; 1]>>,
+}
+
+impl RunIndex {
+    #[cold]
+    fn extend<const MARK: u8>(&mut self, bytes: &[u8]) {
+        while let Some(offset) = memchr::memchr(MARK, &bytes[self.through..]) {
+            let start = self.through + offset;
+            let width = run(bytes, start, bytes.len());
+            let openers = self.pending.entry(width).or_default();
+            for opener in openers.drain(..) {
+                self.pairs.insert(opener, start);
             }
-            let width = end - pos;
-            // An escape can consume the first byte of an opener. Only complete
-            // runs can close it because the contents are literal.
-            if width > 1
-                && pos > 0
-                && bytes[pos - 1] == b'\\'
-                && let Some(&next) = last.get(&(width - 1))
-            {
-                pairs.insert(pos + 1, next);
+            openers.push(start);
+            // An escape can consume the first byte of an opener. Only full
+            // runs can close a span because its contents are literal.
+            if width > 1 && start > 0 && bytes[start - 1] == b'\\' {
+                self.pending.entry(width - 1).or_default().push(start + 1);
             }
-            if let Some(next) = last.insert(width, pos) {
-                pairs.insert(pos, next);
-            }
+            self.through = start + width;
         }
-        pairs
+        self.through = bytes.len();
     }
 }
 
@@ -624,7 +666,23 @@ impl CandidateTarget<'_> {
 
 struct InlineRange<'a> {
     end: usize,
-    single_math: &'a mut Option<SingleMathLookahead>,
+    extensions: &'a mut ExtensionLookahead,
+}
+
+#[derive(Default)]
+struct ExtensionLookahead {
+    // Overlapping wiki openers share both the next bracket or line
+    // boundary and its eligibility in this inline range.
+    wiki: WikiLookahead,
+    single_math: Option<SingleMathLookahead>,
+    // Overlapping Liquid openers share the first possible closer.
+    liquid_misses: [Range<usize>; 2],
+}
+
+#[derive(Default)]
+struct WikiLookahead {
+    body: Range<usize>,
+    closes: bool,
 }
 
 struct SingleMathLookahead {
@@ -632,6 +690,7 @@ struct SingleMathLookahead {
     limit: usize,
     /// From the first checked body offset to the next matching closer.
     matched: Range<usize>,
+    in_code: bool,
     /// First possible label marker after the cached closer.
     next_label_marker: Option<usize>,
 }
@@ -640,7 +699,7 @@ impl InlineRange<'_> {
     fn reborrow(&mut self) -> InlineRange<'_> {
         InlineRange {
             end: self.end,
-            single_math: self.single_math,
+            extensions: self.extensions,
         }
     }
 }
@@ -790,11 +849,11 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let starts = autolinks.starts();
         let mut openings = SmallVec::new();
-        let mut single_math = None;
+        let mut extensions = ExtensionLookahead::default();
         let mut wiki_targets = true;
         let mut range = InlineRange {
             end,
-            single_math: &mut single_math,
+            extensions: &mut extensions,
         };
         let mut text_start = start;
         let mut p = start + prefix;
@@ -851,8 +910,8 @@ impl<'a> Parser<'a> {
                     Some((p - spaces, p + 1, kind))
                 }
                 b'\x60' => {
-                    let size = run(bytes, p, end);
-                    if let Some(close) = self.ticks.closing(bytes, p, size, end) {
+                    let size = inline_run(bytes, p, end, &mut self.work);
+                    if let Some(close) = self.code_closer(p, size, end) {
                         let code = crate::CodeSpan {
                             width: size as u32,
                             table_cell: self.table_cell,
@@ -865,7 +924,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 b'*' | b'_' | b'~' => {
-                    let size = run(bytes, p, end);
+                    let size = inline_run(bytes, p, end, &mut self.work);
                     if self.can_delimit(bytes[p], size) {
                         let flanks = self.delimiter_flanks(p, size, bytes[p]);
                         if flanks == (false, false) {
@@ -901,7 +960,7 @@ impl<'a> Parser<'a> {
                     }
                     Some(b'[')
                         if self.options.syntax.extensions.wiki_links
-                            && let Some(wiki) = self.wiki_link(p, end) =>
+                            && let Some(wiki) = self.wiki_link(p, range.reborrow()) =>
                     {
                         let (_, next, _) = wiki;
                         if wiki_targets && matches!(bytes[..end].get(next), Some(b'(' | b']')) {
@@ -1074,7 +1133,7 @@ impl<'a> Parser<'a> {
             crossed_closes: SmallVec::new(),
             range: InlineRange {
                 end: close + 1,
-                single_math: &mut None,
+                extensions: &mut ExtensionLookahead::default(),
             },
         };
         let (label_end, _) = self.scan_link_label(start + 1, &SmallVec::new(), &mut lookahead)?;
@@ -1095,22 +1154,31 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn wiki_link(&mut self, start: usize, end: usize) -> Option<(usize, usize, InlineKind)> {
+    fn wiki_link(
+        &mut self,
+        start: usize,
+        range: InlineRange<'_>,
+    ) -> Option<(usize, usize, InlineKind)> {
         let body = start + 2;
+        let end = range.end;
         if body >= end {
             return None;
         }
-        let limit = end.min(body.saturating_add(self.work));
         let bytes = self.input.text.as_bytes();
-        let stop = bytes[body..limit]
-            .iter()
-            .position(|b| matches!(b, b']' | b'\n'));
-        self.work = self
-            .work
-            .saturating_sub(stop.map_or(limit - body, |n| n + 1));
-        let close = body + stop?;
-        (close + 2 <= end
-            && &bytes[close..close + 2] == b"]]"
+        let scan = &mut range.extensions.wiki;
+        if !(scan.body.start..=scan.body.end).contains(&body) {
+            let limit = end.min(body.saturating_add(self.work));
+            let stop = memchr::memchr2(b']', b'\n', &bytes[body..limit]);
+            self.work -= stop.map_or(limit - body, |n| n + 1);
+            let close = body + stop.unwrap_or(limit - body);
+            scan.body = (body..close).into();
+            scan.closes = stop.is_some()
+                && close + 2 <= end
+                && &bytes[close..close + 2] == b"]]"
+                && !self.closes_in_code(body, close, end, false);
+        }
+        let close = scan.body.end;
+        (scan.closes
             && bytes[body..close]
                 .iter()
                 .any(|b| !matches!(b, b' ' | b'\t')))
@@ -1119,6 +1187,11 @@ impl<'a> Parser<'a> {
             close + 2,
             InlineKind::Extension(InlineExtension::WikiLink),
         ))
+    }
+
+    fn code_closer(&mut self, pos: usize, width: usize, end: usize) -> Option<usize> {
+        let steps = self.options.limits.max_inline_steps.map(|_| &mut self.work);
+        self.ticks.closing(&self.input.text, pos, width, end, steps)
     }
 
     fn delimited_inline(
@@ -1130,13 +1203,20 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let syntax = &self.options.syntax;
         if bytes[p] == b'$' {
-            let width = run(bytes, p, end);
+            let width = inline_run(bytes, p, end, &mut self.work);
             let next = match (syntax.extensions.inline_math, width) {
                 (InlineMath::Off, _) | (InlineMath::DoubleOrMore, 1) => None,
                 (InlineMath::SingleOrMore, 1) => self.single_math(p, range),
                 _ => self
                     .dollars
-                    .closing(bytes, p, width, end)
+                    .closing(
+                        &self.input.text,
+                        p,
+                        width,
+                        end,
+                        self.options.limits.max_inline_steps.map(|_| &mut self.work),
+                    )
+                    .filter(|&close| !self.closes_in_code(p + width, close, end, false))
                     .map(|close| close + width),
             };
             return match next {
@@ -1170,18 +1250,62 @@ impl<'a> Parser<'a> {
         if !liquid || p + 2 > end {
             return (p + 1, None);
         }
-        let close = match bytes[p + 1] {
-            b'{' => "}}",
-            b'%' => "%}",
+        let (index, close) = match bytes[p + 1] {
+            b'{' => (0, "}}"),
+            b'%' => (1, "%}"),
             _ => return (p + 1, None),
         };
-        match self.find(p + 2, end, close) {
-            Some(next) => (
+        let misses = &mut range.extensions.liquid_misses[index];
+        if misses.contains(&p) {
+            return (p + 1, None);
+        }
+        let next = self.find(p + 2, end, close);
+        if let Some(next) = next
+            && !self.closes_in_code(p + 2, next, end, true)
+        {
+            return (
                 next + close.len(),
                 Some(InlineKind::Extension(InlineExtension::Liquid)),
-            ),
-            None => (p + 1, None),
+            );
         }
+        *misses = (p..next.unwrap_or(end)).into();
+        (p + 1, None)
+    }
+
+    // Documentation often quotes the closing delimiter in a code span.
+    // A complete pair inside the extension is harmless, but consuming just
+    // its opener would change every subsequent backtick pairing.
+    fn closes_in_code(&mut self, mut pos: usize, close: usize, end: usize, liquid: bool) -> bool {
+        let bytes = self.input.text.as_bytes();
+        if !bytes[pos..close].contains(&b'\x60') {
+            return false;
+        }
+        while pos < close && self.work > 0 {
+            self.work -= 1;
+            match bytes[pos] {
+                b'\\' => pos += 2,
+                quote @ (b'\'' | b'"') if liquid => {
+                    // A quoted Liquid argument can itself contain backticks.
+                    pos += 1;
+                    if let Some(n) = memchr::memchr(quote, &bytes[pos..close]) {
+                        pos += n + 1;
+                    }
+                }
+                b'\x60' => {
+                    let width = inline_run(bytes, pos, close, &mut self.work);
+                    if let Some(next) = self.code_closer(pos, width, end) {
+                        if next > close {
+                            return true;
+                        }
+                        pos = next + width;
+                    } else {
+                        pos += width;
+                    }
+                }
+                _ => pos += 1,
+            }
+        }
+        false
     }
 
     fn single_math(&mut self, p: usize, range: InlineRange<'_>) -> Option<usize> {
@@ -1191,15 +1315,19 @@ impl<'a> Parser<'a> {
         if body >= end || bytes[body].is_ascii_whitespace() {
             return None;
         }
-        let scan = range.single_math.get_or_insert(SingleMathLookahead {
-            limit: end,
-            matched: Range::default(),
-            next_label_marker: None,
-        });
+        let scan = range
+            .extensions
+            .single_math
+            .get_or_insert(SingleMathLookahead {
+                limit: end,
+                matched: Range::default(),
+                in_code: false,
+                next_label_marker: None,
+            });
         // A later single-dollar opener inside the checked interval was
         // already consumed as a run, an escape or a rejected closer.
         if scan.matched.contains(&body) {
-            return Some(scan.matched.end + 1);
+            return (!scan.in_code).then_some(scan.matched.end + 1);
         }
         let limit = scan.limit;
         if body >= limit {
@@ -1211,7 +1339,7 @@ impl<'a> Parser<'a> {
             match bytes[i] {
                 b'\\' => i = (i + 2).min(end),
                 b'$' => {
-                    let count = run(bytes, i, end);
+                    let count = inline_run(bytes, i, end, &mut self.work);
                     let after = i + count;
                     if count == 1
                         && i > body
@@ -1219,8 +1347,9 @@ impl<'a> Parser<'a> {
                         && !bytes.get(after).is_some_and(u8::is_ascii_digit)
                     {
                         scan.matched = (body..i).into();
+                        scan.in_code = self.closes_in_code(body, i, end, false);
                         scan.next_label_marker = None;
-                        return Some(after);
+                        return (!scan.in_code).then_some(after);
                     }
                     i = after;
                 }
@@ -1500,17 +1629,12 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 b'\x60' => {
-                    let n = run(bytes, pos, end);
-                    pos = self
-                        .ticks
-                        .closing(bytes, pos, n, end)
-                        .map_or(pos + n, |c| c + n);
+                    let n = inline_run(bytes, pos, end, &mut self.work);
+                    pos = self.code_closer(pos, n, end).map_or(pos + n, |c| c + n);
                     continue;
                 }
                 mark @ (b'*' | b'_' | b'~') => {
-                    let limit = pos.saturating_add(self.work).saturating_add(1).min(end);
-                    let width = run(bytes, pos, limit);
-                    self.work -= width - 1;
+                    let width = inline_run(bytes, pos, end, &mut self.work);
                     if self.can_delimit(mark, width) {
                         let (can_open, can_close) = self.delimiter_flanks(pos, width, mark);
                         if can_close && self.opener(openings, mark, width, can_open).is_some() {
@@ -1562,7 +1686,7 @@ impl<'a> Parser<'a> {
                 if matches!(
                     kind,
                     Some(InlineKind::Extension(InlineExtension::Math { width: 1 }))
-                ) && let Some(scan) = lookahead.range.single_math
+                ) && let Some(scan) = &mut lookahead.range.extensions.single_math
                 {
                     // Candidate labels can resume after the same math closer.
                     // Share the plain run even when their label stacks differ.
@@ -2193,6 +2317,14 @@ pub fn emphasis_runs_match(
     close_can_open: bool,
 ) -> bool {
     !(open_can_close || close_can_open) || open % 3 + close % 3 != 3
+}
+
+// The caller has already charged the first marker.
+fn inline_run(bytes: &[u8], start: usize, end: usize, work: &mut usize) -> usize {
+    let limit = (start + 1).saturating_add(*work).min(end);
+    let width = run(bytes, start, limit);
+    *work -= width - 1;
+    width
 }
 
 pub(crate) fn run(bytes: &[u8], start: usize, end: usize) -> usize {

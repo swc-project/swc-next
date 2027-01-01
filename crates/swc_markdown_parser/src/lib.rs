@@ -1055,6 +1055,16 @@ mod tests {
         assert_eq!(spans(source, wiki, inline), [source]);
         assert_eq!(spans(source, plain, inline), [source]);
 
+        let source = "Type [[ then `]]` to close. See `a` and `b`.";
+        assert!(spans(source, wiki, SyntaxKind::Raw).is_empty());
+        assert_eq!(
+            spans(source, wiki, SyntaxKind::CodeSpan),
+            ["`]]`", "`a`", "`b`"]
+        );
+
+        let source = "See [[run `cargo`]] here.";
+        assert_eq!(spans(source, wiki, SyntaxKind::Raw), ["[[run `cargo`]]"]);
+
         let source = "[[guide]](not a link)";
         assert_eq!(spans(source, wiki, SyntaxKind::Raw), ["[[guide]]"]);
 
@@ -1309,6 +1319,46 @@ mod tests {
             ..gfm
         };
         let recovery = SyntaxKind::Recovery(RecoveryReason::InlineWork);
+        let result = tokens("`cargo test`", limited);
+        assert_eq!(result, [(SyntaxKind::Text, "`"), (recovery, "cargo test`")]);
+
+        let result = tokens("``a `b` c``", limited);
+        assert_eq!(result, [(SyntaxKind::Text, "``"), (recovery, "a `b` c``")]);
+
+        let result = tokens("``a`b``", limited);
+        assert_eq!(result, [(SyntaxKind::CodeSpan, "``a`b``")]);
+
+        let short = ParseOptions {
+            limits: Limits {
+                max_inline_steps: Some(6),
+                ..Default::default()
+            },
+            ..markdown
+        };
+        let result = tokens("`中文示例`", short);
+        assert_eq!(result, [(SyntaxKind::CodeSpan, "`中文示例`")]);
+
+        // Crossing the threshold for a mixed-width lookahead must not
+        // consume work already available for the suffix.
+        for limit in 13..=24 {
+            let bounded = ParseOptions {
+                limits: Limits {
+                    max_inline_steps: Some(limit),
+                    ..Default::default()
+                },
+                ..markdown
+            };
+            let result = tokens("``a`b`` *ok*", bounded);
+            assert_eq!(
+                result,
+                [
+                    (SyntaxKind::CodeSpan, "``a`b``"),
+                    (SyntaxKind::Text, " "),
+                    (SyntaxKind::Text, "ok")
+                ]
+            );
+        }
+
         let result = tokens("Send mail@example.org", limited);
         assert_eq!(
             result,

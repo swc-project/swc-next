@@ -1929,6 +1929,30 @@ fn entity_events() {
 
 #[test]
 fn inline_math() {
+    let doc = parse("Use $$ to open and `$$` to close.");
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(matches!(nodes[1].kind, InlineKind::CodeSpan(_)));
+    assert_eq!(doc.text(nodes[1].span), "`$$`");
+
+    let doc = parse("Use {{ to open and `}}` to close.");
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(matches!(nodes[1].kind, InlineKind::CodeSpan(_)));
+
+    let source = format!("{}`$` then `done`", "$x ".repeat(60));
+    let doc = parse_math(&source);
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(matches!(
+        nodes.last().unwrap().kind,
+        InlineKind::CodeSpan(_)
+    ));
+
+    let doc = parse("Render {{ name | replace: \"`\", \"\" }} then `code`.");
+    let nodes = paragraph(&doc, &doc.blocks[0]);
+    assert!(matches!(
+        nodes[1].kind,
+        InlineKind::Extension(InlineExtension::Liquid)
+    ));
+
     let source = format!(
         "Prices: {}see *details* at [rates](/rates).",
         "$5, $10, $20, ".repeat(20)
