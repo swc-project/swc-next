@@ -36,10 +36,11 @@ test("configuration objects cross the formatter binding", () => {
   assert.equal(printDocBufferSync(typescript), "let value: number;\n");
 });
 
-test("the JavaScript plugin forwards tabWidth for short chain heads", async () => {
+test("short chain heads reflow from one document across tab widths", async () => {
   const source =
     'page.locator("#submit-button-long-selector").click({ timeout: 1000, force: true, noWaitAfter: true });';
-  for (const tabWidth of [2, 4]) {
+  const buffer = formatDocBufferSync(source, script);
+  for (const tabWidth of [2, 3, 4]) {
     const options = { printWidth: 80, tabWidth };
     const expected = await prettier.format(source, {
       ...options,
@@ -51,6 +52,10 @@ test("the JavaScript plugin forwards tabWidth for short chain heads", async () =
       plugins: [javascript],
     });
     assert.equal(actual, expected);
+    assert.equal(
+      printDocBufferSync(buffer, { indentWidth: tabWidth }),
+      expected,
+    );
   }
 });
 

@@ -2,7 +2,7 @@
 
 use std::convert::Infallible;
 
-use swc_next_formatter_core::FillSeparatorPolicy;
+use swc_next_formatter_core::{FillSeparatorPolicy, IndentWidth};
 
 pub(crate) use swc_next_formatter_core::{
     ConditionTarget, FillEntry, FlatFragment, Fragment, GroupId, GroupRequest, GroupScope,
@@ -48,6 +48,24 @@ pub(crate) trait WriterExt<'a> {
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<(T, bool), E>,
     ) -> Result<T, E>;
+}
+
+/// A fixed prefix and the next indentation level start at the same base.
+/// Comparing their offsets leaves the printer free to choose the indentation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct IndentFit(u8);
+
+impl IndentFit {
+    /// JavaScript measures a name in UTF-16 units, independent of display width.
+    pub(crate) fn for_name(name: &str) -> Option<Self> {
+        let max = usize::from(IndentWidth::MAX);
+        let length = name.encode_utf16().take(max + 1).count();
+        (length <= max).then_some(Self(length as u8))
+    }
+
+    pub(crate) fn write<'a>(self, writer: &mut Writer<'a>, fits: Fragment<'a>, past: Fragment<'a>) {
+        writer.if_indent_width(self.0..=IndentWidth::MAX, fits, past);
+    }
 }
 
 pub(crate) fn parentheses_on_break<'a, T>(

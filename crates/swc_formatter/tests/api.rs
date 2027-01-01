@@ -864,60 +864,91 @@ fn host_documents() {
     assert_eq!(next.print(layout), "const value = 1;\r\n");
 }
 
-fn assert_chain_document(source: &str, indent_width: IndentWidth) {
+fn assert_layout_independent_document(source: &str) {
     let parser = ParserOptions::default();
-    let standard = FormatOptions {
-        indent_width,
-        ..FormatOptions::prettier()
-    };
-    let narrow = FormatOptions {
-        line_width: 20,
+    let standard = FormatOptions::prettier();
+    let indented = FormatOptions {
+        indent_width: IndentWidth::try_from(4).unwrap(),
         ..standard
-    };
-    let wide = FormatOptions {
-        line_width: 120,
-        ..standard
-    };
-    let tabs = FormatOptions {
-        indent_style: IndentStyle::Tab,
-        ..narrow
     };
     let bytes =
         format_to_doc_buffer(source, parser, standard.into(), standard.line_ending).unwrap();
-    for options in [narrow, wide, tabs] {
-        let session = FormatSession::new(options.into());
-        let rebuilt = session
-            .produce(&EcmaDocumentProducer::new(parser), source, &options.into())
-            .unwrap();
-        assert_eq!(rebuilt.encode(), bytes);
-        let reprinted = session
-            .decode(&bytes)
-            .unwrap()
-            .print(session.print_options());
-        assert_eq!(reprinted, format(source, parser, options).unwrap());
+    for base in [standard, indented] {
+        let narrow = FormatOptions {
+            line_width: 20,
+            ..base
+        };
+        let wide = FormatOptions {
+            line_width: 120,
+            ..base
+        };
+        let tabs = FormatOptions {
+            indent_style: IndentStyle::Tab,
+            ..narrow
+        };
+        for options in [narrow, wide, tabs] {
+            let session = FormatSession::new(options.into());
+            let rebuilt = session
+                .produce(&EcmaDocumentProducer::new(parser), source, &options.into())
+                .unwrap();
+            assert_eq!(rebuilt.encode(), bytes);
+            let reprinted = session
+                .decode(&bytes)
+                .unwrap()
+                .print(session.print_options());
+            assert_eq!(reprinted, format(source, parser, options).unwrap());
+        }
     }
 }
 
 #[test]
 fn chain_documents() {
-    for width in [IndentWidth::DEFAULT, IndentWidth::try_from(4).unwrap()] {
-        assert_chain_document("app.use(router).configure([{ cache: value }]);", width);
+    assert_layout_independent_document("app.use(router).configure([{ cache: value }]);");
 
-        assert_chain_document(
-            "service.get(key).set({ cache: value, retry: retryCount });",
-            width,
-        );
+    assert_layout_independent_document("app.use(router).listen(3000).close();");
 
-        assert_chain_document(
-            "config.plugin(name).use(Plugin, [{ cache: options('use-it') }]);",
-            width,
-        );
+    assert_layout_independent_document(
+        "service.get(key).set({ cache: value, retry: retryCount });",
+    );
 
-        assert_chain_document(
-            "config.plugin(name).use({ value: enabled ? on : off });",
-            width,
-        );
-    }
+    assert_layout_independent_document(
+        "config.plugin(name).use(Plugin, [{ cache: options('use-it') }]);",
+    );
+
+    assert_layout_independent_document("config.plugin(name).use({ value: enabled ? on : off });");
+}
+
+#[test]
+fn embedded_chain_documents() {
+    use swc_next_formatter::{markdown, markup};
+
+    let layout = PrintOptions {
+        line_width: 24,
+        indent_width: 4.try_into().unwrap(),
+        ..PrintOptions::default()
+    };
+    let markdown = markdown::FormatOptions {
+        layout,
+        ..Default::default()
+    };
+    let markup = markup::FormatOptions {
+        layout,
+        ..Default::default()
+    };
+
+    let source = "> ```js\n> app.use(router).listen(3000).close();\n> ```";
+    let output = markdown::format(source, markdown).unwrap();
+    assert_eq!(
+        output,
+        "> ```js\n> app.use(router)\n>     .listen(3000)\n>     .close();\n> ```\n"
+    );
+
+    let source = "<script>app.use(router).listen(3000).close();</script>";
+    let output = markup::format(source, markup).unwrap();
+    assert_eq!(
+        output,
+        "<script>\n    app.use(router)\n        .listen(3000)\n        .close();\n</script>\n"
+    );
 }
 
 struct EcmaDispatcher {
