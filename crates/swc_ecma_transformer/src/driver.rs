@@ -1120,6 +1120,45 @@ mod tests {
         let alias = syntax("import X = require('pkg')");
         assert!(alias.contains(TsSyntax::IMPORT_EQUALS));
         assert!(!alias.intersects(TsSyntax::ENUMS));
+
+        let assertion = syntax("x!.y");
+        assert!(!assertion.intersects(TsSyntax::EXPRESSIONS));
+
+        let cast = syntax("x! as T");
+        assert!(cast.contains(TsSyntax::EXPRESSION_WRAPPER));
+    }
+
+    #[test]
+    fn non_null_assertions() {
+        let allocator = Allocator::default();
+        let options = TransformerOptions {
+            typescript: Some(Default::default()),
+            ..Default::default()
+        };
+        let prepare = |source, transform: &TransformerOptions| {
+            let mut ast = parse(&allocator, source, &options);
+            Transformer::prepare(&mut ast, transform);
+            swc_next_ecma_codegen::generate(&ast, Default::default()).code
+        };
+
+        let output = prepare("(x!)! = y!", &options);
+        assert_eq!(output.trim(), "x = y;");
+
+        let output = prepare("!!x!!", &options);
+        assert_eq!(output.trim(), "!!x;");
+
+        let output = prepare("f()!.x!.y", &options);
+        assert_eq!(output.trim(), "f().x.y;");
+
+        let output = prepare("f(((a, b)!, c)!)", &options);
+        assert_eq!(output.trim(), "f((a, b, c));");
+
+        let preserve = TransformerOptions {
+            supported: FeatureSet::from_edition(2015).unwrap(),
+            ..Default::default()
+        };
+        let output = prepare("x!.y", &preserve);
+        assert_eq!(output.trim(), "x!.y;");
     }
 
     #[test]

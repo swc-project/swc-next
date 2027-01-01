@@ -286,9 +286,6 @@ impl TypeScriptLowerer<'_, '_> {
             SimpleAssignmentTargetData::TsTypeAssertion(wrapper) => {
                 wrapper.expression(self.ctx.ast)
             }
-            SimpleAssignmentTargetData::TsNonNullExpression(wrapper) => {
-                wrapper.expression(self.ctx.ast)
-            }
             _ => return None,
         };
         loop {
@@ -296,7 +293,6 @@ impl TypeScriptLowerer<'_, '_> {
                 ExprData::TsAsExpression(wrapper) => wrapper.expression(self.ctx.ast),
                 ExprData::TsSatisfiesExpression(wrapper) => wrapper.expression(self.ctx.ast),
                 ExprData::TsTypeAssertion(wrapper) => wrapper.expression(self.ctx.ast),
-                ExprData::TsNonNullExpression(wrapper) => wrapper.expression(self.ctx.ast),
                 ExprData::ParenthesizedExpression(wrapper) => wrapper.expression(self.ctx.ast),
                 _ => break,
             };

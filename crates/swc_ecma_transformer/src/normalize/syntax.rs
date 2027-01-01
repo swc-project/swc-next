@@ -63,6 +63,10 @@ impl super::State {
                 self.unwrap(ast, paren.node_id(), paren.expression(ast).node_id());
                 return;
             },
+            TsNonNullExpression(assertion) => {
+                self.unwrap(ast, assertion.node_id(), assertion.expression(ast).node_id());
+                return;
+            },
             SequenceExpression(sequence) => {
                 self.sequence(ast, sequence);
                 return;
@@ -142,7 +146,7 @@ impl super::State {
             },
             #[once]
             TsAsExpression(_) | TsTypeAssertion(_) | TsSatisfiesExpression(_)
-            | TsNonNullExpression(_) | TsInstantiationExpression(_) => {
+            | TsInstantiationExpression(_) => {
                 self.syntax.typescript.insert(TsSyntax::EXPRESSION_WRAPPER);
                 return;
             },

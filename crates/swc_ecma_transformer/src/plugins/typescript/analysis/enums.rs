@@ -70,7 +70,6 @@ impl EnumCollector {
                     NodeKindData::TsAsExpression(it) => it.expression(ast).node_id(),
                     NodeKindData::TsSatisfiesExpression(it) => it.expression(ast).node_id(),
                     NodeKindData::TsTypeAssertion(it) => it.expression(ast).node_id(),
-                    NodeKindData::TsNonNullExpression(it) => it.expression(ast).node_id(),
                     _ => break,
                 };
             }

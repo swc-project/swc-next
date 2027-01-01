@@ -24,7 +24,6 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             ExprData::TsAsExpression(wrapper) => Some(wrapper.expression(self.ast())),
             ExprData::TsSatisfiesExpression(wrapper) => Some(wrapper.expression(self.ast())),
             ExprData::TsTypeAssertion(wrapper) => Some(wrapper.expression(self.ast())),
-            ExprData::TsNonNullExpression(wrapper) => Some(wrapper.expression(self.ast())),
             ExprData::TsInstantiationExpression(wrapper) => Some(wrapper.expression(self.ast())),
             _ => None,
         };

@@ -6,12 +6,22 @@ mod syntax;
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{Ast, AstCtx, NodeId, NodeKind, NodeKindData, SequenceExpression};
 
-use crate::{FeatureSet, context::CommentState};
+use crate::{FeatureSet, TransformerOptions, context::CommentState};
 pub(crate) use syntax::Syntax;
 
 /// Read the complete input before binding, including files that need
 /// TypeScript or JSX lowering regardless of their JavaScript features.
-pub(crate) fn prepare(ast: &mut AstCtx<'_>, lowering: FeatureSet, collect: bool) -> Syntax {
+pub(crate) fn prepare(
+    ast: &mut AstCtx<'_>,
+    options: &TransformerOptions,
+    lowering: FeatureSet,
+    convert_modules: bool,
+) -> Syntax {
+    let collect = lowering != FeatureSet::empty()
+        || options.decorators.is_some()
+        || options.typescript.is_some()
+        || options.jsx.is_some()
+        || convert_modules;
     let mut state = State::default();
     // SAFETY: All handles come from this unbound AST. Only the wrapper
     // replacements below change node kinds, before any bindings exist.
@@ -19,6 +29,7 @@ pub(crate) fn prepare(ast: &mut AstCtx<'_>, lowering: FeatureSet, collect: bool)
     // Read the contiguous kind column until a row needs its typed handle.
     // End the slice borrow before editing that row.
     let mut visit = State::VISIT;
+    visit[NodeKind::TsNonNullExpression as usize] = options.typescript.is_some();
     let mut start = 0;
     loop {
         let kinds = &ast.node_kinds().raw[start..];
@@ -46,8 +57,8 @@ struct State {
 
 impl State {
     fn unwrap(&mut self, ast: &mut Ast<'_>, outer: NodeId, inner: NodeId) {
-        // The parser appends parentheses and sequences after their children.
-        // Thus even ((x)) only needs one copy per pair of parentheses.
+        // The parser appends wrappers after their children. Even ((x!)!)
+        // needs just one copy per wrapper.
         debug_assert!(inner < outer);
         if !ast.comments().is_empty() {
             self.comments.inherit(ast.span(inner), ast.span(outer));
@@ -55,9 +66,10 @@ impl State {
         if !self.nested.is_empty() && self.nested.remove(&inner) {
             self.nested.insert(outer);
         }
-        // SAFETY: Parentheses and singleton sequences are reached exclusively
-        // through Expr edges, which also accept their child. Keep
-        // only NodeIds across replacements, never the old concrete handles.
+        // SAFETY: Expr edges accept the child. A non-null assertion can
+        // also be a SimpleAssignmentTarget. The parser only accepts it there
+        // if its operand is a simple target after unwrapping parentheses.
+        // Keep only NodeIds across replacements, never old concrete handles.
         unsafe { ast.set_data(outer, inner) };
     }
 

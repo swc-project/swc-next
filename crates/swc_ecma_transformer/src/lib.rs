@@ -153,7 +153,8 @@ pub struct Transformer<'o> {
 
 impl<'o> Transformer<'o> {
     /// Prepare an unbound program immediately after parsing. Remove expression
-    /// parentheses, flatten comma expressions and collect syntax before binding.
+    /// parentheses, erase non-null assertions when lowering TypeScript, flatten
+    /// comma expressions and collect syntax before binding.
     /// Concrete handles to removed wrappers expire.
     ///
     /// Returns `None` if preparation completed all required rewrites. Run
@@ -163,12 +164,7 @@ impl<'o> Transformer<'o> {
     pub fn prepare(ast: &mut AstCtx<'_>, options: &'o TransformerOptions) -> Option<Self> {
         let lowering = options.lowering();
         let convert_modules = options.module.format != ModuleFormat::Preserve && ast.is_module();
-        let collect = lowering != FeatureSet::empty()
-            || options.decorators.is_some()
-            || options.typescript.is_some()
-            || options.jsx.is_some()
-            || convert_modules;
-        let syntax = normalize::prepare(ast, lowering, collect);
+        let syntax = normalize::prepare(ast, options, lowering, convert_modules);
         let required = options.typescript.is_some()
             || options.jsx.is_some()
             || options.polyfill.is_some()
