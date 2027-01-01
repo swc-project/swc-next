@@ -1157,6 +1157,29 @@ fn delimited_containers() {
     let doc = parse_math("> Pricing\n$$ per service");
     assert_eq!(quoted_paragraph(&doc).lines.len(), 2);
 
+    let doc = parse_math("> Math\n$$\nx");
+    let block = quoted_paragraph(&doc);
+    assert!(block.lines[1].lazy && block.lines[2].lazy);
+
+    let doc = parse_math("> Math\n$$\nx\n$$");
+    let [quote, math] = doc.blocks.as_slice() else {
+        panic!()
+    };
+    assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
+    assert!(matches!(
+        math.kind,
+        BlockKind::Extension(BlockExtension::Math {
+            closing: Some(_),
+            ..
+        })
+    ));
+
+    let doc = parse("> Math\n$$\nx");
+    assert!(matches!(
+        doc.blocks[1].kind,
+        BlockKind::Extension(BlockExtension::Math { closing: None, .. })
+    ));
+
     let doc = parse_math("- Pricing\n$$ per service");
     let BlockKind::List(list) = &doc.blocks[0].kind else {
         panic!()
@@ -1209,6 +1232,15 @@ fn delimited_containers() {
     assert_eq!(doc.text(block.lines[2].content), "Inside.");
 
     for options in [formatter_options(), math_options()] {
+        let doc = parse_with_options("> Start a tag with\n{% followed by a keyword.", options);
+        assert!(quoted_paragraph(&doc).lines[1].lazy);
+
+        let doc = parse_with_options("- Consider the set\n{{1, 2}, 3}.", options);
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert!(list.items[0].blocks[0].lines[1].lazy);
+
         let doc = parse_with_options("> {% assign\n> name = 'Guide' %}\nOutside.", options);
         assert!(matches!(
             leaf(&doc),
@@ -1644,6 +1676,20 @@ fn table_boundaries() {
 
     let doc = parse("||\n|-|");
     assert!(matches!(doc.blocks[0].kind, BlockKind::Table(_)));
+
+    let doc = parse("Delimiter\n|-|\n{{\n    code");
+    assert!(matches!(&doc.blocks[0].kind, BlockKind::Table(table) if table.body().len() == 1));
+    assert!(matches!(doc.blocks[1].kind, BlockKind::IndentedCode(_)));
+
+    let doc = parse_math("Price\n|-|\n$$\n\nText");
+    assert!(matches!(&doc.blocks[0].kind, BlockKind::Table(table) if table.body().len() == 1));
+
+    let doc = parse("Key\n|-|\n{% include\nfile %}");
+    assert!(matches!(&doc.blocks[0].kind, BlockKind::Table(table) if table.body().len() == 0));
+    assert!(matches!(
+        doc.blocks[1].kind,
+        BlockKind::Extension(BlockExtension::Liquid { .. })
+    ));
 
     let doc = parse("Changes\n2. Step | Result\n--- | ---\nrun | ok");
     let BlockKind::Table(table) = &doc.blocks[1].kind else {

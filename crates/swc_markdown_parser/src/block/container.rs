@@ -7,10 +7,10 @@ use smallvec::SmallVec;
 
 use super::{
     BlockScope, FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label,
-    can_continue, complete_html_tag,
+    can_continue, can_continue_row, complete_html_tag,
     delimited::{DelimitedBlock, DelimitedBlocks, MathFence},
-    extent, fence_close, fence_open, html_mode, interrupts, lazy_candidate, liquid_block_delimiter,
-    list_marker, paragraph_continuation, quote, table, visible,
+    extent, fence_close, fence_open, html_mode, interrupts, liquid_block_delimiter, list_marker,
+    paragraph_continuation, quote, table, visible,
 };
 use crate::{
     Block, BlockEvent, Dialect, MAX_DEPTH, SourceLine, SourceLines, Span, Syntax, Task,
@@ -142,7 +142,11 @@ impl Parser<'_> {
                 if parent.is_none() && body[i - 1].blank(source) {
                     break;
                 }
-                if !matches!(byte, b'{' | b'<') && interrupts(source, line, &self.options.syntax) {
+                // Only definite interrupts can skip container projection.
+                // MDX flow and delimited blocks require the following lines.
+                let mdx_flow =
+                    self.options.syntax.dialect != Dialect::Markdown && matches!(byte, b'{' | b'<');
+                if !mdx_flow && interrupts(source, line, &self.options.syntax, |_| false) {
                     break;
                 }
                 let shared = parent.as_mut().and_then(|cursor| {
@@ -443,8 +447,7 @@ pub(super) struct ProjectedDelimiters {
 }
 
 impl ProjectedDelimiters {
-    fn liquid(&mut self, root: ContainerPrefix, stack: &[ContainerPrefix]) -> &mut DelimitedBlocks {
-        let prefixes = iter::once(root).chain(stack.iter().copied());
+    fn liquid(&mut self, prefixes: impl Iterator<Item = ContainerPrefix>) -> &mut DelimitedBlocks {
         self.liquid
             .get_or_insert_with(HashMap::new)
             .entry(prefixes.collect())
@@ -517,7 +520,7 @@ impl ContainerCursor<'_> {
                 ContainerLine::Opened(scan.levels_from(0))
             } else if let Some(child) = scan.root.strip(source, line) {
                 scan.observe(source, child, &mut input)
-            } else if scan.continue_paragraph(source, line, &mut input) {
+            } else if scan.continue_paragraph(source, line, &mut input, 0) {
                 ContainerLine::Lazy(scan.levels_from(0))
             } else {
                 ContainerLine::None
@@ -579,6 +582,7 @@ impl ContainerScan {
         source: &str,
         line: SourceLine,
         input: &mut ContainerInput<'_>,
+        matched: usize,
     ) -> bool {
         if !matches!(self.leaf, OpenLeaf::Paragraph(_)) {
             return false;
@@ -588,11 +592,17 @@ impl ContainerScan {
             self.leaf = leaf;
             return !matches!(self.leaf, OpenLeaf::None);
         }
-        if !(lazy_candidate(source, line, &self.syntax)
-            || line.first_content_byte(source) == Some(b'{')
-                && self.syntax.extensions.liquid
-                && self.lazy_liquid(source, line, input))
-        {
+        // A block on the unmarked row would belong to the last matched
+        // ancestor. Look for its closer at that margin, not inside the
+        // container whose prefix is missing.
+        if !can_continue_row(source, line, &self.syntax, |visible| {
+            self.delimited_block(source, visible, input, matched)
+                .is_some()
+                // A closer in the paragraph's own projection would become
+                // active if the omitted opening prefix were restored.
+                || self.delimited_block(source, visible, input, 1 + self.stack.len())
+                    .is_some()
+        }) {
             return false;
         }
         self.leaf = if complete_html_tag(source, line) {
@@ -627,7 +637,7 @@ impl ContainerScan {
         {
             return None;
         }
-        let following = self.delimited_lines(source, &input.lines[1..]);
+        let following = self.project_lines(source, &input.lines[1..], 1 + self.stack.len());
         Some(match crate::mdx::container_flow(source, text, following) {
             (0, true) => OpenLeaf::Paragraph(line),
             (0, false) => OpenLeaf::None,
@@ -638,26 +648,6 @@ impl ContainerScan {
         })
     }
 
-    #[cold]
-    fn lazy_liquid(&self, source: &str, line: SourceLine, input: &mut ContainerInput<'_>) -> bool {
-        let Some(line) = visible(source, line, self.syntax.dialect) else {
-            return false;
-        };
-        let Some(delimiter) = liquid_block_delimiter(line.content_text(source)) else {
-            return false;
-        };
-        input
-            .delimiters
-            .liquid(self.root, &self.stack)
-            .liquid_closes_inline(
-                source,
-                delimiter,
-                line,
-                input.start,
-                self.delimited_lines(source, &input.lines[1..]),
-            )
-    }
-
     fn observe(
         &mut self,
         source: &str,
@@ -666,7 +656,7 @@ impl ContainerScan {
     ) -> ContainerLine {
         for i in 0..self.stack.len() {
             let Some(child) = self.stack[i].strip(source, line) else {
-                if self.continue_paragraph(source, line, input) {
+                if self.continue_paragraph(source, line, input, i + 1) {
                     return ContainerLine::Lazy(self.levels_from(1 + i));
                 }
                 self.stack.truncate(i);
@@ -706,7 +696,12 @@ impl ContainerScan {
                 }
                 return ContainerLine::None;
             }
-            OpenLeaf::Table if table::is_body_row(source, line, &self.syntax) => {
+            OpenLeaf::Table
+                if table::is_body_row(source, line, &self.syntax, |visible| {
+                    self.delimited_block(source, visible, input, 1 + self.stack.len())
+                        .is_some()
+                }) =>
+            {
                 return ContainerLine::None;
             }
             OpenLeaf::Paragraph(previous) => {
@@ -781,7 +776,8 @@ impl ContainerScan {
             return OpenLeaf::Html(mode);
         }
         if matches!(text.as_bytes().first(), Some(b'{' | b'$')) {
-            let Some(block) = self.delimited_block(source, visible, input) else {
+            let Some(block) = self.delimited_block(source, visible, input, 1 + self.stack.len())
+            else {
                 return OpenLeaf::Paragraph(line);
             };
             let end = match block {
@@ -816,12 +812,13 @@ impl ContainerScan {
         source: &str,
         first: SourceLine,
         input: &mut ContainerInput<'_>,
+        matched: usize,
     ) -> Option<DelimitedBlock> {
         if first.lazy {
             return None;
         }
         let text = first.content_text(source);
-        let following = self.delimited_lines(source, &input.lines[1..]);
+        let following = self.project_lines(source, &input.lines[1..], matched);
         if text.starts_with('$') {
             return DelimitedBlock::math(source, first, input.start, following, &self.syntax);
         }
@@ -829,7 +826,7 @@ impl ContainerScan {
             return None;
         }
         let delimiter = liquid_block_delimiter(text)?;
-        input.delimiters.liquid(self.root, &self.stack).liquid(
+        input.delimiters.liquid(self.prefixes(matched)).liquid(
             source,
             delimiter,
             first,
@@ -838,16 +835,25 @@ impl ContainerScan {
         )
     }
 
-    fn delimited_lines<'a>(
+    fn prefixes(&self, matched: usize) -> impl Iterator<Item = ContainerPrefix> + Clone {
+        iter::once(self.root)
+            .chain(self.stack.iter().copied())
+            .take(matched)
+    }
+
+    fn project_lines<'a>(
         &'a self,
         source: &'a str,
         following: &'a [SourceLine],
+        matched: usize,
     ) -> impl Iterator<Item = SourceLine> + 'a {
-        let prefixes = iter::once(self.root).chain(self.stack.iter().copied());
+        let prefixes = self.prefixes(matched);
         following.iter().copied().map_while(move |mut line| {
             for prefix in prefixes.clone() {
                 let Some(child) = prefix.strip(source, line) else {
-                    return lazy_candidate(source, line, &self.syntax)
+                    // Project potential delimiters without recursively
+                    // trying to match them. The active scan owns the closer.
+                    return can_continue_row(source, line, &self.syntax, |_| false)
                         .then_some(SourceLine { lazy: true, ..line });
                 };
                 line = child;

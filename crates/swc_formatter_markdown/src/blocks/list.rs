@@ -356,7 +356,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 &blocks[next_index..],
                 self.document.source,
                 unformatted,
-                container.continuation_indent(previous.is_none()).len(),
+                matches!(container, Container::Item(_))
+                    .then(|| container.continuation_indent(previous.is_none()).len()),
             );
             // A blank line closes an empty item. A range edit leaves the
             // gap before an unselected sibling exactly as it was.
@@ -976,7 +977,7 @@ fn needs_separate_marker(blocks: &[Block], first: &Block, source: &str) -> bool 
     };
     matches!(opening.kind, BlockKind::Blank)
         && matches!(&child.kind, BlockKind::List(inner)
-            if minimum_list_indent_before(inner, rest, source, false, 0) != 0)
+            if minimum_list_indent_before(inner, rest, source, false, Some(0)) != 0)
 }
 
 fn minimum_list_indent_before(
@@ -984,7 +985,7 @@ fn minimum_list_indent_before(
     following: &[Block],
     source: &str,
     unformatted: bool,
-    before_marker: usize,
+    item_indent: Option<usize>,
 ) -> usize {
     let mut siblings = following
         .iter()
@@ -992,6 +993,17 @@ fn minimum_list_indent_before(
     let Some(block) = siblings.next() else {
         return 0;
     };
+    // Inside an item the Liquid printer starts at the opening delimiter,
+    // regardless of the leading spaces in the original first line.
+    if item_indent.is_some()
+        && !unformatted
+        && matches!(
+            block.kind,
+            BlockKind::Extension(BlockExtension::Liquid { .. })
+        )
+    {
+        return 0;
+    }
     let required = if unformatted || prints_verbatim(&block.kind) {
         block.lines.first().map_or(0, |line| line.indent(source)) + 1
     } else if let BlockKind::List(next) = &block.kind
@@ -1013,6 +1025,6 @@ fn minimum_list_indent_before(
         indentation_before_code(block, source)
     };
     let shortest_item = if list.ordered { 3 } else { 2 };
-    let indent = required.saturating_sub(before_marker);
+    let indent = required.saturating_sub(item_indent.unwrap_or(0));
     if indent > shortest_item { indent } else { 0 }
 }

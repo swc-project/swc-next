@@ -18,15 +18,8 @@ struct LiquidEnd {
     from: usize,
     // The closing row, or the last row actually inspected.
     row: usize,
-    closing: LiquidClosing,
+    closing: Option<Span>,
     first_lazy: Option<usize>,
-}
-
-#[derive(Clone, Copy)]
-enum LiquidClosing {
-    Block(Span),
-    Inline,
-    Missing,
 }
 
 pub(super) enum DelimitedBlock {
@@ -100,9 +93,7 @@ impl DelimitedBlocks {
             first_lazy,
             ..
         } = self.liquid_end(source, delimiter, row, visible_line, following);
-        let LiquidClosing::Block(closing) = closing else {
-            return None;
-        };
+        let closing = closing?;
         if let Some(first_lazy) = first_lazy {
             return Some(DelimitedBlock::Interrupted { first_lazy });
         }
@@ -112,21 +103,6 @@ impl DelimitedBlocks {
             closing,
             end,
         })
-    }
-
-    pub(super) fn liquid_closes_inline(
-        &mut self,
-        source: &str,
-        delimiter: &str,
-        line: SourceLine,
-        row: usize,
-        following: impl Iterator<Item = SourceLine>,
-    ) -> bool {
-        matches!(
-            self.liquid_end(source, delimiter, row, line, following)
-                .closing,
-            LiquidClosing::Inline
-        )
     }
 
     fn liquid_end(
@@ -155,7 +131,7 @@ impl DelimitedBlocks {
         let mut end = LiquidEnd {
             from: row,
             row,
-            closing: LiquidClosing::Missing,
+            closing: None,
             first_lazy: None,
         };
         for (row, line) in (row..).zip(iter::once(first).chain(following)) {
@@ -165,15 +141,14 @@ impl DelimitedBlocks {
             }
             if let Some((prefix, tail)) = line.content_text(source).split_once(delimiter) {
                 let start = line.content.start + prefix.len() as u32;
-                end.closing = if tail.trim().is_empty() {
-                    LiquidClosing::Block(Span::from(start..start + delimiter.len() as u32))
-                } else {
-                    LiquidClosing::Inline
-                };
+                end.closing = tail
+                    .trim()
+                    .is_empty()
+                    .then_some(Span::from(start..start + delimiter.len() as u32));
                 break;
             }
         }
-        if !matches!(end.closing, LiquidClosing::Block(_)) {
+        if end.closing.is_none() {
             end.first_lazy = None;
         }
         *slot = Some(end);
@@ -298,10 +273,10 @@ impl MathFence {
                     break;
                 }
                 first_lazy.get_or_insert(row);
-            } else if let Some(span) = self.closing(source, line) {
-                // A later closer identifies a fence interrupted by a missing
-                // prefix. Leave that row outside so adding a prefix cannot
-                // turn its prose into math.
+            }
+            if let Some(span) = self.closing(source, line) {
+                // A missing prefix on the body or the closer interrupts
+                // the pair. Restoring it would turn prose into math.
                 return first_lazy.map_or(MathEnd::Closed(row, span), MathEnd::Interrupted);
             }
             row += 1;

@@ -95,7 +95,7 @@ pub(super) enum QuoteEnd {
     #[default]
     None,
     Preserve,
-    BeforeReflow,
+    Separate,
 }
 
 fn needs_block_layout(block: &Block) -> bool {
@@ -115,8 +115,7 @@ impl Block {
 }
 
 // Only an open paragraph can take a line without its quote prefix. Keep an
-// existing separator, or supply one if reflow can remove the interrupting
-// first line of the next paragraph.
+// existing separator, or supply one when the boundary can disappear.
 fn needs_quote_marker(mut blocks: &[Block], end: QuoteEnd) -> bool {
     if matches!(end, QuoteEnd::None) {
         return false;
@@ -149,11 +148,9 @@ fn needs_quote_marker(mut blocks: &[Block], end: QuoteEnd) -> bool {
 impl<'a> Formatter<'a, '_, '_> {
     fn quote_end_before(&self, next: &Block, selected: bool) -> QuoteEnd {
         match &next.kind {
-            BlockKind::Paragraph(_)
-                if selected && next.lines.len() > 1 && self.prose_wrap != ProseWrap::Preserve =>
-            {
-                QuoteEnd::BeforeReflow
-            }
+            // An interrupted pair may span this boundary. Reflow on either
+            // side can remove the interrupt or expose a new closer.
+            BlockKind::Paragraph(_) => QuoteEnd::Separate,
             // Setext headings and tables start with ordinary paragraph text.
             BlockKind::Heading(heading) if heading.opening().is_some() => QuoteEnd::None,
             BlockKind::Html
@@ -364,6 +361,18 @@ impl<'a> Formatter<'a, '_, '_> {
                     previous = Some(block);
                     index += 1;
                     continue;
+                }
+                // Liquid is ordinary paragraph text to Markdown renderers.
+                // Keep a hard break that falls on this block boundary.
+                if !blank
+                    && matches!(before.kind, BlockKind::Paragraph(_))
+                    && matches!(
+                        block.kind,
+                        BlockKind::Extension(BlockExtension::Liquid { .. })
+                    )
+                    && self.text(before.span()).ends_with("  ")
+                {
+                    writer.text("  ");
                 }
                 writer.literal_line_with_indent();
                 if blank {
@@ -632,6 +641,12 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::ThematicBreak => {
                 let follows_paragraph =
                     previous.is_some_and(|block| matches!(block.kind, BlockKind::Paragraph(_)));
+                let follows_liquid = previous.is_some_and(|before| {
+                    matches!(
+                        before.kind,
+                        BlockKind::Extension(BlockExtension::Liquid { .. })
+                    ) && !has_blank_line(self.text(before.span().end..block.span().start))
+                });
                 writer.text(match container {
                     Container::Document {
                         keep_front_matter_open,
@@ -642,6 +657,13 @@ impl<'a> Formatter<'a, '_, '_> {
                     }) => "***",
                     // Dashes after a paragraph in a tight item would form a Setext heading.
                     Container::Item(ItemLayout { loose: false, .. }) if follows_paragraph => "***",
+                    // Avoid creating a Setext underline after Liquid, but keep
+                    // one the author already wrote for plain Markdown readers.
+                    _ if follows_liquid
+                        && !self.text(block.span()).trim().bytes().all(|b| b == b'-') =>
+                    {
+                        "***"
+                    }
                     _ => "---",
                 });
             }

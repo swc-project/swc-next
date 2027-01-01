@@ -201,7 +201,7 @@ impl<'a> Parser<'a> {
             let (n, kind) = if depth >= self.options.limits.max_nesting {
                 (rest.len(), BlockEvent::Recovery(RecoveryReason::Nesting))
             } else if let Some(header) = lookahead.table.take() {
-                self.table(rest, header)
+                self.table(rest, p, header, &mut lookahead.delimited)
             } else if definition_paragraph
                 && continues_paragraph(source, line, &self.options.syntax)
             {
@@ -474,7 +474,7 @@ impl<'a> Parser<'a> {
                 }
                 ParagraphContinuation::Table(header) => {
                     if n == 1 {
-                        return self.table(lines, header);
+                        return self.table(lines, start, header, &mut lookahead.delimited);
                     }
                     // The header already passed the paragraph interruption rules.
                     // Dispatching it again could turn a numbered cell into a list.
@@ -896,16 +896,30 @@ impl SourceLine {
 }
 
 fn can_continue(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
-    !line.blank(source) && !interrupts(source, line, syntax)
+    !line.blank(source) && !interrupts(source, line, syntax, |_| true)
 }
-fn lazy_candidate(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
+// Both unmarked container continuations and table rows exclude all list
+// markers, but a delimited extension must first claim a complete block.
+fn can_continue_row(
+    source: &str,
+    line: SourceLine,
+    syntax: &Syntax,
+    opens_block: impl FnOnce(SourceLine) -> bool,
+) -> bool {
     // Even an empty item or a list starting after one can open a sibling block.
-    can_continue(source, line, syntax) && list_marker(source, line, syntax.dialect).is_none()
+    !line.blank(source)
+        && !interrupts(source, line, syntax, opens_block)
+        && list_marker(source, line, syntax.dialect).is_none()
 }
 fn continues_paragraph(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
     can_continue(source, line, syntax) && !line.starts_lazy_html(source)
 }
-fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
+fn interrupts(
+    source: &str,
+    line: SourceLine,
+    syntax: &Syntax,
+    opens_block: impl FnOnce(SourceLine) -> bool,
+) -> bool {
     let dialect = syntax.dialect;
     let Some(v) = visible(source, line, dialect) else {
         return false;
@@ -923,9 +937,9 @@ fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
         {
             !inline
         }
-        b'{' => syntax.extensions.liquid && liquid_block_delimiter(s).is_some(),
+        b'{' => syntax.extensions.liquid && liquid_block_delimiter(s).is_some() && opens_block(v),
         b'[' => syntax.extensions.footnotes && starts_footnote_definition(s),
-        b'$' => math_open(s, syntax.extensions.block_math).is_some(),
+        b'$' => math_open(s, syntax.extensions.block_math).is_some() && opens_block(v),
         b'>' => true,
         b'#' => {
             let run = s.bytes().take_while(|&b| b == b'#').count();
@@ -1012,7 +1026,7 @@ fn definition_continuation(
 /// Whether an unindented line can interrupt an open paragraph.
 pub fn interrupts_paragraph(text: &str, syntax: &Syntax) -> bool {
     let line = SourceLine::single(text);
-    interrupts(text, line, syntax)
+    interrupts(text, line, syntax, |_| true)
 }
 
 /// Whether the contents of a single line can continue a link definition without opening a block.

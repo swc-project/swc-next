@@ -1,18 +1,35 @@
 use smallvec::SmallVec;
 
-use super::{Parser, can_continue, complete_html_tag, list_marker, trim, visible};
+use super::{DelimitedBlocks, Parser, can_continue_row, complete_html_tag, trim, visible};
 use crate::{
     Alignment, BlockEvent, SourceLine, Span, Syntax, Table, TableCell, source::span_bytes,
 };
 
 impl Parser<'_> {
-    pub(super) fn table(&mut self, lines: &[SourceLine], header: Header) -> (usize, BlockEvent) {
+    pub(super) fn table(
+        &self,
+        lines: &[SourceLine],
+        start: usize,
+        header: Header,
+        delimited: &mut DelimitedBlocks,
+    ) -> (usize, BlockEvent) {
         let source = self.source;
+        let syntax = &self.options.syntax;
         let columns = header.cells.len();
         let mut cell_capacity = columns;
         let mut end = 2;
         for &line in &lines[2..] {
-            if !is_body_row(source, line, &self.options.syntax) {
+            if !is_body_row(source, line, syntax, |visible| {
+                delimited
+                    .open(
+                        source,
+                        visible,
+                        start + end,
+                        lines[end + 1..].iter().copied(),
+                        syntax,
+                    )
+                    .is_some()
+            }) {
                 break;
             }
             // A wide header may be followed by many short rows.
@@ -127,7 +144,12 @@ pub(super) fn header(
     (!cells.is_empty() && cells.len() == alignments.len()).then_some(Header { cells, alignments })
 }
 
-pub(super) fn is_body_row(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
+pub(super) fn is_body_row(
+    source: &str,
+    line: SourceLine,
+    syntax: &Syntax,
+    opens_block: impl FnOnce(SourceLine) -> bool,
+) -> bool {
     if line.lazy {
         return false;
     }
@@ -139,7 +161,5 @@ pub(super) fn is_body_row(source: &str, line: SourceLine, syntax: &Syntax) -> bo
         // Even an empty cell needs two boundaries.
         return !tail.trim_end_matches([' ', '\t']).is_empty();
     }
-    can_continue(source, line, syntax)
-        && list_marker(source, line, syntax.dialect).is_none()
-        && !complete_html_tag(source, line)
+    can_continue_row(source, line, syntax, opens_block) && !complete_html_tag(source, line)
 }

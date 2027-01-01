@@ -413,6 +413,12 @@ fn list_items() {
         "- {% include\n  sidebar.html %}\n"
     );
 
+    let source = "- Install\n    - run bundle\n    {% include note.html %}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- Install\n  - run bundle\n  {% include note.html %}\n"
+    );
+
     let source = "-\n   {{ site.title\n    | escape }}\n";
     assert_eq!(
         format(source, layout, syntax),
@@ -1456,6 +1462,22 @@ fn mdx_paragraphs() {
 
 #[test]
 fn paragraph_boundaries() {
+    let layout = PrintOptions::default();
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..Default::default()
+        };
+        let source = "Current release  \n{{ version }}\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "{% include toc.html %}\n***\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "{{ title }}\n---\n";
+        assert_eq!(format(source, layout, syntax), source);
+    }
+
     let source = "a | b\n    > more\n--- | ---\n";
     assert_eq!(preserve(source), source);
 
@@ -2605,22 +2627,30 @@ fn block_quotes() {
     );
 
     let source = "- > a\n  $$\n  b\n";
-    assert_eq!(format(source, layout, paired_math(syntax)), source);
+    assert_eq!(
+        format(source, layout, paired_math(syntax)),
+        "- > a\n  > $$\n  > b\n"
+    );
 
     for prose_wrap in [ProseWrap::Always, ProseWrap::Never] {
         let reflow = SyntaxOptions {
             prose_wrap,
             ..syntax
         };
-        assert_eq!(
-            format(source, layout, paired_math(reflow)),
-            "- > a\n  >\n  $$ b\n"
-        );
+        assert_eq!(format(source, layout, paired_math(reflow)), "- > a $$ b\n");
 
         let nested = "- - > [r]: /u\n  $$\n  b\n";
+        let formatted = format(nested, layout, paired_math(reflow));
+        let doc = paired_math(reflow).parse(&formatted);
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(list.items[0].blocks.len(), 1);
+
+        let interrupted = "- > a\n  > $$\n  > x\n  $$\n";
         assert_eq!(
-            format(nested, layout, paired_math(reflow)),
-            "- - > [r]: /u\n    >\n  $$ b\n"
+            format(interrupted, layout, paired_math(reflow)),
+            "- > a $$ x\n  >\n  $$\n"
         );
 
         let math = "- > a\n  $$\n  b\n  $$\n";
