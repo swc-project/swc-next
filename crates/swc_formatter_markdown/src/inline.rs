@@ -10,10 +10,10 @@ use swc_next_markdown_parser::{
     BlockMath, Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget,
     ReferenceKind, SourceLine, Span,
     syntax::{
-        bullet_forms_thematic_break, can_continue_link_definition, html_interrupts_paragraph,
-        interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
-        link_title_end, liquid_block_delimiter, rewrite, starts_block_math,
-        starts_footnote_definition, starts_mdx_esm,
+        alert_label, bullet_forms_thematic_break, can_continue_link_definition,
+        html_interrupts_paragraph, interrupts_paragraph, is_standalone_html_tag,
+        is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
+        rewrite, starts_block_math, starts_footnote_definition, starts_mdx_esm,
     },
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
@@ -1124,6 +1124,14 @@ impl<'a> Prose<'a> {
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
         let first = previous_word.text(&self.buffer);
+        // GitHub consumes a standalone marker on the first quote line even
+        // when the formatter parses the rest as ordinary Markdown prose.
+        if matches!(placement, InlinePlacement::QuoteStart)
+            && self.words[1].before == Separation::SourceLine
+            && alert_label(first).is_some_and(|label| first.len() == label.len() + 3)
+        {
+            self.words[1].before = Separation::HardLine;
+        }
         let mut join_through = protect_line_start(
             first,
             &mut self.words[1..],
@@ -1330,7 +1338,10 @@ impl<'a> Formatter<'a, '_, '_> {
         if !prose.split_words
             && matches!(
                 placement,
-                InlinePlacement::Body | InlinePlacement::Hanging(_) | InlinePlacement::ListItem(_)
+                InlinePlacement::Body
+                    | InlinePlacement::QuoteStart
+                    | InlinePlacement::Hanging(_)
+                    | InlinePlacement::ListItem(_)
             )
             && let Some(line) = block.lines.first()
         {

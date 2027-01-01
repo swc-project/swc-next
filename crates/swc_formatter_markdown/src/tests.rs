@@ -2730,6 +2730,22 @@ fn block_quotes() {
     let source = "> [!NOTE] Text inside an alert.\n";
     assert_eq!(format(source, layout, alerts), source);
 
+    for prose_wrap in [ProseWrap::Always, ProseWrap::Never] {
+        let options = SyntaxOptions {
+            prose_wrap,
+            ..syntax
+        };
+        let source = "> [!Tip]\n> Line one\n> line two\n";
+        assert_eq!(
+            format(source, layout, options),
+            "> [!Tip]\n> Line one line two\n"
+        );
+        assert_eq!(format(source, layout, with_alerts(options)), source);
+
+        let source = "> [!INFO]\n> Text\n";
+        assert_eq!(format(source, layout, options), "> [!INFO] Text\n");
+    }
+
     let source = ">     [!NOTE] text in a code block\n";
     assert_eq!(format(source, layout, alerts), source);
 

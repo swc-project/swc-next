@@ -3,11 +3,11 @@ formatter * prettier 3.10.2 * markdown
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: physical Markdown and MDX files and snapshot snippets
 Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages
-Passed: 1487/1513 (98.28%)
-Snapshot matched: 1487/1513
+Passed: 1485/1513 (98.15%)
+Snapshot matched: 1485/1513
 Source and AST output parity: 1513/1513
-Mismatched: 26/1513
-Known mismatches: 26/1513
+Mismatched: 28/1513
+Known mismatches: 28/1513
 Unclassified mismatches: 0/1513
 Not idempotent: 0/1513
 Migration from Prettier: 3/1513 changed (0.20%)
@@ -18,7 +18,7 @@ Unsupported cases: 2
 # Suites
 
 auto-link: 289/289 matched, 0 not idempotent, 0 unsupported
-blockquote: 30/30 matched, 0 not idempotent, 0 unsupported
+blockquote: 28/30 matched, 0 not idempotent, 0 unsupported
 blockquote/prose-wrap-always: 5/5 matched, 0 not idempotent, 0 unsupported
 break: 1/2 matched, 0 not idempotent, 0 unsupported
 break/list-item: 2/2 matched, 0 not idempotent, 0 unsupported
@@ -93,6 +93,11 @@ mdx/mdx: 12/16 matched, 0 not idempotent, 0 unsupported
 - markdown/commonmark-test-suite-legacy/snippet: 0.28/example-318.md (Code spans) - {"proseWrap":"always"}
 - markdown/inlineCode/inline-code-multiple-spaces.md - {"proseWrap":"always"}
 - markdown/inlineCode/snippet: #0 - {"proseWrap":"always"}
+
+## Keep GitHub alert markers on their own block quote line
+
+- markdown/blockquote/notext-end.md - {"proseWrap":"always"}
+- markdown/blockquote/notext-end.md - {"proseWrap":"never"}
 
 ## Keep MDX prose and inline tags in their Markdown paragraph across JSX boundaries
 

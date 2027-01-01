@@ -704,6 +704,25 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Keep GitHub alert markers on their own block quote line",
+        fixtures: &[
+            Fixture {
+                path: "markdown/blockquote/notext-end.md",
+                options: &[r#"{"proseWrap":"always"}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "066cac198b841380799dd9e83224c32f30de8f54533aacf7379d6498f30b8da8",
+                )),
+            },
+            Fixture {
+                path: "markdown/blockquote/notext-end.md",
+                options: &[r#"{"proseWrap":"never"}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "7857cd504ac663ea6211b785c735490d49928e2bd9ae0d6dc75ec89990b3705b",
+                )),
+            },
+        ],
+    },
+    Divergence {
         reason: "Preserve explicitly empty Markdown link titles",
         fixtures: &[
             Fixture {

@@ -20,37 +20,35 @@ use crate::{
 impl Parser<'_> {
     pub(super) fn quote(
         &mut self,
-        input: ContainerInput<'_>,
+        mut input: ContainerInput<'_>,
         depth: usize,
         first: SourceLine,
         parent: Option<ContainerCursor<'_>>,
     ) -> (usize, BlockEvent) {
-        let label = if self.options.syntax.extensions.alerts {
-            alert_label_span(self.source, first)
-        } else {
-            None
-        };
-        // An alert removes its label before determining whether its body has an open paragraph.
-        let (first, parent) = match label {
-            Some(label) => (first.marker((label.end - label.start) as usize + 3), None),
-            None => (first, parent),
-        };
+        let syntax = self.options.syntax;
+        let (label, first) = quote_body(self.source, first, syntax);
+        let prefix = ContainerPrefix::Quote(syntax.dialect);
         self.reserve_container();
-        let body = self.container_body(
-            input,
-            depth,
-            ContainerPrefix::Quote(self.options.syntax.dialect),
-            first,
-            parent,
-        );
-        let kind = match label {
-            Some(label) => BlockEvent::Alert {
-                label,
-                children: body.children,
-            },
-            None => BlockEvent::Quote(body.children),
+        // A label-only marker belongs to the alert itself. Start its children
+        // on the next explicitly quoted row, including a real blank row.
+        let (consumed, children) = if label.is_some() && first.blank(self.source) {
+            if let Some(&line) = input.lines.get(1)
+                && let Some(next) = prefix.strip(self.source, line)
+            {
+                let body = self.container_body(input.at(1), depth, prefix, next, None);
+                (1 + body.consumed, body.children)
+            } else {
+                (1, 0)
+            }
+        } else {
+            let body = self.container_body(input, depth, prefix, first, parent);
+            (body.consumed, body.children)
         };
-        (body.consumed, kind)
+        let kind = match label {
+            Some(label) => BlockEvent::Alert { label, children },
+            None => BlockEvent::Quote(children),
+        };
+        (consumed, kind)
     }
 
     pub(super) fn list(
@@ -318,26 +316,42 @@ impl Parser<'_> {
         ends
     }
 
-    pub(super) fn footnote(
+    pub(super) fn footnote_definition(
         &mut self,
         input: ContainerInput<'_>,
-        after: SourceLine,
-        label: Span,
         depth: usize,
-    ) -> (usize, BlockEvent) {
-        // Whitespace after the colon separates the label from its body.
-        // Only continuation lines use the four-column container prefix.
-        let first_body = after.strip(self.source, usize::MAX);
+        parent: Option<ContainerCursor<'_>>,
+    ) -> Option<(usize, BlockEvent)> {
+        let (label, first_body) =
+            footnote_open(self.source, input.lines[0], self.options.syntax.dialect)?;
+        self.definition_index
+            .footnotes
+            .insert(crate::link::lookup_key(crate::span_text(
+                self.source,
+                label,
+            )));
         self.reserve_container();
-        let body = self.container_body(input, depth, ContainerPrefix::Footnote, first_body, None);
-        (
+        let body = self.container_body(input, depth, ContainerPrefix::Footnote, first_body, parent);
+        Some((
             body.consumed,
             BlockEvent::Footnote {
                 label,
                 children: body.children,
             },
-        )
+        ))
     }
+}
+
+fn footnote_open(source: &str, line: SourceLine, dialect: Dialect) -> Option<(Span, SourceLine)> {
+    let first = visible(source, line, dialect)?;
+    let label = super::footnote_label(first.content_text(source))?;
+    let start = first.content.start + 2;
+    let after = first.marker_with_columns(label.len() + 4, label.chars().count() + 4);
+    // Only continuation lines need a four-column prefix.
+    Some((
+        Span::from(start..start + label.len() as u32),
+        after.strip(source, usize::MAX),
+    ))
 }
 
 fn alert_label_span(source: &str, line: SourceLine) -> Option<Span> {
@@ -347,6 +361,18 @@ fn alert_label_span(source: &str, line: SourceLine) -> Option<Span> {
     let label = alert_label(line.content_text(source))?;
     let start = line.content.start + 2;
     Some(Span::from(start..start + label.len() as u32))
+}
+
+fn quote_body(source: &str, line: SourceLine, syntax: Syntax) -> (Option<Span>, SourceLine) {
+    if syntax.extensions.alerts
+        && let Some(label) = alert_label_span(source, line)
+    {
+        return (
+            Some(label),
+            line.marker((label.end - label.start) as usize + 3),
+        );
+    }
+    (None, line)
 }
 
 impl Marker {
@@ -418,6 +444,7 @@ impl ContainerPrefix {
 
 enum OpenLeaf {
     None,
+    EmptyItem,
     /// The last content line may become a table header.
     Paragraph(SourceLine),
     Table,
@@ -513,13 +540,14 @@ impl ContainerCursor<'_> {
         let scan = &mut self.scan;
         while scan.records.len() <= row {
             let i = scan.records.len();
+            let preceding = &self.input.lines[..i];
             let mut input = self.input.at(i);
             let line = input.lines[0];
             let record = if i == 0 {
-                scan.observe(source, scan.first, &mut input);
+                scan.observe(source, scan.first, preceding, &mut input);
                 ContainerLine::Opened(scan.levels_from(0))
             } else if let Some(child) = scan.root.strip(source, line) {
-                scan.observe(source, child, &mut input)
+                scan.observe(source, child, preceding, &mut input)
             } else if scan.continue_paragraph(source, line, &mut input, 0) {
                 ContainerLine::Lazy(scan.levels_from(0))
             } else {
@@ -546,6 +574,8 @@ struct ContainerScan {
     syntax: Syntax,
     stack: Vec<ContainerPrefix>,
     leaf: OpenLeaf,
+    /// An apparent setext heading may consist entirely of link definitions.
+    definition_start: Option<(usize, SourceLine)>,
     records: Vec<ContainerLine>,
     reached_limit: bool,
 }
@@ -559,6 +589,7 @@ impl ContainerScan {
             syntax,
             stack: Vec::new(),
             leaf: OpenLeaf::None,
+            definition_start: None,
             records: Vec::new(),
             reached_limit: false,
         }
@@ -652,6 +683,7 @@ impl ContainerScan {
         &mut self,
         source: &str,
         mut line: SourceLine,
+        preceding: &[SourceLine],
         input: &mut ContainerInput<'_>,
     ) -> ContainerLine {
         for i in 0..self.stack.len() {
@@ -668,6 +700,13 @@ impl ContainerScan {
         // Inside an opaque leaf, only its enclosing containers and its own
         // terminator have meaning. A list or quote marker in its body is literal.
         match self.leaf {
+            OpenLeaf::EmptyItem if line.blank(source) => {
+                // A second blank row closes a marker-only item. Its indent
+                // must not be subtracted from the following sibling block.
+                self.stack.pop();
+                self.leaf = OpenLeaf::None;
+                return ContainerLine::None;
+            }
             OpenLeaf::Html(mode) => {
                 if mode.closes_on(source, line) {
                     self.leaf = OpenLeaf::None;
@@ -716,7 +755,15 @@ impl ContainerScan {
                         return ContainerLine::None;
                     }
                     ParagraphContinuation::Heading(..) => {
-                        self.leaf = OpenLeaf::None;
+                        // Removing leading definitions can leave no heading
+                        // text. The underline then starts its own block.
+                        self.leaf = if can_continue(source, line, &self.syntax)
+                            && self.only_definitions(source, preceding)
+                        {
+                            OpenLeaf::Paragraph(line)
+                        } else {
+                            OpenLeaf::None
+                        };
                         return ContainerLine::None;
                     }
                     ParagraphContinuation::Table(..) => {
@@ -731,24 +778,58 @@ impl ContainerScan {
         let matched = self.stack.len();
         while self.stack.len() < MAX_DEPTH {
             let (prefix, child) = if let Some(child) = quote(source, line, self.syntax.dialect) {
+                let (_, child) = quote_body(source, child, self.syntax);
                 (ContainerPrefix::Quote(self.syntax.dialect), child)
             } else if let Some(mark) = list_marker(source, line, self.syntax.dialect)
                 && !mark.is_thematic(source)
             {
                 (ContainerPrefix::ListItem(mark.width), mark.body)
+            } else if self.syntax.extensions.footnotes
+                && let Some((_, child)) = footnote_open(source, line, self.syntax.dialect)
+            {
+                (ContainerPrefix::Footnote, child)
             } else {
                 break;
             };
             self.stack.push(prefix);
             line = child;
         }
-        self.leaf = self.open_leaf(source, line, input);
+        self.leaf = if self.stack.len() > matched
+            && matches!(self.stack.last(), Some(ContainerPrefix::ListItem(_)))
+            && line.blank(source)
+        {
+            OpenLeaf::EmptyItem
+        } else {
+            self.open_leaf(source, line, input)
+        };
+        self.definition_start = (matches!(self.leaf, OpenLeaf::Paragraph(_))
+            && line.first_content_byte(source) == Some(b'['))
+        .then_some((preceding.len(), line));
         if self.stack.len() > matched {
             self.reached_limit |= self.stack.len() == MAX_DEPTH;
             ContainerLine::Opened(self.levels_from(1 + matched))
         } else {
             ContainerLine::None
         }
+    }
+
+    fn only_definitions(&mut self, source: &str, preceding: &[SourceLine]) -> bool {
+        let Some((start, first)) = self.definition_start.take() else {
+            return false;
+        };
+        // Project a candidate paragraph only when its underline is reached.
+        // Consecutive definitions consume disjoint prefixes of these lines.
+        let lines: SourceLines = iter::once(first)
+            .chain(self.project_lines(source, &preceding[start + 1..], 1 + self.stack.len()))
+            .collect();
+        let mut rest = &lines[..];
+        while let Some((used, _)) = super::parse_definition(source, rest, &self.syntax) {
+            rest = &rest[used..];
+            if rest.is_empty() {
+                return true;
+            }
+        }
+        false
     }
 
     fn open_leaf(

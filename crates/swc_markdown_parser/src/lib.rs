@@ -1029,6 +1029,75 @@ mod tests {
     }
 
     #[test]
+    fn alerts() {
+        let notes = gfm_with_notes();
+        let source = "> [!nOtE]\n> text";
+        let output = blocks(source, notes);
+        let [
+            BlockEvent::Paragraph,
+            BlockEvent::Alert { label, children: 1 },
+        ] = &output.blocks[..]
+        else {
+            panic!();
+        };
+        assert_eq!(span_text(source, *label), "nOtE");
+
+        let source = "> [!TIP]\n>\n> text";
+        let output = blocks(source, notes);
+        assert!(matches!(
+            output.blocks.as_slice(),
+            [
+                BlockEvent::Blank,
+                BlockEvent::Paragraph,
+                BlockEvent::Alert { children: 2, .. }
+            ]
+        ));
+
+        let source = "- > [!CAUTION]\n  > - item";
+        assert!(spans(source, notes, SyntaxKind::Blank).is_empty());
+
+        let source = "> [!INFO]\n> text";
+        assert_eq!(spans(source, notes, SyntaxKind::Quote), [source]);
+    }
+
+    #[test]
+    fn container_continuations() {
+        let markdown = ParseOptions::default();
+        let notes = gfm_with_notes();
+        for options in [markdown, notes] {
+            let source = "> -\n>\n>     code\noutside";
+            assert_eq!(
+                spans(source, options, SyntaxKind::Quote),
+                ["> -\n>\n>     code"]
+            );
+
+            let source = "> -\n>     text\ncontinued";
+            assert_eq!(spans(source, options, SyntaxKind::Quote), [source]);
+
+            let source = "> [docs]: /guide\n> ===\ncontinued";
+            assert_eq!(spans(source, options, SyntaxKind::Quote), [source]);
+
+            let source = "- [a]:\n  /url\n  [b]: /docs\n  ===\ncontinued";
+            assert_eq!(spans(source, options, SyntaxKind::ListItem), [source]);
+
+            let source = "> [docs]: /guide\n> Title\n> ===\noutside";
+            assert_eq!(
+                spans(source, options, SyntaxKind::Quote),
+                ["> [docs]: /guide\n> Title\n> ==="]
+            );
+        }
+
+        let source = "> - [^a]: text\ncontinued";
+        assert_eq!(
+            spans(source, notes, SyntaxKind::FootnoteDefinition),
+            ["[^a]: text\ncontinued"]
+        );
+
+        let source = "> [^a]:\noutside";
+        assert_eq!(spans(source, notes, SyntaxKind::Quote), ["> [^a]:"]);
+    }
+
+    #[test]
     fn templates_and_wiki_links() {
         let plain = ParseOptions::default();
         let templates = options(Extensions {

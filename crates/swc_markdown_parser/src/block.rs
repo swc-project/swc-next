@@ -251,6 +251,7 @@ impl<'a> Parser<'a> {
                 && let Some(special) = self.footnote_definition(
                     ContainerInput::new(&lines[p..], p, &mut projected_delimiters),
                     depth,
+                    containers.as_mut().map(|scan| scan.at(p)),
                 )
             {
                 special
@@ -1181,7 +1182,9 @@ fn html_block(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(u
 /// The label at the start of a line immediately after a block quote marker when alerts are enabled.
 pub fn alert_label(text: &str) -> Option<&str> {
     let (name, tail) = text.strip_prefix("[!")?.split_once(']')?;
-    (matches!(name, "NOTE" | "TIP" | "CAUTION" | "WARNING" | "IMPORTANT")
+    (["NOTE", "TIP", "CAUTION", "WARNING", "IMPORTANT"]
+        .iter()
+        .any(|label| name.eq_ignore_ascii_case(label))
         && tail
             .as_bytes()
             .first()
@@ -1201,22 +1204,6 @@ fn footnote_label(text: &str) -> Option<&str> {
 }
 
 impl Parser<'_> {
-    fn footnote_definition(
-        &mut self,
-        input: ContainerInput<'_>,
-        depth: usize,
-    ) -> Option<(usize, BlockEvent)> {
-        let first = visible(self.source, input.lines[0], self.options.syntax.dialect)?;
-        let label = footnote_label(first.content_text(self.source))?;
-        self.definition_index
-            .footnotes
-            .insert(link::lookup_key(label));
-        let after = first.marker_with_columns(label.len() + 4, label.chars().count() + 4);
-        let start = first.content.start + 2;
-        let label = Span::from(start..start + label.len() as u32);
-        Some(self.footnote(input, after, label, depth))
-    }
-
     fn description_list(
         &mut self,
         lines: &[SourceLine],

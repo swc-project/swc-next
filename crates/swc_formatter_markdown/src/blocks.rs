@@ -44,6 +44,7 @@ impl Container<'_> {
     fn prose_placement(self, first: bool, indent: &str) -> InlinePlacement<'_> {
         match self {
             Self::Document { .. } if first => InlinePlacement::DocumentStart,
+            Self::Quote { .. } if first => InlinePlacement::QuoteStart,
             Self::Item(item) if first && indent.is_empty() => {
                 InlinePlacement::ListItem(item.opening_bullet())
             }
@@ -57,6 +58,7 @@ impl Container<'_> {
 #[derive(Clone, Copy)]
 pub(super) enum InlinePlacement<'a> {
     DocumentStart,
+    QuoteStart,
     Body,
     // The first paragraph without a task marker. Only a bullet on the
     // opening line can combine with the text to form a thematic break.
@@ -69,7 +71,7 @@ pub(super) enum InlinePlacement<'a> {
 impl<'a> InlinePlacement<'a> {
     pub(super) fn hanging_indent(self) -> &'a str {
         match self {
-            Self::DocumentStart | Self::Body | Self::ListItem(_) => "",
+            Self::DocumentStart | Self::QuoteStart | Self::Body | Self::ListItem(_) => "",
             Self::Hanging(indent)
             | Self::AfterTable(indent)
             | Self::AfterDefinition { indent, .. } => indent,
