@@ -4,6 +4,8 @@
 mod compat;
 mod target;
 
+use bitflags::bitflags;
+
 pub(crate) use compat::Version;
 pub use target::{ResolvedTarget, TargetError};
 
@@ -30,6 +32,17 @@ macro_rules! features {
             /// supported range requests lowering for every numbered preset.
             pub const fn edition(self) -> u16 {
                 match self { $(Self::$name => $edition),+ }
+            }
+
+            const fn flag(self) -> FeatureFlags {
+                FeatureFlags::from_bits_retain(1 << self as u8)
+            }
+        }
+
+        bitflags! {
+            #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+            struct FeatureFlags: u32 {
+                $(const $name = Feature::$name.flag().bits();)+
             }
         }
     };
@@ -101,7 +114,7 @@ features! {
 /// Syntax a target can keep. This set defaults to empty, while
 /// [`TransformerOptions::supported`](crate::TransformerOptions::supported) defaults to all.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct FeatureSet(u32);
+pub struct FeatureSet(FeatureFlags);
 
 impl std::fmt::Debug for FeatureSet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -118,32 +131,37 @@ impl std::fmt::Debug for FeatureSet {
 impl FeatureSet {
     /// A target with no known support for the catalogued features.
     pub const fn empty() -> Self {
-        Self(0)
+        Self(FeatureFlags::empty())
     }
 
     /// Native support for every feature, equivalent to `esnext`.
     pub const fn all() -> Self {
-        Self((1 << Feature::ALL.len()) - 1)
+        Self(FeatureFlags::all())
     }
 
     /// Whether the target can keep this syntax before applying overrides.
     pub const fn contains(self, feature: Feature) -> bool {
-        self.0 & (1 << feature as u8) != 0
+        self.0.contains(feature.flag())
     }
 
     /// Mark the feature as natively supported.
     pub fn insert(&mut self, feature: Feature) {
-        self.0 |= 1 << feature as u8;
+        self.0.insert(feature.flag());
     }
 
     /// Withdraw native support for this feature.
     pub fn remove(&mut self, feature: Feature) {
-        self.0 &= !(1 << feature as u8);
+        self.0.remove(feature.flag());
     }
 
     /// Syntax that both targets can keep.
     pub const fn intersection(self, other: Self) -> Self {
-        Self(self.0 & other.0)
+        Self(self.0.intersection(other.0))
+    }
+
+    /// Whether the sets have any features in common.
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0.intersects(other.0)
     }
 
     fn matching(predicate: impl Fn(Feature) -> bool) -> Self {
@@ -172,25 +190,20 @@ impl FeatureSet {
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FeatureOverrides {
-    enabled: FeatureSet,
-    disabled: FeatureSet,
+    enabled: FeatureFlags,
+    disabled: FeatureFlags,
 }
 
 impl FeatureOverrides {
     /// Force (`true`) or suppress (`false`) this rewrite. The last call wins.
     pub fn set(&mut self, feature: Feature, lower: bool) {
-        if lower {
-            self.enabled.insert(feature);
-            self.disabled.remove(feature);
-        } else {
-            self.disabled.insert(feature);
-            self.enabled.remove(feature);
-        }
+        self.enabled.set(feature.flag(), lower);
+        self.disabled.set(feature.flag(), !lower);
     }
 
     #[inline]
     pub(crate) fn lowering(self, supported: FeatureSet) -> FeatureSet {
-        FeatureSet(self.enabled.0 | (FeatureSet::all().0 & !supported.0 & !self.disabled.0))
+        FeatureSet(self.enabled | !(supported.0 | self.disabled))
     }
 
     /// Apply the explicit decision, falling back to missing native support.
