@@ -18,6 +18,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 }
                 None
             }
+            ExprData::ChainExpression(chain) => {
+                self.unwrap_inlined_chain(chain.expression(self.ast_ref()))
+            }
             ExprData::IdentifierReference(identifier) => {
                 return self.namespace_identifier_reference(identifier);
             }
@@ -32,6 +35,27 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             Some(self.unwrap_expression(inner, removed_span))
         } else {
             None
+        }
+    }
+
+    /// Drop the chain wrapper if all optional links belong to a constant
+    /// prefix. In `E?.A.f()` the call remains, while `E?.A?.f()` still
+    /// needs a nullish check on the value of A.
+    fn unwrap_inlined_chain(&self, expression: Expr) -> Option<Expr> {
+        let ast = self.ast_ref();
+        let mut link = expression;
+        loop {
+            link = match ast.expr_data(link) {
+                ExprData::MemberExpression(member)
+                    if self.state.inlines_member(member.node_id()) =>
+                {
+                    return Some(expression);
+                }
+                ExprData::MemberExpression(member) if !member.optional(ast) => member.object(ast),
+                ExprData::CallExpression(call) if !call.optional(ast) => call.callee(ast),
+                ExprData::TsInstantiationExpression(instantiation) => instantiation.expression(ast),
+                _ => return None,
+            };
         }
     }
 

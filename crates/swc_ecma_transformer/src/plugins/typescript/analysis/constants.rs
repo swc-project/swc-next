@@ -406,9 +406,6 @@ pub(super) fn resolve_enum_member(
     alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
     member: MemberExpression,
 ) -> Option<(NodeId, SymbolId, SymbolId)> {
-    if member.optional(ast) {
-        return None;
-    }
     let (reference, owner) = namespace_object(
         member.object(ast),
         ast,
@@ -441,26 +438,26 @@ fn static_member_name<'a>(ast: &'a Ast<'_>, member: MemberExpression) -> Option<
 }
 
 fn namespace_object(
-    expression: Expr,
+    mut expression: Expr,
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
     resolution: MemberResolution,
 ) -> Option<(NodeId, SymbolId)> {
-    let (reference, symbol) = match ast.expr_data(expression) {
+    let object = loop {
+        expression = match ast.expr_data(expression) {
+            ExprData::ParenthesizedExpression(paren) => paren.expression(ast),
+            ExprData::ChainExpression(chain) if matches!(resolution, MemberResolution::Inline) => {
+                chain.expression(ast)
+            }
+            object => break object,
+        };
+    };
+    let (reference, symbol) = match object {
         ExprData::IdentifierReference(identifier) => {
             let reference = semantic.reference_of(identifier.node_id())?;
             let symbol = semantic.reference_value_target(reference)?;
             (identifier.node_id(), symbol)
-        }
-        ExprData::ParenthesizedExpression(parenthesized) => {
-            return namespace_object(
-                parenthesized.expression(ast),
-                ast,
-                semantic,
-                alias_targets,
-                resolution,
-            );
         }
         ExprData::MemberExpression(member) => {
             let name = match resolution {
@@ -472,12 +469,7 @@ fn namespace_object(
                     };
                     ast.get_utf8(identifier.name(ast)).as_bytes()
                 }
-                MemberResolution::Inline => {
-                    if member.optional(ast) {
-                        return None;
-                    }
-                    static_member_name(ast, member)?
-                }
+                MemberResolution::Inline => static_member_name(ast, member)?,
             };
             let (reference, owner) =
                 namespace_object(member.object(ast), ast, semantic, alias_targets, resolution)?;

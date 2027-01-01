@@ -447,6 +447,33 @@ fn tsx_composition() {
 }
 
 #[test]
+fn const_enum_access() {
+    for (target, year) in support::presets() {
+        let options = json!({"target": target});
+
+        let input = "const enum E { A = 42 } console.log(E!!?.['A']!!.toString())";
+        let output = tsx(input, options.clone());
+        assert!(!output.contains("var E"));
+        assert!(!output.contains("?."));
+        assert_eq!(execute(&output), "42\n");
+
+        let input = "const enum E { A = 42 } console.log(E?.A?.toString())";
+        let output = tsx(input, options.clone());
+        assert!(!output.contains("var E"));
+        assert_eq!(output.contains("?."), year.is_none_or(|y| y >= 2020));
+        assert_eq!(execute(&output), "42\n");
+
+        let input = "declare namespace N { const enum E { A = 42 } } console.log(N?.E!.A)";
+        let output = tsx(input, options.clone());
+        assert_eq!(execute(&output), "42\n");
+
+        let input = "const enum E { A = 42 } console.log(delete E?.A, 'A' in E)";
+        let output = tsx(input, options);
+        assert_eq!(execute(&output), "true false\n");
+    }
+}
+
+#[test]
 fn jsx_runtime_imports() {
     let input = "import React from 'react'; export const view = <div />";
     let output = tsx(input, json!({"jsx":{"preserve":true,"pure":true}}));

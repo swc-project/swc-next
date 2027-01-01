@@ -66,6 +66,8 @@ impl EnumCollector {
         let target = target.map(|mut node| {
             loop {
                 node = match ast.kind_data(node) {
+                    // In `delete E?.A`, the final member is a reference.
+                    NodeKindData::ChainExpression(it) => it.expression(ast).node_id(),
                     NodeKindData::ParenthesizedExpression(it) => it.expression(ast).node_id(),
                     NodeKindData::TsAsExpression(it) => it.expression(ast).node_id(),
                     NodeKindData::TsSatisfiesExpression(it) => it.expression(ast).node_id(),
@@ -174,10 +176,7 @@ impl EnumCollector {
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
     ) {
-        if !self.collect_const_enum_uses
-            || self.assignment_target == Some(member.node_id())
-            || member.optional(ast)
-        {
+        if !self.collect_const_enum_uses || self.assignment_target == Some(member.node_id()) {
             return;
         }
         // Ordinary property reads dominate the input. A direct base must be
