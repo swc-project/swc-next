@@ -19,7 +19,8 @@ use swc_next_allocator::{
     vec::{ArenaIndexVec, ArenaVec},
 };
 use swc_next_ecma_ast::{
-    Ast, AstCtx, AstUtf8, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId, TsImportEqualsDeclaration,
+    Ast, AstCtx, AstUtf8, AstWtf8, Diagnostic, MemberExpression, NodeId, ScopeId, SymbolId,
+    TsImportEqualsDeclaration,
 };
 
 use crate::{
@@ -115,6 +116,8 @@ pub struct Semantic<'a> {
     ts_namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     /// Members of each merged TypeScript enum symbol.
     ts_enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    /// Selected static reads in strictly increasing reference order.
+    ts_static_reads: Vec<(ReferenceId, MemberExpression)>,
     /// Slices into [`Self::ts_containers`] for scopes that expose merged TS containers.
     ts_scope_containers: ArenaHashMap<'a, ScopeId, Range>,
     ts_containers: ArenaVec<'a, TsContainer>,
@@ -506,6 +509,19 @@ impl<'a> Semantic<'a> {
             return Some(symbol);
         }
         self.ts_enum_member(owner, name)
+    }
+
+    /// Returns a cached static property read of a const enum, as in `E.A`,
+    /// where `id` is the reference to `E`.
+    ///
+    /// The binder only retains a subset of reads. On a miss, including for
+    /// forward references, callers must inspect the syntax.
+    pub fn ts_const_enum_read(&self, id: ReferenceId) -> Option<MemberExpression> {
+        let index = self
+            .ts_static_reads
+            .binary_search_by_key(&id, |&(id, _)| id)
+            .ok()?;
+        Some(self.ts_static_reads[index].1)
     }
 
     /// Iterate the member symbols of all TypeScript enums in unspecified order.

@@ -24,7 +24,7 @@ pub(super) struct EnumCollector {
     removal_candidates: Vec<ConstEnumRemovalCandidate>,
     const_bindings: ConstBindings,
     pub(super) collect_const_bindings: bool,
-    inline_candidates: Vec<MemberExpression>,
+    pub(super) inline_candidates: Vec<MemberExpression>,
 }
 
 impl EnumCollector {

@@ -30,7 +30,7 @@ impl<'visit, 'ast> AnalysisCollector<'visit, 'ast> {
         options: &TypeScriptOptions,
         syntax: Syntax,
     ) -> Self {
-        let enums = EnumCollector::new(ast, semantic, options, syntax);
+        let mut enums = EnumCollector::new(ast, semantic, options, syntax);
         let mut required_scopes = vec![false; semantic.scope_count()];
         let mut has_merged_runtime_bindings = false;
 
@@ -75,11 +75,19 @@ impl<'visit, 'ast> AnalysisCollector<'visit, 'ast> {
             {
                 continue;
             }
+            // A merged namespace or alias can start a longer qualified name.
+            // For a plain const enum, a known direct read needs no scope walk.
+            let direct = (*flags & containers) == SymbolFlags::CONST_ENUM;
             for &id in semantic.uses(symbol) {
                 let reference = semantic.reference(id);
-                if reference.flags.is_read() {
-                    mark(reference.scope);
+                if !reference.flags.is_read() {
+                    continue;
                 }
+                if direct && let Some(member) = semantic.ts_const_enum_read(id) {
+                    enums.inline_candidates.push(member);
+                    continue;
+                }
+                mark(reference.scope);
             }
         }
 

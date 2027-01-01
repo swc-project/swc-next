@@ -202,6 +202,18 @@ fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
     let reference_fields = |r: Reference| (r.node, r.scope, r.flags, r.symbol);
     let mut extra = semantic.additional_name_references().peekable();
     for entry in semantic.iter_references() {
+        if let Some(member) = semantic.ts_const_enum_read(entry.id) {
+            assert_eq!(member.object(ast).node_id(), entry.reference.node);
+            assert!(!member.computed(ast));
+            assert!(!member.optional(ast));
+            assert!(entry.reference.flags.is_read());
+            let symbol = entry.reference.symbol.unwrap();
+            assert!(
+                semantic
+                    .symbol_flags(symbol)
+                    .contains(SymbolFlags::CONST_ENUM)
+            );
+        }
         assert_eq!(
             reference_fields(semantic.reference(entry.id)),
             reference_fields(entry.reference)

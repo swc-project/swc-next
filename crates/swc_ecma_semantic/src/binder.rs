@@ -11,12 +11,12 @@ use swc_next_ecma_ast::{
     Ast, AstUtf8, AstWtf8, BindingIdentifier, Class, ClassElementData, ClassType,
     ExportNamedDeclaration, ExportSpecifier, Function, FunctionType, IdentifierReference,
     ImportDeclaration, ImportOrExportKind, ImportSpecifier, JsxClosingElement, JsxElementName,
-    JsxElementNameData, JsxIdentifier, JsxMemberExpressionObjectData, JsxOpeningElement, NodeId,
-    NodeKind, NodeKindData, ReferenceId, ScopeId, SymbolId, TsEnumDeclaration, TsEnumMember,
-    TsGlobalDeclaration, TsImportEqualsDeclaration, TsInterfaceDeclaration, TsModuleDeclaration,
-    TsModuleName, TsModuleNameData, TsModuleReferenceData, TsNamespaceExportDeclaration,
-    TsQualifiedName, TsQualifiedNameLeftData, TsTypeAliasDeclaration, TsTypeNameData,
-    TsTypePredicate, VariableDeclaration, VariableKind,
+    JsxElementNameData, JsxIdentifier, JsxMemberExpressionObjectData, JsxOpeningElement,
+    MemberExpression, NodeId, NodeKind, NodeKindData, ReferenceId, ScopeId, SymbolId,
+    TsEnumDeclaration, TsEnumMember, TsGlobalDeclaration, TsImportEqualsDeclaration,
+    TsInterfaceDeclaration, TsModuleDeclaration, TsModuleName, TsModuleNameData,
+    TsModuleReferenceData, TsNamespaceExportDeclaration, TsQualifiedName, TsQualifiedNameLeftData,
+    TsTypeAliasDeclaration, TsTypeNameData, TsTypePredicate, VariableDeclaration, VariableKind,
 };
 
 use crate::{
@@ -883,6 +883,8 @@ pub(crate) struct SymbolTracker<'a> {
     ts_type_parameters: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     ts_namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     ts_enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    ts_const_enum_names: u64,
+    ts_static_reads: Vec<(ReferenceId, MemberExpression)>,
     ts_global_owner: Option<SymbolId>,
     ts_containers: ArenaVec<'a, TsContainer>,
     ts_scope_containers: ArenaHashMap<'a, ScopeId, Range>,
@@ -1043,6 +1045,19 @@ pub(crate) struct SavedContext {
     ambient: bool,
 }
 
+// Keep a cheap prefilter for enum receivers. A collision adds a candidate
+// to check after binding. A forward reference uses the ordinary walk.
+#[inline]
+fn enum_name_bit(ast: &Ast<'_>, name: AstUtf8) -> u64 {
+    let first = ast
+        .get_utf8(name)
+        .as_bytes()
+        .first()
+        .copied()
+        .unwrap_or_default();
+    1u64.wrapping_shl(name.len().wrapping_add(u32::from(first)))
+}
+
 impl<'a> SymbolTracker<'a> {
     pub fn init(tree: &Ast<'a>) -> Self {
         let allocator = tree.allocator();
@@ -1069,6 +1084,8 @@ impl<'a> SymbolTracker<'a> {
             ts_type_parameters: ArenaHashMap::new_in(allocator),
             ts_namespace_members: ArenaHashMap::new_in(allocator),
             ts_enum_members: ArenaHashMap::new_in(allocator),
+            ts_const_enum_names: 0,
+            ts_static_reads: Vec::new(),
             ts_global_owner: None,
             ts_containers: ArenaVec::new_in(allocator),
             ts_scope_containers: ArenaHashMap::new_in(allocator),
@@ -1519,21 +1536,18 @@ impl<'a> SymbolTracker<'a> {
         current_scope: ScopeId,
     ) -> SavedContext {
         let saved = self.save_context();
+        let (flags, excludes) = if declaration.is_const(tree) {
+            self.ts_const_enum_names |= enum_name_bit(tree, declaration.id(tree).name(tree));
+            (SymbolFlags::CONST_ENUM, Excludes::CONST_ENUM)
+        } else {
+            (SymbolFlags::REGULAR_ENUM, Excludes::REGULAR_ENUM)
+        };
         self.pending = PendingBinding {
-            flags: if declaration.is_const(tree) {
-                SymbolFlags::CONST_ENUM
-            } else {
-                SymbolFlags::REGULAR_ENUM
-            }
-            .with(
+            flags: flags.with(
                 SymbolFlags::AMBIENT,
                 declaration.declare(tree) || self.ambient,
             ),
-            excludes: if declaration.is_const(tree) {
-                Excludes::CONST_ENUM
-            } else {
-                Excludes::REGULAR_ENUM
-            },
+            excludes,
             scope: current_scope,
         };
         saved
@@ -2623,6 +2637,29 @@ impl<'a> SymbolTracker<'a> {
         });
     }
 
+    /// Remember the read of `E.A` while both the receiver and its parent
+    /// are available. Resolution still determines whether `E` is an enum.
+    #[inline]
+    pub fn add_static_member_read(
+        &mut self,
+        tree: &Ast<'a>,
+        identifier: IdentifierReference,
+        member: MemberExpression,
+        scope: ScopeId,
+        flags: ReferenceFlags,
+    ) {
+        let name = identifier.name(tree);
+        let id = self.add_reference(tree, name, scope, identifier.node_id(), flags);
+        // A chain can hide the reference consumed by `delete E?.A`.
+        // Leave optional accesses to the caller's context-aware walk.
+        if self.ts_const_enum_names != 0
+            && self.ts_const_enum_names & enum_name_bit(tree, name) != 0
+            && !member.optional(tree)
+        {
+            self.ts_static_reads.push((id, member));
+        }
+    }
+
     #[inline]
     pub fn add_identifier_reference(
         &mut self,
@@ -3132,6 +3169,10 @@ impl<'a> SymbolTracker<'a> {
             );
         }
 
+        if !self.ts_static_reads.is_empty() {
+            self.resolve_const_enum_reads();
+        }
+
         // Use index: prefix-sum and fill. Resolution counted uses above;
         // `len` now doubles as the write cursor during the fill.
         let mut use_offset = 0u32;
@@ -3222,10 +3263,24 @@ impl<'a> SymbolTracker<'a> {
             node_semantic,
             ts_namespace_members: self.ts_namespace_members,
             ts_enum_members: self.ts_enum_members,
+            ts_static_reads: self.ts_static_reads,
             ts_scope_containers: self.ts_scope_containers,
             ts_containers: self.ts_containers,
             ts_import_alias_spaces,
         }
+    }
+
+    // Receiver names alone cannot distinguish shadowing or type-only
+    // references. Keep the original ReferenceId order for binary search.
+    #[inline(never)]
+    fn resolve_const_enum_reads(&mut self) {
+        self.ts_static_reads.retain(|&(id, _)| {
+            let reference = self.references[id];
+            reference.flags.is_read()
+                && reference.symbol.is_some_and(|symbol| {
+                    self.symbols.flags(symbol).contains(SymbolFlags::CONST_ENUM)
+                })
+        });
     }
 
     #[cold]
