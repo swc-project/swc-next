@@ -463,6 +463,35 @@ fn list_items() {
     let source = "1. - a\n2. b\n";
     assert_eq!(format(source, wider, syntax), "1.  - a\n2. b\n");
 
+    let source = " 1. a\n 2. b\n";
+    assert_eq!(format(source, layout, syntax), "1.  a\n2.  b\n");
+
+    let source = "- parent\n   1. child\n   2. next\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- parent\n  1.  child\n  2.  next\n"
+    );
+
+    let source = "1. [x]\n   task\n";
+    assert_eq!(format(source, layout, syntax), "1. [x] task\n");
+
+    for newline in ["\n", "\r\n", "\r"] {
+        let source = format!("1.{newline}\ttext{newline}");
+        assert_eq!(format(&source, layout, syntax), "1.  text\n");
+
+        let source = format!("> 1.{newline}>    text{newline}");
+        assert_eq!(format(&source, layout, syntax), "> 1. text\n");
+    }
+
+    let source = "1.    - item\n2. 9.  text\n";
+    assert_eq!(format(source, wider, syntax), "1.  - item\n2.  9. text\n");
+
+    let source = "1.    - item\n2. 9.  text\n3. more\n";
+    assert_eq!(
+        format(source, wider, syntax),
+        "1.  - item\n2.  9.  text\n3.  more\n"
+    );
+
     let source = "1.\n   1.  Setup\n";
     assert_eq!(format(source, wider, syntax), "1.  1. Setup\n");
 
@@ -1584,7 +1613,7 @@ fn nested_list_openings() {
     let source = "- parent\n  2. | a\n     --- | ---\n     3. more\n";
     assert_eq!(
         preserve(source),
-        "- parent\n  | 2.  | a   |\n  | --- | --- |\n  3. more\n"
+        "- parent\n  | 2.  | a   |\n  | --- | --- |\n  3.  more\n"
     );
 
     let source = "- parent\n  2. child\n  |---|\n";

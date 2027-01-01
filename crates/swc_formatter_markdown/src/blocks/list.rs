@@ -23,6 +23,12 @@ fn ordered_marker_width(number: u32) -> usize {
     number.checked_ilog10().unwrap_or(0) as usize + 2
 }
 
+fn item_content(item: &ListItem) -> impl Iterator<Item = &Block> {
+    item.blocks
+        .iter()
+        .filter(|block| !matches!(block.kind, BlockKind::Blank))
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct ListLayout {
     pub(super) alternate_marker: bool,
@@ -30,6 +36,7 @@ pub(super) struct ListLayout {
     empty_item_minimum_indent: usize,
     opening_bullets: BulletRun,
     first_leading_limit: usize,
+    hanging: Option<HangingIndent>,
 }
 
 impl ListLayout {
@@ -187,8 +194,7 @@ pub(super) struct HangingIndent {
 impl HangingIndent {
     fn columns(self, tab: usize) -> usize {
         let base = usize::from(self.base);
-        tab.saturating_sub(base + alignment_padding(base, self.aligned, tab))
-            .min(3)
+        hanging_padding(base + alignment_padding(base, self.aligned, tab), tab)
     }
 }
 
@@ -283,7 +289,7 @@ impl MarkerLayout {
             .minimum_indent
             .saturating_sub(marker + padding)
             .min(limit);
-        let hanging = tab_width.saturating_sub(leading + marker + padding).min(3);
+        let hanging = hanging_padding(leading + marker + padding, tab_width);
         // A leading child list takes its hanging margin from the marker
         // padding. Other siblings need a separate continuation prefix.
         let (padding, continuation) = if self.starts_with_list {
@@ -423,6 +429,13 @@ impl<'a> Formatter<'a, '_, '_> {
             empty_item_minimum_indent,
             first_leading_limit,
             opening_bullets,
+            hanging: match container {
+                Container::Item(ItemLayout {
+                    continuation: Continuation::Hanging(indent),
+                    ..
+                }) if previous.is_some() => Some(indent),
+                _ => None,
+            },
         }
     }
 
@@ -465,7 +478,13 @@ impl<'a> Formatter<'a, '_, '_> {
                 (*self.tab_widths.start()).max(2)..=(*self.tab_widths.end()).min(max_marker + 4)
             {
                 let bit = 1 << width;
-                if parent_aligned & bit != 0 && self.is_aligned_list(list, number_at, width.into())
+                let margin = self.prefix_columns
+                    + block.list.hanging.map_or(0, |indent| {
+                        alignment_padding(usize::from(indent.base), indent.aligned, width.into())
+                            + indent.columns(width.into())
+                    });
+                if parent_aligned & bit != 0
+                    && self.is_aligned_list(list, number_at, width.into(), margin)
                 {
                     self.lists_aligned |= bit;
                 }
@@ -502,12 +521,9 @@ impl<'a> Formatter<'a, '_, '_> {
                 list.items
                     .iter()
                     .rposition(|item| {
-                        item.blocks
-                            .iter()
-                            .find(|b| !matches!(b.kind, BlockKind::Blank))
-                            .is_some_and(|first| {
-                                !needs_separate_marker(&item.blocks, first, self.document.source)
-                            })
+                        item_content(item).next().is_some_and(|first| {
+                            !needs_separate_marker(&item.blocks, first, self.document.source)
+                        })
                     })
                     .unwrap_or(0)
             });
@@ -550,9 +566,7 @@ impl<'a> Formatter<'a, '_, '_> {
             }
 
             let marker_len = source_marker_len(item);
-            let mut children = blocks
-                .iter()
-                .filter(|block| !matches!(block.kind, BlockKind::Blank));
+            let mut children = item_content(item);
             let first = children.next();
             let mut loose = blank_after;
             let mut adjacent_lists = false;
@@ -863,6 +877,7 @@ impl<'a> Formatter<'a, '_, '_> {
         list: &List,
         number_at: impl Fn(usize) -> u32,
         tab_width: usize,
+        margin: usize,
     ) -> bool {
         let marker_width = |index| ordered_marker_width(number_at(index));
         // Two markers reaching the same tab stop already form an aligned
@@ -880,43 +895,84 @@ impl<'a> Formatter<'a, '_, '_> {
                 return next_width == first_width;
             }
         }
+        let mut pending_alignment = false;
         for (index, item) in list.items.iter().enumerate() {
-            let width = marker_width(index);
-            let padding = 1 + extra_padding(width + 1, tab_width);
-            if padding == 1 {
+            let base = marker_width(index) + 1;
+            if extra_padding(base, tab_width) == 0 {
                 continue;
             }
-            let Some(first) = item
-                .blocks
-                .iter()
-                .find(|b| !matches!(b.kind, BlockKind::Blank))
-            else {
+            let Some(first) = item_content(item).next() else {
                 continue;
             };
             if matches!(first.kind, BlockKind::IndentedCode(_)) {
                 continue;
             }
-            let gap = self.text(item.marker.end..first.span().start);
+            let (start, column) = self.item_content_start(item, first);
+            // Count a physical newline once and include any tab partially
+            // consumed by the list prefix on the continuation line.
+            let gap = self.text(item.marker.end..start);
+            let gap = if gap.starts_with("\r\n") {
+                &gap[1..]
+            } else {
+                gap
+            };
             let padded = gap
                 .as_bytes()
                 .get(..2)
                 .is_some_and(|bytes| bytes.iter().all(u8::is_ascii_whitespace));
-            // A child list forces the outer marker to the first tab stop.
-            // Only an explicit gap on the marker line that can be carried
-            // over to another item can signal alignment on the next pass.
-            if matches!(first.kind, BlockKind::List(_))
-                && width + 1 < tab_width
-                && (list.items.len() == 1
-                    || !padded
-                    || gap.len() == padding
-                    || gap.contains(['\r', '\n']))
-            {
+            // Nested lists force this gap to the first tab stop. Its original
+            // padding can survive only on a later, unconstrained item.
+            let forced = hanging_padding(base, tab_width);
+            if matches!(first.kind, BlockKind::List(_)) && forced != 0 {
+                pending_alignment |=
+                    padded && gap.len() != forced + 1 && !gap.contains(['\r', '\n']);
                 continue;
             }
-            return padded;
+            if pending_alignment || padded {
+                return true;
+            }
+            // A leading indent can place content at a tab stop with just one
+            // separator. Ignore columns explained by the printed margin
+            // so that normalizing a parent cannot add alignment on reparse.
+            return column != margin + source_marker_len(item) + 1
+                && column.is_multiple_of(tab_width)
+                && list.items.get(index + 1).is_none_or(|next| {
+                    item_content(next)
+                        .next()
+                        .is_some_and(|block| self.item_content_start(next, block).1 == column)
+                });
         }
         false
     }
+
+    fn item_content_start(&self, item: &ListItem, first: &Block) -> (u32, usize) {
+        let line = first.lines[0];
+        let start = item.task.map_or_else(
+            || {
+                let text = self.text(line.content);
+                line.content.end - text.trim_start_matches([' ', '\t']).len() as u32
+            },
+            |task| task.marker.start,
+        );
+        // A task checkbox can occupy a row of its own that is no longer
+        // part of the paragraph's projected lines.
+        let column = if start < line.raw.start {
+            self.document.source[..start as usize]
+                .rsplit(['\r', '\n'])
+                .next()
+                .unwrap_or_default()
+                .len()
+        } else {
+            (start - line.raw.start) as usize
+        };
+        (start, column)
+    }
+}
+
+// A hanging indent reaches at most the first tab stop. Alignment can
+// instead target any tab stop that fits the marker's padding budget.
+fn hanging_padding(base: usize, tab_width: usize) -> usize {
+    tab_width.saturating_sub(base).min(3)
 }
 
 fn alignment_padding(base: usize, aligned: u16, tab_width: usize) -> usize {
@@ -1018,11 +1074,7 @@ fn minimum_list_indent_before(
     {
         // A single-item list may itself need leading spaces to clear a code
         // block. Keep those spaces outside the preceding item's body.
-        let padding = match item
-            .blocks
-            .iter()
-            .find(|b| !matches!(b.kind, BlockKind::Blank))
-        {
+        let padding = match item_content(item).next() {
             Some(first) if first.preserved_indented_code(source).is_some() => 1,
             _ => 4,
         };
