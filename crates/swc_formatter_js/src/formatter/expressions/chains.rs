@@ -26,7 +26,7 @@ use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
-    document::{ConditionTarget, Fragment, GroupId, NeutralFragment, Writer, record},
+    document::{ConditionTarget, Fragment, GroupId, IndentFit, NeutralFragment, Writer, record},
 };
 
 pub(super) enum FluentChainEligibility {
@@ -64,16 +64,18 @@ impl ChainHeadEnd {
 enum ChainHeadMerge {
     Separate,
     Attach,
+    /// A statement identifier may occupy at most one continuation indent.
+    WithinIndent(IndentFit),
     /// The first computed lookup immediately follows the root expression.
     BareComputed,
 }
 
 impl ChainHeadMerge {
-    fn joins(self, groups: usize, head: ExprData) -> bool {
+    fn for_groups(self, groups: usize, head: ExprData) -> Self {
         match self {
-            Self::Separate => false,
-            Self::Attach => true,
-            Self::BareComputed => groups <= 2 || atomic_chain_head(head),
+            Self::BareComputed if groups <= 2 || atomic_chain_head(head) => Self::Attach,
+            Self::BareComputed => Self::Separate,
+            other => other,
         }
     }
 }
@@ -286,7 +288,7 @@ struct ChainHead<'ast> {
     expression: Expr,
     context: ExpressionContext<'ast>,
     has_comments: bool,
-    attach: bool,
+    root_merge: ChainHeadMerge,
     prepared: Option<PreparedChainHead<'ast>>,
 }
 
@@ -356,15 +358,7 @@ impl ChainSeparator {
         self.empty_line == ChainEmptyLine::Required
     }
 
-    fn write(self, expanded: bool, writer: &mut Writer<'_>) {
-        self.write_with(writer, |writer| {
-            if expanded {
-                writer.hard_line();
-            }
-        });
-    }
-
-    fn write_with(self, writer: &mut Writer<'_>, default: impl FnOnce(&mut Writer<'_>)) {
+    fn write_with<'ast>(self, writer: &mut Writer<'ast>, default: impl FnOnce(&mut Writer<'ast>)) {
         match self.gap {
             CommentGap::LineComment => {
                 writer.hard_line();
@@ -446,7 +440,6 @@ struct ChainGroups<'ast> {
 }
 
 enum ChainLayout<'ast> {
-    Compact,
     Expanded,
     SourceExpanded,
     Shared(NeutralFragment<'ast>),
@@ -469,25 +462,78 @@ impl<'ast> ChainGroups<'ast> {
         head_frame: MemberCalleeFrame<'ast>,
         writer: &mut Writer<'ast>,
     ) -> bool {
-        let merge_head = merge_head.joins(self.tail.len() + 1, head_data)
-            && !self.head.facts.has_boundary_comments
+        let merge_head = if !self.head.facts.has_boundary_comments
             && self.tail.first().is_some_and(|group| {
                 !group.facts.has_boundary_comments && !group.facts.source_break
+            }) {
+            merge_head.for_groups(self.tail.len() + 1, head_data)
+        } else {
+            ChainHeadMerge::Separate
+        };
+        let compact = |writer: &mut Writer<'ast>| {
+            writer.group(false, |writer| write_compact(self, writer));
+        };
+        if self.compact(merge_head == ChainHeadMerge::Attach) {
+            compact(writer);
+            return true;
+        }
+
+        if let ChainHeadMerge::WithinIndent(fit) = merge_head
+            && self.compact(true)
+        {
+            // With two calls, attachment can change the entire layout.
+            let attached = record(writer, compact);
+            let separate = record(writer, |writer| {
+                self.write_long(ChainHeadMerge::Separate, arguments, head_frame, writer);
             });
-        match self.layout(merge_head, arguments) {
-            ChainLayout::Compact => {
-                writer.group(false, |writer| write_compact(self, writer));
-                return true;
-            }
+            fit.write(writer, attached, separate);
+        } else {
+            self.write_long(merge_head, arguments, head_frame, writer);
+        }
+        false
+    }
+
+    fn compact(&self, merge_head: bool) -> bool {
+        // A short chain has one shared layout even when an argument's own
+        // collection group breaks. Its new source shape must not change the
+        // chain's strategy on the next pass.
+        short_chain(self.tail.len() + 1, merge_head)
+            && !self.head.facts.source_break
+            && !self.tail.iter().any(|group| group.facts.source_break)
+    }
+
+    fn write_long(
+        &mut self,
+        merge_head: ChainHeadMerge,
+        arguments: ChainArgumentLayout,
+        head_frame: MemberCalleeFrame<'ast>,
+        writer: &mut Writer<'ast>,
+    ) {
+        match self.layout(arguments) {
             ChainLayout::Expanded => {
-                writer.group(false, |writer| {
-                    write_expanded(self, merge_head, head_frame, writer)
+                // Both indent choices expand the chain. Request the break once
+                // so attaching the first call keeps the same parent break effect.
+                writer.group(true, |writer| {
+                    writer.write_fragment(self.head.doc);
+                    write_tail(
+                        self,
+                        merge_head,
+                        head_frame,
+                        Writer::hard_line_without_break_parent,
+                        writer,
+                    );
                 });
             }
             ChainLayout::SourceExpanded => {
                 writer.group(true, |writer| {
-                    write_group(&self.head, false, writer);
-                    write_breakable_tail(self, merge_head, writer);
+                    writer.write_fragment(self.head.doc);
+                    write_tail(
+                        self,
+                        merge_head,
+                        MemberCalleeFrame::Inline,
+                        Writer::soft_line,
+                        writer,
+                    );
                 });
             }
             ChainLayout::Shared(head) => {
@@ -522,21 +568,9 @@ impl<'ast> ChainGroups<'ast> {
                 }
             }
         }
-        false
     }
 
-    fn layout(&self, merge_head: bool, arguments: ChainArgumentLayout) -> ChainLayout<'ast> {
-        let short_chain = short_chain(self.tail.len() + 1, merge_head);
-        // A short chain has one shared layout even when an argument's own
-        // collection group breaks. Its new source shape must not change the
-        // chain's strategy on the next pass.
-        if short_chain
-            && !self.head.facts.source_break
-            && !self.tail.iter().any(|group| group.facts.source_break)
-        {
-            return ChainLayout::Compact;
-        }
-
+    fn layout(&self, arguments: ChainArgumentLayout) -> ChainLayout<'ast> {
         if self.head.facts.source_break || matches!(arguments, ChainArgumentLayout::Complex) {
             return ChainLayout::Expanded;
         }
@@ -809,9 +843,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         return None;
                     }
                     let head = prefix.leading;
-                    let attach = self.chain_head_attaches(data, ExpressionPosition::Nested);
+                    let root = self.chain_root_merge(data, ExpressionPosition::Nested);
                     let merge = !prefix.atomic_call
-                        && self.merge_chain_head(head.end, head.pending_computed, attach)
+                        && self.merge_chain_head(head.end, head.pending_computed, root)
                             != ChainHeadMerge::Separate;
                     return Some(if short_chain(grouping.groups, merge) {
                         RhsCallChainOwnership::Compact
@@ -907,27 +941,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn chain_head_attaches(&self, data: ExprData, position: ExpressionPosition) -> bool {
+    fn chain_root_merge(&self, data: ExprData, position: ExpressionPosition) -> ChainHeadMerge {
         match data {
-            ExprData::ThisExpression(_) => true,
+            ExprData::ThisExpression(_) => ChainHeadMerge::Attach,
             ExprData::IdentifierReference(identifier) => {
                 let name = self.ast.get_utf8(identifier.name(self.ast));
-                // Prettier compares JavaScript string length with one indent.
-                factory_name(name)
-                    || matches!(position, ExpressionPosition::Statement(_))
-                        && name
-                            .encode_utf16()
-                            .nth(usize::from(self.options.indent_width.value()))
-                            .is_none()
+                if factory_name(name) {
+                    ChainHeadMerge::Attach
+                } else if matches!(position, ExpressionPosition::Statement(_)) {
+                    IndentFit::for_name(name)
+                        .map_or(ChainHeadMerge::Separate, ChainHeadMerge::WithinIndent)
+                } else {
+                    ChainHeadMerge::Separate
+                }
             }
-            _ => false,
+            _ => ChainHeadMerge::Separate,
         }
     }
 
-    fn merge_chain_head(&self, end: ChainHeadEnd, computed: bool, attach: bool) -> ChainHeadMerge {
+    fn merge_chain_head(
+        &self,
+        end: ChainHeadEnd,
+        computed: bool,
+        root: ChainHeadMerge,
+    ) -> ChainHeadMerge {
         match end {
             ChainHeadEnd::Root if computed => ChainHeadMerge::BareComputed,
-            ChainHeadEnd::Root if attach => ChainHeadMerge::Attach,
+            ChainHeadEnd::Root => root,
             ChainHeadEnd::Named(name)
                 if computed || factory_name(self.ast.get_utf8(name.name(self.ast))) =>
             {
@@ -1446,7 +1486,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .is_some_and(|head| head.has_comments)
             || !self.comments.in_range(chain.head.span(self.ast)).is_empty();
         let head_data = self.ast.expr_data(chain.head);
-        let head_attach = self.chain_head_attaches(head_data, context.position);
+        let root_merge = self.chain_root_merge(head_data, context.position);
         let operation_head = chain.operation_head.take();
         if let Some((_, head)) = &operation_head {
             self.comments.claim(head.comments)?;
@@ -1479,7 +1519,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     expression: chain.head,
                     context: chain.head_context,
                     has_comments: head_comments,
-                    attach: head_attach,
+                    root_merge,
                     prepared: chain.prepared_head,
                 },
                 &mut source,
@@ -1488,12 +1528,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source.head_argument_frame = MemberCalleeFrame::Inline;
             // Merging the head leaves at most two groups in a short chain. Source
             // boundaries may split those groups, but already require expansion.
-            if merge_head != ChainHeadMerge::Separate && chain.groups <= 3 {
-                source.argument_layout = if merge_head.joins(chain.groups, head_data) {
-                    ChainArgumentLayout::Short
-                } else {
-                    ChainArgumentLayout::ByWidth
-                };
+            if chain.groups <= 3 {
+                if merge_head.for_groups(chain.groups, head_data) == ChainHeadMerge::Attach {
+                    source.argument_layout = ChainArgumentLayout::Short;
+                } else if merge_head == ChainHeadMerge::BareComputed {
+                    source.argument_layout = ChainArgumentLayout::ByWidth;
+                }
             }
             let mut tail = Vec::with_capacity(chain.groups - 1);
             while source.pending.is_some() || source.parts.peek().is_some() {
@@ -1743,7 +1783,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !call_head
             && !head.has_comments
         {
-            self.merge_chain_head(end, pending.member.source.is_computed(), head.attach)
+            self.merge_chain_head(end, pending.member.source.is_computed(), head.root_merge)
         } else {
             ChainHeadMerge::Separate
         };
@@ -1824,7 +1864,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         facts.source_break |= member.source_break();
         if !boundary_outside {
             self.format_member_trailing(&member.boundary, writer)?;
-            member.separator.write(false, writer);
+            member.separator.write_with(writer, |_| {});
         }
         self.format_member_access(&member.member.source, member.boundary, writer)
     }
@@ -1901,95 +1941,102 @@ fn factory_name(name: &str) -> bool {
         || !name.is_empty() && name.bytes().all(|byte| byte == b'_' || byte == b'$')
 }
 
-fn write_group_boundary<'ast>(group: &ChainGroup<'ast>, expanded: bool, writer: &mut Writer<'ast>) {
+fn write_group<'ast>(
+    group: &ChainGroup<'ast>,
+    line: impl FnOnce(&mut Writer<'ast>),
+    writer: &mut Writer<'ast>,
+) {
     if let Some(boundary) = group.before {
         // The next member owns the preceding receiver's trailing comments.
         // Entering the shared indent affects any source lines in that run.
         if let Some(trailing) = boundary.trailing {
             writer.write_fragment(trailing);
         }
-        boundary.separator.write(expanded, writer);
+        boundary.separator.write_with(writer, line);
     }
-}
-
-fn write_group_contents<'ast>(group: &ChainGroup<'ast>, writer: &mut Writer<'ast>) {
     writer.write_fragment(group.doc);
 }
 
-fn write_group<'ast>(group: &ChainGroup<'ast>, expanded: bool, writer: &mut Writer<'ast>) {
-    write_group_boundary(group, expanded, writer);
-    write_group_contents(group, writer);
-}
-
 fn write_compact<'ast>(groups: &ChainGroups<'ast>, writer: &mut Writer<'ast>) {
-    write_group(&groups.head, false, writer);
+    writer.write_fragment(groups.head.doc);
     for group in &groups.tail {
-        write_group(group, false, writer);
+        write_group(group, |_| {}, writer);
     }
 }
 
 fn write_expanded<'ast>(
     groups: &ChainGroups<'ast>,
-    merge_head: bool,
+    merge_head: ChainHeadMerge,
     frame: MemberCalleeFrame<'ast>,
     writer: &mut Writer<'ast>,
 ) {
-    write_group(&groups.head, true, writer);
-    let tail = if merge_head && let Some((first, remaining)) = groups.tail.split_first() {
-        write_group_boundary(first, false, writer);
-        write_group_contents(first, writer);
-        remaining
-    } else {
-        &groups.tail
-    };
-    if groups.has_head_empty_line(merge_head) {
-        writer.hard_line();
-    }
-    frame.write_chain_tail(writer, |writer| {
-        for group in tail {
-            write_group(group, true, writer);
-        }
-    });
+    writer.write_fragment(groups.head.doc);
+    write_tail(groups, merge_head, frame, Writer::hard_line, writer);
 }
 
 fn write_shared<'ast>(
     groups: &ChainGroups<'ast>,
     head: NeutralFragment<'ast>,
-    merge_head: bool,
+    merge_head: ChainHeadMerge,
     writer: &mut Writer<'ast>,
 ) {
     // A neutral head and local call scopes share their flat render view. Each
     // segment keeps its own scope when the chain's separators expand.
     writer.write_neutral_fragment(head);
-    write_breakable_tail(groups, merge_head, writer);
+    write_tail(
+        groups,
+        merge_head,
+        MemberCalleeFrame::Inline,
+        Writer::soft_line,
+        writer,
+    );
 }
 
-fn write_breakable_tail<'ast>(
+fn write_tail<'ast>(
     groups: &ChainGroups<'ast>,
-    merge_head: bool,
+    merge_head: ChainHeadMerge,
+    frame: MemberCalleeFrame<'ast>,
+    line: impl Fn(&mut Writer<'ast>) + Copy,
     writer: &mut Writer<'ast>,
 ) {
-    let tail = if merge_head && let Some((first, remaining)) = groups.tail.split_first() {
-        write_group_boundary(first, false, writer);
-        write_group_contents(first, writer);
-        remaining
-    } else {
-        &groups.tail
+    let Some((first, rest)) = groups.tail.split_first() else {
+        return;
     };
-    if groups.has_head_empty_line(merge_head) {
-        writer.soft_line();
-    }
-    writer.indent(|writer| {
+    let attach = |writer: &mut Writer<'ast>| {
+        write_group(first, |_| {}, writer);
+        if groups.has_head_empty_line(true) {
+            line(writer);
+        }
+    };
+    let separate = |writer: &mut Writer<'ast>| {
+        if groups.has_head_empty_line(false) {
+            line(writer);
+        }
+    };
+    let tail = match merge_head {
+        ChainHeadMerge::Attach => {
+            attach(writer);
+            rest
+        }
+        ChainHeadMerge::WithinIndent(fit) => {
+            // Only the first call changes its indentation. The rest of the
+            // chain has one representation regardless of the prefix length.
+            let attached = record(writer, attach);
+            let detached = record(writer, |writer| {
+                separate(writer);
+                frame.write_chain_tail(writer, |writer| write_group(first, line, writer));
+            });
+            fit.write(writer, attached, detached);
+            rest
+        }
+        ChainHeadMerge::Separate | ChainHeadMerge::BareComputed => {
+            separate(writer);
+            &groups.tail[..]
+        }
+    };
+    frame.write_chain_tail(writer, |writer| {
         for group in tail {
-            if let Some(boundary) = group.before {
-                if let Some(trailing) = boundary.trailing {
-                    writer.write_fragment(trailing);
-                }
-                boundary
-                    .separator
-                    .write_with(writer, |writer| writer.soft_line());
-            }
-            write_group_contents(group, writer);
+            write_group(group, line, writer);
         }
     });
 }

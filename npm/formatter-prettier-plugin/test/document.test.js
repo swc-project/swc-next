@@ -130,6 +130,29 @@ test("indentation choices select one branch at the Prettier boundary", () => {
   assert.equal(render(buffer, 4), "x\ny");
 });
 
+test("unused indentation branches do not trigger a layout trial", () => {
+  const branch = [31, 4, 64, ...word(1), ...word(2)];
+  const measured = [36, ...word(1), ...word(1), ...word(1), ...word(3)];
+  const buffer = document(
+    "yn",
+    [28, ...branch, 28],
+    text(0),
+    measured,
+    text(1),
+  );
+  const { doc } = decodeDoc(buffer, {
+    tabWidth: 4,
+    get printWidth() {
+      assert.fail("measured a discarded branch");
+    },
+  });
+  assert.equal(
+    printer.printDocToString(doc, { printWidth: 80 }).cursorNodeText,
+    "y",
+  );
+  assert.equal(render(buffer, 2), "n");
+});
+
 test("measured choices preserve document cursors and ignore unused groups", () => {
   const choice = (id) => [36, ...word(1), ...word(id), ...word(1), ...word(2)];
   const group = [3, 0, ...word(1), ...text(2), 2, 0, ...text(3), 17, 3];

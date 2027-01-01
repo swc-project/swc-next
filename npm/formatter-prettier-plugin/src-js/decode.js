@@ -250,14 +250,7 @@ export function decodeDoc(buffer, options = {}, labels = []) {
   const context = { text, group, tabWidth, useTabs, label };
   const trial = tracked ? new LayoutTrial(fragments.length) : undefined;
   const docs = build(view, fragments, order, context, trial);
-  if (trial) {
-    trial.resolve(docs[0], group, {
-      tabWidth,
-      useTabs,
-      printWidth: options.printWidth ?? 80,
-      endOfLine: "lf",
-    });
-  }
+  trial?.resolve(docs[0], context, options);
   return { doc: docs[0], labelData, fragments: docs };
 }
 
@@ -368,8 +361,7 @@ function contents(frame) {
 // line fixes both the next column and the end of the preceding fit probe.
 // Only documents with measured choices need to track these positions.
 class LayoutTrial {
-  requested = new Set();
-  slots = [];
+  slots = new Map();
 
   constructor(count) {
     this.fragments = new Uint8Array(count);
@@ -382,7 +374,7 @@ class LayoutTrial {
 
   slot(draft, final, ids) {
     const value = [draft];
-    this.slots.push({ value, final, ids });
+    this.slots.set(value, { final, ids });
     return value;
   }
 
@@ -408,7 +400,7 @@ class LayoutTrial {
     return parts.length === doc.length ? doc : this.slot(parts, doc);
   }
 
-  resolve(root, group, options) {
+  resolve(root, { group, tabWidth, useTabs }, options) {
     // Prettier propagates breaks in place. Save only the groups in the
     // projected document, before restoring the omitted parts.
     const groups = new Map();
@@ -417,10 +409,25 @@ class LayoutTrial {
       if (groups.has(doc)) return false;
       groups.set(doc, doc.break);
     };
-    utils.traverseDoc(root, remember, undefined, true);
+    // Both indentation branches were decoded and validated. Only choices
+    // reachable from the selected Doc can request a measurement.
+    const requested = new Set();
+    const collect = (doc) => {
+      if (!Array.isArray(doc)) return remember(doc);
+      const ids = this.slots.get(doc)?.ids;
+      if (ids) for (const id of ids) requested.add(id);
+    };
+    utils.traverseDoc(root, collect, undefined, true);
 
-    const measured = this.measure(root, group, options);
-    for (const { value, final, ids } of this.slots) {
+    const measured = requested.size
+      ? this.measure(root, group, requested, {
+          tabWidth,
+          useTabs,
+          printWidth: options.printWidth ?? 80,
+          endOfLine: "lf",
+        })
+      : new Set();
+    for (const [value, { final, ids }] of this.slots) {
       if (ids) {
         if (!ids.some((id) => measured.has(id))) continue;
         // The selected alternative can use the same IDs on different groups.
@@ -435,10 +442,10 @@ class LayoutTrial {
     }
   }
 
-  measure(root, group, options) {
+  measure(root, group, requested, options) {
     // Prettier keeps its group modes private. Collect just the requested
     // choices past a line boundary, outside the measured text.
-    const decisions = Array.from(this.requested, (id) =>
+    const decisions = Array.from(requested, (id) =>
       b.ifBreak(`${id},`, "", { groupId: group(id) }),
     );
     const { cursorNodeText } = printer.printDocToString(
@@ -532,7 +539,6 @@ function build(view, fragments, order, context, trial) {
       case 36:
         if (entryDocs.has(docs[second]) || entryDocs.has(docs[third]))
           throw invalid();
-        for (const id of first) trial.requested.add(id);
         trial.mark(current);
         append(trial.slot(docs[third], docs[second], first));
         break;
