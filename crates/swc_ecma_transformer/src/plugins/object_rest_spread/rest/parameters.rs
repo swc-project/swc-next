@@ -44,11 +44,9 @@ impl Rest {
         if let NodeKindData::FunctionBody(block) = ctx.ast.kind_data(body) {
             let environment = environment::Environment::for_parameters(params, ctx);
             if generator || asynchronous && environment.needs_scope {
-                self.isolated = true;
                 eager = Some(environment.copies);
             } else if environment.needs_scope {
                 environment.isolate(block, ctx);
-                self.isolated = true;
             }
         }
         // A default can capture a later binding. Initialize the whole non-simple

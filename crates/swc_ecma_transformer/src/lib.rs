@@ -1,9 +1,8 @@
 //! Lower JavaScript, TypeScript and JSX in place on a shared syntax tree.
 //!
 //! Describe the syntax the target can run with [`TransformerOptions::supported`].
-//! [Prepare](Transformer::prepare) the tree before binding it.
-//! Use [`Transformer::transform_for_emit`] for code generation or
-//! [`Transformer::transform`] for further analysis.
+//! [Prepare](Transformer::prepare) the tree before binding it, then pass
+//! the bound tree to [`Transformer::transform`].
 //!
 //! Here the target supports `??` but needs `??=` lowered.
 //!
@@ -26,8 +25,8 @@
 //! if let Some(transformer) = Transformer::prepare(&mut ast, &options) {
 //!     let input = analyze(&mut ast, Default::default());
 //!     assert!(input.diagnostics.is_empty());
-//!     let diagnostics = transformer.transform_for_emit(input.semantic);
-//!     assert!(diagnostics.is_empty());
+//!     let result = transformer.transform(input.semantic);
+//!     assert!(result.diagnostics.is_empty());
 //! }
 //! let code = generate(&ast, Default::default()).code;
 //! assert!(code.contains("??"));
@@ -35,7 +34,7 @@
 //! ```
 
 use swc_next_ecma_ast::{AstCtx, Diagnostic};
-use swc_next_ecma_semantic::{AnalyzeOptions, ScopeModel, Semantic, SemanticAst, analyze};
+use swc_next_ecma_semantic::{AnalyzeOptions, Semantic, SemanticAst, analyze};
 
 pub mod assumptions;
 #[cfg(feature = "checks")]
@@ -138,9 +137,8 @@ impl TransformerOptions {
 }
 
 /// Result of [`Transformer::transform`]. The caller retains the mutated AST.
-pub struct TransformerReturn<'a> {
-    /// Scopes, symbols and references for subsequent consumers of this tree.
-    pub semantic: ScopeModel<'a>,
+#[derive(Debug, Default)]
+pub struct TransformerReturn {
     /// Diagnostics from lowering. Keep parser and analysis diagnostics separately.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -159,8 +157,8 @@ impl<'o> Transformer<'o> {
     ///
     /// Returns `None` if preparation completed all required rewrites. Run
     /// semantic analysis independently when diagnostics are requested. Pass
-    /// the same program to [`Self::transform`] or [`Self::transform_for_emit`]
-    /// without changing its syntax in between.
+    /// the same program to [`Self::transform`] without changing its syntax
+    /// in between.
     pub fn prepare(ast: &mut AstCtx<'_>, options: &'o TransformerOptions) -> Option<Self> {
         let lowering = options.lowering();
         let convert_modules = options.module.format != ModuleFormat::Preserve && ast.is_module();
@@ -175,32 +173,14 @@ impl<'o> Transformer<'o> {
         required.then_some(Self { options, syntax })
     }
 
-    /// Lower the program and return a scope model for the resulting tree.
-    /// Replacing scopes can require a fresh analysis. The caller can use the
-    /// mutated tree again once this function returns.
+    /// Lower the program in place and return diagnostics. The input bindings
+    /// are consumed during lowering. Run [`analyze`] again if a later stage
+    /// needs semantic information for the transformed tree.
     pub fn transform<'ast>(
         self,
         analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
-    ) -> TransformerReturn<'ast> {
-        self.run(analyzed, true)
-    }
-
-    /// Lower the program and return diagnostics. Rewrites such as a module
-    /// wrapper can replace the root scope. Emitting code alone lets the
-    /// caller skip rebuilding [`TransformerReturn::semantic`] for that scope.
-    pub fn transform_for_emit<'ast>(
-        self,
-        analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
-    ) -> Vec<Diagnostic> {
-        self.run(analyzed, false).diagnostics
-    }
-
-    fn run<'ast>(
-        self,
-        analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
-        output_model: bool,
-    ) -> TransformerReturn<'ast> {
-        Driver::new(self).transform(TransformInput::new(analyzed), output_model)
+    ) -> TransformerReturn {
+        Driver::new(self).transform(TransformInput::new(analyzed))
     }
 }
 

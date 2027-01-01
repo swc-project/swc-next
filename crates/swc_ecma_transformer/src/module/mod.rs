@@ -83,10 +83,10 @@ pub(crate) fn convert<'a>(
     options: &TransformerOptions,
     jsx_imports: &[SymbolId],
     ctx: &mut Context<'_, 'a>,
-) -> bool {
+) {
     let format = options.module.format;
     if format == ModuleFormat::Preserve || !ctx.ast.is_module() {
-        return false;
+        return;
     }
     if let Some(span) = ctx.state.module_await
         && format != ModuleFormat::SystemJs
@@ -95,7 +95,7 @@ pub(crate) fn convert<'a>(
             "Top-level await requires preserved modules or SystemJS output",
             span,
         ));
-        return false;
+        return;
     }
     let program = ctx.ast.root_program();
     let start = factory::start(program, ctx.ast);
@@ -137,6 +137,4 @@ pub(crate) fn convert<'a>(
         ModuleFormat::Preserve => unreachable!(),
     };
     ctx.ast.set_source_metadata(kind, ctx.ast.lang());
-    ctx.index_allocations();
-    true
 }

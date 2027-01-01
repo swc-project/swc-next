@@ -686,7 +686,7 @@ transform_benchmark! {
         let transformer = Transformer::prepare(ast, &options).unwrap();
         let analyzed = analyze(ast, AnalyzeOptions::default());
         debug_assert!(analyzed.diagnostics.is_empty());
-        let diagnostics = transformer.transform_for_emit(analyzed.semantic);
+        let diagnostics = transformer.transform(analyzed.semantic).diagnostics;
         debug_assert!(diagnostics.is_empty(), "{diagnostics:?}");
         black_box(diagnostics)
     }

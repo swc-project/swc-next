@@ -33,7 +33,6 @@ crate::checks::feature_checks! {
 #[derive(Default)]
 pub(crate) struct Resources {
     frames: Vec<Frame>,
-    changed: bool,
 }
 
 struct Frame {
@@ -45,10 +44,6 @@ struct Frame {
 }
 
 impl Resources {
-    pub(crate) fn changed(&self) -> bool {
-        self.changed
-    }
-
     pub(crate) fn declaration(
         &mut self,
         node: VariableDeclaration,
@@ -87,7 +82,6 @@ impl Resources {
                 .unwrap_or(parent),
             _ => parent,
         };
-        self.changed = true;
         if self.frames.last().is_none_or(|frame| frame.owner != owner) {
             self.frames.push(Frame::new(owner, node.node_id(), ctx));
         }

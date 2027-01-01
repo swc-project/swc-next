@@ -19,7 +19,6 @@ mod statements;
 
 pub(crate) struct Rest {
     patterns: FxHashMap<NodeId, FeatureSet>,
-    pub(crate) isolated: bool,
     no_symbols: bool,
     prune_unused: bool,
 }
@@ -39,7 +38,6 @@ impl Rest {
                 .is_some_and(|decorators| decorators.metadata);
         Self {
             patterns: FxHashMap::default(),
-            isolated: false,
             no_symbols: options
                 .assumptions
                 .contains(Assumptions::OBJECT_REST_NO_SYMBOLS),

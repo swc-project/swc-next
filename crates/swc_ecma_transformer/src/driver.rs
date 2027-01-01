@@ -98,11 +98,7 @@ impl<'o, 'a> Driver<'o, 'a> {
         }
     }
 
-    pub(crate) fn transform(
-        &mut self,
-        mut input: TransformInput<'_, 'a>,
-        output_model: bool,
-    ) -> TransformerReturn<'a>
+    pub(crate) fn transform(&mut self, mut input: TransformInput<'_, 'a>) -> TransformerReturn
     where
         'a: 'o,
     {
@@ -152,31 +148,11 @@ impl<'o, 'a> Driver<'o, 'a> {
             )));
         }
         let _ = program.traverse_mut_with(self, &mut ctx);
-        let converted = crate::module::convert(self.options, &jsx.imports, &mut ctx);
+        crate::module::convert(self.options, &jsx.imports, &mut ctx);
         jsx.preserve_header(program, ctx.ast);
         TransformCtx::new(&mut ctx).finish();
-        let TransformerState {
-            mut semantic,
-            diagnostics,
-            ..
-        } = ctx.state;
-        if output_model
-            && (converted
-                || self.resources.as_ref().is_some_and(Resources::changed)
-                || self.rest.isolated)
-        {
-            let (_, rebuilt) = swc_next_ecma_semantic::analyze(&*ast, Default::default())
-                .semantic
-                .into_parts();
-            semantic = swc_next_ecma_semantic::ScopeModel::new(rebuilt);
-            #[cfg(test)]
-            {
-                self.reanalyses += 1;
-            }
-        }
         TransformerReturn {
-            semantic,
-            diagnostics,
+            diagnostics: ctx.state.diagnostics,
         }
     }
 }
@@ -1054,7 +1030,7 @@ mod tests {
         let analyzed = analyze(&mut ast, AnalyzeOptions::default());
         assert!(analyzed.diagnostics.is_empty());
         let mut driver = Driver::new(prepared);
-        driver.transform(TransformInput::new(analyzed.semantic), true);
+        driver.transform(TransformInput::new(analyzed.semantic));
         assert_eq!(driver.reanalyses, 0);
         driver.visits
     }

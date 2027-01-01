@@ -254,7 +254,7 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         if let Some(transformer) = transformer {
             output
                 .diagnostics
-                .extend(transformer.transform_for_emit(analyzed.semantic));
+                .extend(transformer.transform(analyzed.semantic).diagnostics);
         }
     }
 
