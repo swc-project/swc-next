@@ -511,8 +511,17 @@ impl<'ast> ChainGroups<'ast> {
     ) {
         match self.layout(arguments) {
             ChainLayout::Expanded => {
-                writer.group(false, |writer| {
-                    write_expanded(self, merge_head, head_frame, writer)
+                // Both indent choices expand the chain. Request the break once
+                // so attaching the first call keeps the same parent break effect.
+                writer.group(true, |writer| {
+                    writer.write_fragment(self.head.doc);
+                    write_tail(
+                        self,
+                        merge_head,
+                        head_frame,
+                        Writer::hard_line_without_break_parent,
+                        writer,
+                    );
                 });
             }
             ChainLayout::SourceExpanded => {
