@@ -91,7 +91,7 @@ impl TypeScriptLowerer<'_, '_> {
         for slot in cases.iter() {
             let case = self.ctx.ast.get_node_in_sub_range(slot);
             let list = case.consequent(self.ctx.ast);
-            if let Some(list) = self.lower_statement_list_in_current_scope(list) {
+            if let Some(list) = self.lower_statement_list_in_current_scope(list, 0) {
                 case.set_consequent(self.ctx.ast, list);
             }
         }
@@ -100,55 +100,56 @@ impl TypeScriptLowerer<'_, '_> {
     }
 
     pub(crate) fn enter_if_statement(&mut self, branch: IfStatement) {
-        let consequent = self.single_statement(branch.consequent(self.ctx.ast));
-        branch.set_consequent(self.ctx.ast, consequent);
-        if let Some(alternate) = branch.alternate(self.ctx.ast) {
-            let alternate = self.single_statement(alternate);
+        if let Some(consequent) = self.single_statement(branch.consequent(self.ctx.ast)) {
+            branch.set_consequent(self.ctx.ast, consequent);
+        }
+        if let Some(alternate) = branch.alternate(self.ctx.ast)
+            && let Some(alternate) = self.single_statement(alternate)
+        {
             branch.set_alternate(self.ctx.ast, Some(alternate));
         }
-        self.ctx.index_allocations();
     }
 
     pub(crate) fn enter_labeled_statement(&mut self, statement: LabeledStatement) {
-        let body = self.single_statement(statement.body(self.ctx.ast));
-        statement.set_body(self.ctx.ast, body);
-        self.ctx.index_allocations();
+        if let Some(body) = self.single_statement(statement.body(self.ctx.ast)) {
+            statement.set_body(self.ctx.ast, body);
+        }
     }
 
     pub(crate) fn enter_while_statement(&mut self, statement: WhileStatement) {
-        let body = self.single_statement(statement.body(self.ctx.ast));
-        statement.set_body(self.ctx.ast, body);
-        self.ctx.index_allocations();
+        if let Some(body) = self.single_statement(statement.body(self.ctx.ast)) {
+            statement.set_body(self.ctx.ast, body);
+        }
     }
 
     pub(crate) fn enter_do_while_statement(&mut self, statement: DoWhileStatement) {
-        let body = self.single_statement(statement.body(self.ctx.ast));
-        statement.set_body(self.ctx.ast, body);
-        self.ctx.index_allocations();
+        if let Some(body) = self.single_statement(statement.body(self.ctx.ast)) {
+            statement.set_body(self.ctx.ast, body);
+        }
     }
 
     pub(crate) fn enter_for_statement(&mut self, statement: ForStatement) {
-        let body = self.single_statement(statement.body(self.ctx.ast));
-        statement.set_body(self.ctx.ast, body);
-        self.ctx.index_allocations();
+        if let Some(body) = self.single_statement(statement.body(self.ctx.ast)) {
+            statement.set_body(self.ctx.ast, body);
+        }
     }
 
     pub(crate) fn enter_for_in_statement(&mut self, statement: ForInStatement) {
-        let body = self.single_statement(statement.body(self.ctx.ast));
-        statement.set_body(self.ctx.ast, body);
-        self.ctx.index_allocations();
+        if let Some(body) = self.single_statement(statement.body(self.ctx.ast)) {
+            statement.set_body(self.ctx.ast, body);
+        }
     }
 
     pub(crate) fn enter_for_of_statement(&mut self, statement: ForOfStatement) {
-        let body = self.single_statement(statement.body(self.ctx.ast));
-        statement.set_body(self.ctx.ast, body);
-        self.ctx.index_allocations();
+        if let Some(body) = self.single_statement(statement.body(self.ctx.ast)) {
+            statement.set_body(self.ctx.ast, body);
+        }
     }
 
     pub(crate) fn enter_with_statement(&mut self, statement: WithStatement) {
-        let body = self.single_statement(statement.body(self.ctx.ast));
-        statement.set_body(self.ctx.ast, body);
-        self.ctx.index_allocations();
+        if let Some(body) = self.single_statement(statement.body(self.ctx.ast)) {
+            statement.set_body(self.ctx.ast, body);
+        }
     }
 
     pub(crate) fn enter_class(&mut self, class: Class) {

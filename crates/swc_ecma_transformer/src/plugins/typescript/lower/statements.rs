@@ -1,7 +1,22 @@
 use super::TypeScriptLowerer;
 use swc_next_ecma_ast::{
-    DUMMY_SP, Decl, DeclData, GetSpan, ImportOrExportKind, Program, Stmt, StmtData, SubRange,
+    DUMMY_SP, Decl, DeclData, ExportAllDeclaration, ExportDefaultDeclaration,
+    ExportNamedDeclaration, GetSpan, ImportDeclaration, ImportOrExportKind, Program, Stmt,
+    StmtData, SubRange, TsEnumDeclaration, TsExportAssignment, TsImportEqualsDeclaration,
+    TsModuleDeclaration,
 };
+
+enum StatementAction {
+    Remove,
+    Enum(TsEnumDeclaration),
+    Namespace(TsModuleDeclaration),
+    ImportEquals(TsImportEqualsDeclaration),
+    Import(ImportDeclaration),
+    ExportNamed(ExportNamedDeclaration),
+    ExportDefault(ExportDefaultDeclaration),
+    ExportAll(ExportAllDeclaration),
+    ExportAssignment(TsExportAssignment),
+}
 
 pub(super) enum StatementExpansion {
     Remove,
@@ -68,15 +83,58 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         program.set_body(self.ast(), body);
     }
 
+    // Only changes to the statement itself matter here. Type annotations on
+    // ordinary declarations are removed by the shared walk over their children.
+    #[inline(always)]
+    fn statement_action(&self, statement: Stmt) -> Option<StatementAction> {
+        let ast = self.ast_ref();
+        match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration) => self.declaration_action(declaration),
+            StmtData::TsNamespaceExportDeclaration(_) => Some(StatementAction::Remove),
+            StmtData::ImportDeclaration(node) => Some(StatementAction::Import(node)),
+            StmtData::ExportNamedDeclaration(node) => Some(StatementAction::ExportNamed(node)),
+            StmtData::ExportDefaultDeclaration(node) => Some(StatementAction::ExportDefault(node)),
+            StmtData::ExportAllDeclaration(node) => Some(StatementAction::ExportAll(node)),
+            StmtData::TsExportAssignment(node) => Some(StatementAction::ExportAssignment(node)),
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    fn declaration_action(&self, declaration: Decl) -> Option<StatementAction> {
+        let ast = self.ast_ref();
+        match ast.decl_data(declaration) {
+            DeclData::VariableDeclaration(var) => {
+                var.declare(ast).then_some(StatementAction::Remove)
+            }
+            DeclData::Function(_) => None,
+            DeclData::Class(class) => class.declare(ast).then_some(StatementAction::Remove),
+            DeclData::TsFunction(_)
+            | DeclData::TsTypeAliasDeclaration(_)
+            | DeclData::TsInterfaceDeclaration(_)
+            | DeclData::TsGlobalDeclaration(_) => Some(StatementAction::Remove),
+            DeclData::TsEnumDeclaration(node) => Some(StatementAction::Enum(node)),
+            DeclData::TsModuleDeclaration(node) => Some(StatementAction::Namespace(node)),
+            DeclData::TsImportEqualsDeclaration(node) => Some(StatementAction::ImportEquals(node)),
+        }
+    }
+
+    #[inline(always)]
     pub(super) fn lower_statement_list(
         &mut self,
         statements: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
+        // Leave ordinary blocks alone. A later declaration may merge with
+        // a function before this position, so register the whole scope.
+        let start = statements.iter().position(|slot| {
+            self.statement_action(self.ast_ref().get_node_in_sub_range(slot))
+                .is_some()
+        })?;
         self.enter_binding_scope();
         if self.state.analysis.has_merged_runtime_bindings() {
             self.register_scope_runtime_bindings(statements);
         }
-        let lowered = self.lower_statement_list_in_current_scope(statements);
+        let lowered = self.lower_statement_list_in_current_scope(statements, start);
         self.exit_binding_scope();
         lowered
     }
@@ -84,11 +142,12 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     pub(super) fn lower_statement_list_in_current_scope(
         &mut self,
         statements: SubRange<Stmt>,
+        start: usize,
     ) -> Option<SubRange<Stmt>> {
         debug_assert!(!self.state.runtime_binding_scopes.is_empty());
 
         let mut lowered: Option<Vec<Stmt>> = None;
-        for (index, statement_id) in statements.iter().enumerate() {
+        for (index, statement_id) in statements.iter().enumerate().skip(start) {
             let statement = self.ast().get_node_in_sub_range(statement_id);
             if let Some(replacement) = self.lower_statement(statement) {
                 let output = lowered.get_or_insert_with(|| {
@@ -112,19 +171,22 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
 
     /// A branch, loop or label owns a single statement. An erased declaration
     /// needs an empty statement there and a runtime expansion can need a block.
-    pub(super) fn single_statement(&mut self, stmt: Stmt) -> Stmt {
+    #[inline(always)]
+    pub(super) fn single_statement(&mut self, stmt: Stmt) -> Option<Stmt> {
+        let action = self.statement_action(stmt)?;
+        self.expand_single_statement(stmt, action)
+    }
+
+    fn expand_single_statement(&mut self, stmt: Stmt, action: StatementAction) -> Option<Stmt> {
         use swc_next_ecma_semantic::scope::{ScopeFlags, ScopeKind};
-        if !stmt.is_declaration(self.ctx.ast) && !stmt.is_module_indicator(self.ctx.ast) {
-            return stmt;
-        }
         self.enter_binding_scope();
-        let expansion = self.lower_statement(stmt);
+        let expansion = self.apply_action(action, false);
         self.exit_binding_scope();
         let span = stmt.span(self.ctx.ast);
         let value = match expansion {
-            None => return stmt,
-            Some(StatementExpansion::Remove) => self.ctx.ast.stmt_empty_statement(span),
-            Some(StatementExpansion::Single(value)) => value,
+            None => None,
+            Some(StatementExpansion::Remove) => Some(self.ctx.ast.stmt_empty_statement(span)),
+            Some(StatementExpansion::Single(value)) => Some(value),
             Some(StatementExpansion::Pair(first, second)) => {
                 let body = self.ctx.ast.add_sub_range([first, second]);
                 let block = self.ctx.ast.stmt_block_statement(span, body);
@@ -134,27 +196,47 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                     self.ctx
                         .create_child_scope(outer, block.node_id(), ScopeKind::Block, flags);
                 self.ctx.adopt_unvisited_children(outer, scope);
-                block
+                Some(block)
             }
         };
-        self.ctx.inherits_comments(value, stmt)
+        let value = value.map(|value| self.ctx.inherits_comments(value, stmt));
+        self.ctx.index_allocations();
+        value
     }
 
     // None preserves the statement handle; children are still lowered in place.
+    #[inline(always)]
     pub(super) fn lower_statement(&mut self, statement: Stmt) -> Option<StatementExpansion> {
-        match self.ast_ref().stmt_data(statement) {
-            StmtData::Declaration(declaration) => {
-                return self.lower_declaration(declaration, false);
+        let action = self.statement_action(statement)?;
+        self.apply_action(action, false)
+    }
+
+    fn apply_action(
+        &mut self,
+        action: StatementAction,
+        exported: bool,
+    ) -> Option<StatementExpansion> {
+        match action {
+            StatementAction::Remove => return Some(StatementExpansion::Remove),
+            StatementAction::Enum(node) => return Some(self.lower_enum(node, exported)),
+            StatementAction::Namespace(node) => return Some(self.lower_namespace(node, exported)),
+            StatementAction::ImportEquals(node) => {
+                return Some(
+                    self.lower_import_equals(node, exported)
+                        .map_or(StatementExpansion::Remove, StatementExpansion::Single),
+                );
             }
-            StmtData::ImportDeclaration(import)
+            StatementAction::Import(import) => {
                 if import.import_kind(self.ast_ref()) == ImportOrExportKind::Type
-                    || (!self.state.defer_imports && !self.lower_import_declaration(import)) =>
-            {
-                return Some(StatementExpansion::Remove);
+                    || (!self.state.defer_imports && !self.lower_import_declaration(import))
+                {
+                    return Some(StatementExpansion::Remove);
+                }
             }
-            StmtData::ExportNamedDeclaration(export) => {
+            StatementAction::ExportNamed(export) => {
                 if let Some(declaration) = export.declaration(self.ast_ref())
-                    && let Some(expansion) = self.lower_declaration(declaration, true)
+                    && let Some(action) = self.declaration_action(declaration)
+                    && let Some(expansion) = self.apply_action(action, true)
                 {
                     return Some(expansion);
                 }
@@ -162,7 +244,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                     return Some(StatementExpansion::Remove);
                 }
             }
-            StmtData::ExportDefaultDeclaration(export) => {
+            StatementAction::ExportDefault(export) => {
                 let declaration = export.declaration(self.ast_ref());
                 if declaration
                     .as_expr(self.ast_ref())
@@ -176,13 +258,13 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                     return Some(StatementExpansion::Remove);
                 }
             }
-            StmtData::ExportAllDeclaration(export) => {
+            StatementAction::ExportAll(export) => {
                 if export.export_kind(self.ast_ref()) == ImportOrExportKind::Type {
                     return Some(StatementExpansion::Remove);
                 }
                 export.set_export_kind(self.ast(), ImportOrExportKind::Value);
             }
-            StmtData::TsExportAssignment(export) => {
+            StatementAction::ExportAssignment(export) => {
                 self.state.commonjs_assignment = !self.ctx.converts_modules();
                 if self.export_expression_is_erased(export.expression(self.ast_ref())) {
                     return Some(StatementExpansion::Remove);
@@ -191,35 +273,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                     return Some(StatementExpansion::Single(self.export_assignment(export)));
                 }
             }
-            StmtData::TsNamespaceExportDeclaration(_) => return Some(StatementExpansion::Remove),
-            _ => {}
         }
 
         None
-    }
-
-    fn lower_declaration(
-        &mut self,
-        declaration: Decl,
-        exported: bool,
-    ) -> Option<StatementExpansion> {
-        let ast = self.ast_ref();
-        match ast.decl_data(declaration) {
-            DeclData::VariableDeclaration(var) => {
-                var.declare(ast).then_some(StatementExpansion::Remove)
-            }
-            DeclData::Function(_) => None,
-            DeclData::Class(class) => class.declare(ast).then_some(StatementExpansion::Remove),
-            DeclData::TsFunction(_)
-            | DeclData::TsTypeAliasDeclaration(_)
-            | DeclData::TsInterfaceDeclaration(_)
-            | DeclData::TsGlobalDeclaration(_) => Some(StatementExpansion::Remove),
-            DeclData::TsEnumDeclaration(node) => Some(self.lower_enum(node, exported)),
-            DeclData::TsModuleDeclaration(node) => Some(self.lower_namespace(node, exported)),
-            DeclData::TsImportEqualsDeclaration(node) => Some(
-                self.lower_import_equals(node, exported)
-                    .map_or(StatementExpansion::Remove, StatementExpansion::Single),
-            ),
-        }
     }
 }
