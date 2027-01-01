@@ -40,6 +40,7 @@ pub(crate) struct TypeScript<'ast> {
 impl<'ast> TypeScript<'ast> {
     pub(crate) fn new(
         settings: &super::TypeScriptOptions,
+        syntax: super::Syntax,
         input: &mut TransformInput<'_, 'ast>,
         dependencies: FxHashSet<SymbolId>,
         decorators: Option<crate::DecoratorOptions>,
@@ -57,7 +58,14 @@ impl<'ast> TypeScript<'ast> {
             ast.clear_attached_comments();
             TypeScriptAnalysis::default()
         } else {
-            TypeScriptAnalysis::analyze(program, ast, &input.semantic, settings, dependencies)
+            TypeScriptAnalysis::analyze(
+                program,
+                ast,
+                &input.semantic,
+                settings,
+                syntax,
+                dependencies,
+            )
         };
         Self {
             verbatim_module_syntax: settings.verbatim_module_syntax,

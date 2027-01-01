@@ -14,6 +14,23 @@ mod options;
 pub(crate) use lower::TypeScript;
 pub use options::{JsxImportOptions, TypeScriptOptions};
 
+bitflags::bitflags! {
+    /// File-wide reasons for inspecting a statement list or an expression.
+    #[derive(Clone, Copy, Default)]
+    pub(crate) struct Syntax: u8 {
+        // Namespaces and enums also introduce expression rewrites. Import
+        // aliases can refer to those declarations in the runtime plan.
+        const RUNTIME_DECLARATION = 1 << 0;
+        const ERASABLE_DECLARATION = 1 << 1;
+        const EXPRESSION_WRAPPER = 1 << 2;
+        const PARAMETER_PROPERTY = 1 << 3;
+        const TYPE_ARGUMENTS = 1 << 4;
+
+        const STATEMENTS = Self::RUNTIME_DECLARATION.bits() | Self::ERASABLE_DECLARATION.bits();
+        const EXPRESSIONS = Self::RUNTIME_DECLARATION.bits() | Self::EXPRESSION_WRAPPER.bits();
+    }
+}
+
 #[cfg(feature = "checks")]
 pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
     use swc_next_ecma_ast::{ImportOrExportKind, NodeKind as K, NodeKindData as N, NodeKindSet};

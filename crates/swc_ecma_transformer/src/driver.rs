@@ -26,7 +26,8 @@ use crate::{
         explicit_resource_management::Resources,
         exponentiation, export_namespace_from, logical_assignment, nested_rest_binding,
         nullish_coalescing, object_rest_spread, optional_catch_binding, optional_chaining,
-        polyfill, react, regexp, template_literal_revision, typescript,
+        polyfill, react, regexp, template_literal_revision,
+        typescript::{self, Syntax as TsSyntax},
     },
 };
 
@@ -106,6 +107,7 @@ impl<'o, 'a> Driver<'o, 'a> {
         self.typescript = self.options.typescript.as_ref().map(|settings| {
             Box::new(typescript::TypeScript::new(
                 settings,
+                self.syntax.typescript,
                 &mut input,
                 dependencies,
                 self.decorators,
@@ -176,10 +178,12 @@ impl<'o, 'a> Driver<'o, 'a> {
 // Forward hooks owned solely by TypeScript. Keep shared hooks explicit
 // below so their ordering relative to the other plug-ins stays visible.
 macro_rules! typescript_entry {
-    ($($hook:ident: $ty:ty),* $(,)?) => {
+    ($($hook:ident: $ty:ty $(=> $group:ident)?),* $(,)?) => {
         $(
             fn $hook(&mut self, node: $ty, ctx: &mut Context<'_, 'a>) -> TraverseAction<$ty> {
-                if let Some(ts) = &mut self.typescript {
+                if let Some(ts) = &mut self.typescript
+                    $(&& self.syntax.typescript.intersects(TsSyntax::$group))?
+                {
                     ts.with(ctx).$hook(node);
                 }
                 TraverseAction::Continue
@@ -217,19 +221,20 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     }
 
     typescript_entry! {
+        // Top-level imports may need elision even in a file with no TS declarations.
         enter_program: Program,
-        enter_function_body: FunctionBody,
-        enter_block_statement: BlockStatement,
-        enter_static_block: StaticBlock,
-        enter_switch_statement: SwitchStatement,
-        enter_if_statement: IfStatement,
-        enter_labeled_statement: LabeledStatement,
-        enter_while_statement: WhileStatement,
-        enter_do_while_statement: DoWhileStatement,
-        enter_for_statement: ForStatement,
-        enter_for_in_statement: ForInStatement,
-        enter_for_of_statement: ForOfStatement,
-        enter_with_statement: WithStatement,
+        enter_function_body: FunctionBody => STATEMENTS,
+        enter_block_statement: BlockStatement => STATEMENTS,
+        enter_static_block: StaticBlock => STATEMENTS,
+        enter_switch_statement: SwitchStatement => STATEMENTS,
+        enter_if_statement: IfStatement => STATEMENTS,
+        enter_labeled_statement: LabeledStatement => STATEMENTS,
+        enter_while_statement: WhileStatement => STATEMENTS,
+        enter_do_while_statement: DoWhileStatement => STATEMENTS,
+        enter_for_statement: ForStatement => STATEMENTS,
+        enter_for_in_statement: ForInStatement => STATEMENTS,
+        enter_for_of_statement: ForOfStatement => STATEMENTS,
+        enter_with_statement: WithStatement => STATEMENTS,
         enter_jsx_opening_element: JsxOpeningElement,
         enter_jsx_closing_element: JsxClosingElement,
         enter_formal_parameter: FormalParameter,
@@ -238,9 +243,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         enter_variable_declarator: VariableDeclarator,
         enter_method_definition: MethodDefinition,
         enter_property_definition: PropertyDefinition,
-        enter_call_expression: CallExpression,
-        enter_new_expression: NewExpression,
-        enter_tagged_template_expression: TaggedTemplateExpression,
+        enter_call_expression: CallExpression => TYPE_ARGUMENTS,
+        enter_new_expression: NewExpression => TYPE_ARGUMENTS,
+        enter_tagged_template_expression: TaggedTemplateExpression => TYPE_ARGUMENTS,
     }
 
     fn enter_property_key(
@@ -576,7 +581,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         let parameters = self
             .typescript
             .as_mut()
-            .filter(|_| self.syntax.parameter_properties)
+            .filter(|_| {
+                self.syntax
+                    .typescript
+                    .contains(TsSyntax::PARAMETER_PROPERTY)
+            })
             .and_then(|ts| ts.with(ctx).lower_parameter_properties(class));
         let bindings = parameters
             .as_ref()
@@ -669,6 +678,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<swc_next_ecma_ast::SimpleAssignmentTarget> {
         if let Some(ts) = &mut self.typescript
+            && self.syntax.typescript.intersects(TsSyntax::EXPRESSIONS)
             && let Some(replacement) = ts.with(ctx).enter_target(node)
         {
             return TraverseAction::ReplaceContinue(replacement);
@@ -679,6 +689,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     #[inline(always)]
     fn enter_expr(&mut self, node: Expr, ctx: &mut Context<'_, 'a>) -> TraverseAction<Expr> {
         if let Some(ts) = &mut self.typescript
+            && self.syntax.typescript.intersects(TsSyntax::EXPRESSIONS)
             && let Some(inner) = ts.with(ctx).enter_expr(node)
         {
             return TraverseAction::ReplaceContinue(inner);

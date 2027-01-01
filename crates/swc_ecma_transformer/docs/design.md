@@ -66,6 +66,8 @@ and [loose preset](https://babeljs.io/docs/assumptions#migrating-from-babelprese
 - Before removing **runtime imports**, [TypeScript](../src/plugins/typescript) needs the
   [JSX factory](../src/plugins/react/pragma.rs).
   A factory can be used even when its name never appears in an expression.
+  The scan also identifies enums, namespaces and import aliases that need a
+  runtime plan. Ordinary imports use their bound references directly.
 - [Class elements](../src/plugins/class) share private names and
   **initialization order**. Decorator metadata may need a type before erasure.
 - The [context](../src/context) registers **generated references** in their

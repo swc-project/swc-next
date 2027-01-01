@@ -2,6 +2,7 @@ use swc_next_ecma_ast::{
     AssignmentOperator, Ast, BinaryOperator, LogicalOperator, NodeKind, NodeKindData, VariableKind,
 };
 
+use crate::plugins::typescript::Syntax as TsSyntax;
 use crate::{
     Feature, FeatureSet,
     plugins::{json_strings, nested_rest_binding, numeric_separator, object_rest_spread, regexp},
@@ -13,7 +14,7 @@ use crate::{
 pub(crate) struct Syntax {
     pub(crate) present: FeatureSet,
     pub(crate) decorators: bool,
-    pub(crate) parameter_properties: bool,
+    pub(crate) typescript: TsSyntax,
     pub(crate) object_rest: bool,
     pub(crate) for_await: bool,
     pub(crate) lower_regexp: bool,
@@ -22,17 +23,17 @@ pub(crate) struct Syntax {
 // Most rows need no field reads. Build the quick check from the same
 // match arms so a new detector cannot be left out of the scan.
 macro_rules! matching_nodes {
-    ($node:ident, $($kind:ident($value:pat) $(if $guard:expr)? => $body:expr,)*) => {{
+    ($node:ident, $($($kind:ident($value:pat_param))|+ $(if $guard:expr)? => $body:expr,)*) => {{
         const VISIT: [bool; NodeKind::COUNT as usize] = {
             let mut kinds = [false; NodeKind::COUNT as usize];
-            $(kinds[NodeKind::$kind as usize] = true;)*
+            $($(kinds[NodeKind::$kind as usize] = true;)+)*
             kinds
         };
         if !VISIT[$node.kind() as usize] {
             return;
         }
         match $node {
-            $(NodeKindData::$kind($value) $(if $guard)? => $body,)*
+            $($(NodeKindData::$kind($value))|+ $(if $guard)? => $body,)*
             _ => return,
         }
     }};
@@ -85,8 +86,33 @@ impl super::State {
                 self.syntax.decorators = true;
                 return;
             },
+            TsEnumDeclaration(_) | TsModuleDeclaration(_) | TsImportEqualsDeclaration(_) => {
+                self.syntax.typescript.insert(TsSyntax::RUNTIME_DECLARATION);
+                return;
+            },
+            // Recovered imports and exports can also appear in a block
+            // or as the sole statement of a branch.
+            TsFunction(_) | TsTypeAliasDeclaration(_) | TsInterfaceDeclaration(_)
+            | TsGlobalDeclaration(_) | TsNamespaceExportDeclaration(_) | TsExportAssignment(_)
+            | ImportDeclaration(_) | ExportNamedDeclaration(_) | ExportDefaultDeclaration(_) => {
+                self.syntax.typescript.insert(TsSyntax::ERASABLE_DECLARATION);
+                return;
+            },
+            Class(class) if class.declare(ast) => {
+                self.syntax.typescript.insert(TsSyntax::ERASABLE_DECLARATION);
+                return;
+            },
+            TsAsExpression(_) | TsTypeAssertion(_) | TsSatisfiesExpression(_)
+            | TsNonNullExpression(_) | TsInstantiationExpression(_) => {
+                self.syntax.typescript.insert(TsSyntax::EXPRESSION_WRAPPER);
+                return;
+            },
+            TsTypeParameterInstantiation(_) => {
+                self.syntax.typescript.insert(TsSyntax::TYPE_ARGUMENTS);
+                return;
+            },
             TsParameterProperty(_) => {
-                self.syntax.parameter_properties = true;
+                self.syntax.typescript.insert(TsSyntax::PARAMETER_PROPERTY);
                 return;
             },
             PropertyDefinition(field) => {
@@ -116,15 +142,20 @@ impl super::State {
                 self.syntax.for_await = true;
                 Feature::AsyncGenerators
             },
-            VariableDeclaration(decl)
-                if matches!(
-                    decl.kind(ast),
-                    VariableKind::Using | VariableKind::AwaitUsing
-                ) =>
-            {
-                Feature::ExplicitResourceManagement
+            VariableDeclaration(decl) => {
+                if decl.declare(ast) {
+                    self.syntax.typescript.insert(TsSyntax::ERASABLE_DECLARATION);
+                }
+                match decl.kind(ast) {
+                    VariableKind::Using | VariableKind::AwaitUsing => Feature::ExplicitResourceManagement,
+                    _ => return,
+                }
             },
-            ExportAllDeclaration(export) if export.exported(ast).is_some() => {
+            ExportAllDeclaration(export) => {
+                self.syntax.typescript.insert(TsSyntax::ERASABLE_DECLARATION);
+                if export.exported(ast).is_none() {
+                    return;
+                }
                 Feature::ExportNamespaceFrom
             },
             ObjectExpression(object)

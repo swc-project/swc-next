@@ -5,13 +5,13 @@
 
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{Ast, NodeId, Program, SymbolId, TsEnumMember, VisitWith};
-use swc_next_ecma_semantic::{Semantic, SymbolFlags};
+use swc_next_ecma_semantic::Semantic;
 
 use self::{
     collector::AnalysisCollector, enums::EnumAnalysis, modules::ModuleAnalysis,
     namespaces::NamespaceAnalysis,
 };
-use super::TypeScriptOptions;
+use super::{Syntax, TypeScriptOptions};
 mod availability;
 mod collector;
 mod constants;
@@ -34,14 +34,12 @@ impl<'ast> TypeScriptAnalysis<'ast> {
         ast: &Ast<'ast>,
         semantic: &Semantic<'ast>,
         options: &TypeScriptOptions,
+        syntax: Syntax,
         implicit_usage: FxHashSet<SymbolId>,
     ) -> Self {
         // Ordinary imports use semantic reference flags directly during lowering.
         // Only enums, namespaces and import-equals need a precomputed emission plan.
-        let needs_plan = semantic.symbol_flags_slice().iter().any(|flags| {
-            flags.intersects(SymbolFlags::NAMESPACE_SPACE | SymbolFlags::IMPORT_EQUALS)
-        });
-        if !needs_plan {
+        if !syntax.contains(Syntax::RUNTIME_DECLARATION) {
             return Self {
                 modules: ModuleAnalysis::with_implicit_usage(implicit_usage),
                 ..Self::default()
