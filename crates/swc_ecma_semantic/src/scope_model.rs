@@ -223,9 +223,17 @@ impl<'a> ScopeModel<'a> {
     }
 
     /// Nearest ancestor (or self) where `var` declarations hoist to.
+    ///
+    /// Moving a block under a generated function changes the target for all
+    /// nested blocks. Functions and static blocks keep their own targets.
     #[inline]
     pub fn scope_hoist_target(&self, id: ScopeId) -> ScopeId {
-        *self.scopes.hoist_target(id)
+        // The binder's cached targets describe the original tree. Follow the
+        // current parents on demand so edits never scan unrelated scopes.
+        self.scopes
+            .ancestors(Some(id))
+            .find(|&scope| self.scope(scope).kind.is_hoist_target())
+            .expect("the root is a hoist target")
     }
 
     /// Separate body environment when `id` is a function with parameter expressions.
@@ -624,7 +632,7 @@ impl ScopeModel<'_> {
     /// // After: reuse that scope for the generated arrow instead of rebuilding bindings.
     /// class C { static #_ = (() => { let value = 1; use(value); })(); }
     /// // Replace the StaticBlock owner with the arrow owner and change kind to Function.
-    /// // Keep ScopeId, parent, bindings, references and child scopes; refresh hoist/body links.
+    /// // Keep ScopeId, parent, bindings, references and children. Update the body link.
     /// // The caller supplies arrow flags, including arguments_barrier = false.
     /// ```
     pub fn convert_scope(
@@ -667,12 +675,6 @@ impl ScopeModel<'_> {
         current.node = owner;
         current.kind = kind;
         current.flags = flags;
-        let target = if kind.is_hoist_target() {
-            scope
-        } else {
-            self.scope_hoist_target(parent)
-        };
-        self.update_hoist_target(scope, target);
     }
 
     /// Split a set of uses between two bindings of the same name, preserving
@@ -716,7 +718,7 @@ impl ScopeModel<'_> {
     /// // After: a generated arrow encloses the same inner block.
     /// function f() { (() => { { let value = 1; use(value); } })(); }
     /// // Reparent the block scope from f to the arrow without changing its contents.
-    /// // Reject cycles and refresh descendant hoist targets; functions keep their own targets.
+    /// // Inner blocks now hoist to the arrow. Nested functions keep their own targets.
     /// ```
     pub fn reparent_scope(&mut self, scope: ScopeId, parent: ScopeId) {
         let original = self.scope(scope);
@@ -736,12 +738,6 @@ impl ScopeModel<'_> {
             *self.scopes.function_body_mut(parent) = Some(scope);
         }
         self.scopes.data_mut(scope).parent = Some(parent);
-        let target = if original.kind.is_hoist_target() {
-            scope
-        } else {
-            self.scope_hoist_target(parent)
-        };
-        self.update_hoist_target(scope, target);
     }
 
     /// Apply caller-computed scope flags without changing the scope's structure or identities.
@@ -808,42 +804,5 @@ impl ScopeModel<'_> {
         }
         self.removed_scopes[word] |= 1u64 << (scope.index() & 63);
         self.node_semantic[original.node] = NodeSemanticId::NONE;
-    }
-
-    /// Refresh inherited hoist targets in a changed scope's branch without changing bindings.
-    ///
-    /// ```javascript
-    /// // Before: the inner block inherits f's var hoist target.
-    /// function f() { { use(); } }
-    /// // After: the caller moves that block below an arrow Function scope.
-    /// function f() { (() => { { use(); } })(); }
-    /// // Redirect inherited hoist targets in the moved branch to the arrow.
-    /// // Independent function/static-block targets and binding ownership stay unchanged.
-    /// ```
-    fn update_hoist_target(&mut self, scope: ScopeId, target: ScopeId) {
-        let previous = self.scope_hoist_target(scope);
-        if previous == target {
-            return;
-        }
-        *self.scopes.hoist_target_mut(scope) = target;
-        for index in 0..self.scopes.len() {
-            // SAFETY: `index < self.scopes.len()`, which fits in `ScopeId`.
-            let id = unsafe { ScopeId::from_usize_unchecked(index) };
-            let current = self.scope(id);
-            if !self.is_scope_active(id)
-                || current.kind.is_hoist_target()
-                || self.scope_hoist_target(id) != previous
-            {
-                continue;
-            }
-            let mut ancestor = current.parent;
-            while let Some(ancestor_id) = ancestor {
-                if ancestor_id == scope {
-                    *self.scopes.hoist_target_mut(id) = target;
-                    break;
-                }
-                ancestor = self.scope(ancestor_id).parent;
-            }
-        }
     }
 }

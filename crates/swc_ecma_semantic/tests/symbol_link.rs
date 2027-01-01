@@ -236,6 +236,33 @@ fn typescript_bindings() {
 }
 
 #[test]
+fn hoist_targets() {
+    use swc_next_ecma_semantic::scope::{ScopeFlags, ScopeKind};
+
+    let options = TestOptions::new(Lang::Js, SourceType::Module);
+    let source = "{ { { useValue(() => value); } } }";
+    with_semantic(source, options, |ast, semantic| {
+        let mut references = semantic.iter_references();
+        let inner = references.next().unwrap().reference.scope;
+        let arrow = references.next().unwrap().reference.scope;
+        let block = semantic.scope(inner).parent.unwrap();
+        let outer = semantic.scope(block).parent.unwrap();
+        let module = semantic.scope_hoist_target(inner);
+        let mut model = ScopeModel::new(semantic);
+        assert_eq!(model.scope_hoist_target(inner), module);
+
+        let owner = NodeId::from_usize(ast.node_count());
+        model.convert_scope(outer, owner, ScopeKind::Function, ScopeFlags::STRICT);
+        assert_eq!(model.scope_hoist_target(inner), outer);
+        assert_eq!(model.scope_hoist_target(arrow), arrow);
+
+        model.reparent_scope(block, module);
+        assert_eq!(model.scope_hoist_target(inner), module);
+        assert_eq!(model.scope_hoist_target(arrow), arrow);
+    });
+}
+
+#[test]
 fn binding_uses() {
     let options = TestOptions::new(Lang::Js, SourceType::Script);
     let source = "var a = [a, () => a, a];";
