@@ -44,7 +44,7 @@ fn generate_output(source: &str, lang: Lang, config: &Config) -> Output {
     let allocator = Allocator::new();
     let parse_options = ParseOptions {
         lang,
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         ..ParseOptions::default()
     };
     let parsed = Parser::init(&allocator, &source, parse_options, NoTokenParserConfig).parse();

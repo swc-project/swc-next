@@ -1535,7 +1535,7 @@ mod wasm_impl {
             let body = self.body(ast).clone_in(ast);
             let generator = self.generator(ast).clone_in(ast);
             let r#async = self.r#async(ast).clone_in(ast);
-            ast.function(
+            let cloned = ast.function(
                 span,
                 function_type,
                 id,
@@ -1546,7 +1546,11 @@ mod wasm_impl {
                 body,
                 generator,
                 r#async,
-            )
+            );
+            if self.no_side_effects(ast) {
+                cloned.set_no_side_effects(ast, true);
+            }
+            cloned
         }
     }
     impl<'a, B> CloneIn<'a, B> for FunctionBody<B> {
@@ -1701,7 +1705,7 @@ mod wasm_impl {
             let params = self.params(ast).clone_in(ast);
             let return_type = self.return_type(ast).clone_in(ast);
             let body = self.body(ast).clone_in(ast);
-            ast.arrow_function_expression(
+            let cloned = ast.arrow_function_expression(
                 span,
                 expression,
                 r#async,
@@ -1709,7 +1713,11 @@ mod wasm_impl {
                 params,
                 return_type,
                 body,
-            )
+            );
+            if self.no_side_effects(ast) {
+                cloned.set_no_side_effects(ast, true);
+            }
+            cloned
         }
     }
     impl<'a, B> CloneIn<'a, B> for SequenceExpression<B> {
@@ -1745,6 +1753,9 @@ mod wasm_impl {
             let cloned = ast.call_expression(span, callee, type_arguments, arguments, optional);
             if self.pure(ast) {
                 cloned.set_pure(ast, true);
+            }
+            if self.noinline(ast) {
+                cloned.set_noinline(ast, true);
             }
             cloned
         }

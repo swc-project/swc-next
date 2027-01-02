@@ -1,9 +1,11 @@
-//! Comment annotation helpers (`/* #__PURE__ */`, `/* #__NOINLINE__ */`,
-//! `/* #__NO_SIDE_EFFECTS__ */`) shared across compression passes.
+//! Comment annotation helpers (`/* #__PURE__ */`, `/* #__NO_SIDE_EFFECTS__ */`)
+//! shared across compression passes.
 //!
-//! Recognizes no-inline annotations, attaches `/* #__PURE__ */` annotations to
-//! their calls so they stay attached when calls move, and removes stale
-//! annotations whose annotated calls were eliminated.
+//! Pure, no-inline, and no-side-effects annotations are classified and bound
+//! onto AST node flags by `swc_next_ecma_parser`; this module drops pure
+//! comment records before compression so they do not block comment-sensitive
+//! passes or drift onto neighboring nodes, and checks remaining
+//! `/* #__NO_SIDE_EFFECTS__ */` comments before removing declarations.
 //!
 //! ```js
 //! // Before
@@ -18,255 +20,59 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashMap;
-use swc_next_allocator::vec::ArenaVec;
-use swc_next_ecma_ast::{
-    Ast, Comment, ExprData, NodeId, NodeKind, NodeKindData, Span, WalkAction, WalkFilter,
-    WalkVisitor,
-};
+use swc_next_ecma_ast::{Ast, Comment, Expr, ExprData, Span};
 
-use crate::id_set::IdSet;
+/// Removes `/* #__PURE__ */` and `/* @__PURE__ */` comment records from
+/// `ast.comments()` before compression (`CallExpression::pure` and
+/// `NewExpression::pure` were already populated at parse time).
+pub(super) fn strip_pure_comments(ast: &mut Ast<'_>) {
+    let source = ast.source();
+    if ast.comments().iter().any(|comment| comment.is_pure(source)) {
+        ast.retain_comments(|comment| !comment.is_pure(source));
+    }
+}
+
+/// Whether `expr` is a function or arrow function marked `no_side_effects`.
+#[inline]
+pub(super) fn expr_has_no_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
+    match ast.expr_data(expr) {
+        ExprData::Function(func) => func.no_side_effects(ast),
+        ExprData::ArrowFunctionExpression(arrow) => arrow.no_side_effects(ast),
+        _ => false,
+    }
+}
 
 #[inline]
-fn is_pure_or_no_side_effects(comment: &Comment, source: &str) -> bool {
-    comment.is_pure(source) || comment.is_no_side_effects(source)
+fn comments_in<'a>(ast: &'a Ast<'_>, span: Span) -> &'a [Comment] {
+    let comments = ast.comments();
+    if comments.is_empty() || span.end <= span.start {
+        return &[];
+    }
+    let start = comments.partition_point(|comment| comment.span.start < span.start);
+    let len = comments[start..].partition_point(|comment| comment.span.end <= span.end);
+    &comments[start..start + len]
 }
 
-/// Whether a `/*@__NOINLINE__*/`, `/*#__NOINLINE__*/`, or `// #__NOINLINE__`
-/// comment comes right before `span`, the span of a call, also before
-/// parentheses that hold only the call, as in `/* #__NOINLINE__ */ (f())`.
-pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
-    annotated_expression(ast, span, Comment::is_noinline)
-}
-
-/// Bind each PURE comment to its original invocation before any pass can move
-/// or discard it. Keep the original comments during compression: inlining and
-/// collapsing consult them to avoid moving annotated source. The caller installs
-/// the filtered comment list afterwards so only surviving node flags are printed.
-pub(super) fn bind_pure_annotations<'a>(ast: &mut Ast<'a>) -> Option<ArenaVec<'a, Comment>> {
-    let source = ast.source();
-    let is_pure = |comment: &Comment| comment.is_pure(source);
-    if !ast.comments().iter().any(is_pure) {
-        return None;
-    }
-    let mut calls = PureCandidates {
-        ast,
-        candidates: FxHashMap::default(),
-        chained: IdSet::default(),
-    };
-    ast.walk_with(ast.root_program(), &PureCandidates::FILTER, &mut calls);
-    let mut retained = ArenaVec::new_in(ast.allocator());
-    let mut marked = Vec::new();
-    let mut next_token = 0;
-    for &comment in ast.comments() {
-        if !is_pure(&comment) {
-            retained.push(comment);
-        } else if comment.span.end as usize > next_token {
-            // Consecutive annotations before the same token have one owner.
-            let rest = skip_trivia(&source[comment.span.end as usize..]);
-            next_token = source.len() - rest.len();
-            if let Some(id) = calls.target(source, rest) {
-                marked.push(id);
-            }
-        }
-    }
-    for id in marked {
-        match ast.kind_data(id) {
-            NodeKindData::CallExpression(call) => call.set_pure(ast, true),
-            NodeKindData::NewExpression(new) => new.set_pure(ast, true),
-            NodeKindData::TaggedTemplateExpression(tagged) => tagged.set_pure(ast, true),
-            _ => unreachable!(),
-        }
-    }
-    Some(retained)
-}
-
-/// The outermost invocation at each starting offset, in tree rather than arena order.
-struct PureCandidates<'a, 'b> {
-    ast: &'b Ast<'a>,
-    candidates: FxHashMap<u32, NodeId>,
-    chained: IdSet<NodeId>,
-}
-
-impl PureCandidates<'_, '_> {
-    const FILTER: WalkFilter = WalkFilter::js(&[
-        NodeKind::ChainExpression,
-        NodeKind::CallExpression,
-        NodeKind::NewExpression,
-        NodeKind::TaggedTemplateExpression,
-    ]);
-
-    fn target(&self, source: &str, mut rest: &str) -> Option<NodeId> {
-        let mut parens = 0;
-        loop {
-            let offset = (source.len() - rest.len()) as u32;
-            // Stripped parentheses must enclose the invocation, not a sequence
-            // or member access that merely begins with it.
-            if let Some(&id) = self.candidates.get(&offset)
-                && (parens == 0 || hold_only(source.get(self.ast.span(id).end as usize..)?, parens))
-            {
-                return Some(id);
-            }
-            rest = skip_trivia(rest.strip_prefix('(')?);
-            parens += 1;
-        }
-    }
-}
-
-/// Whether the enclosing parentheses hold only the expression, apart from
-/// trivia and TypeScript suffixes such as `(f()!)` or `(f() as T)`.
-fn hold_only(mut rest: &str, mut parentheses: u32) -> bool {
-    while parentheses > 0 {
-        rest = skip_trivia(rest);
-        if let Some(tail) = rest.strip_prefix(')') {
-            rest = tail;
-            parentheses -= 1;
-        } else if let Some(tail) = rest.strip_prefix('!')
-            && !tail.starts_with('=')
-        {
-            rest = tail;
-        } else {
-            // The end of a type is not known here.
-            return rest.starts_with("as ") || rest.starts_with("satisfies ");
-        }
-    }
-    true
-}
-
-fn skip_trivia(mut s: &str) -> &str {
-    loop {
-        s = s.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-        if let Some(comment) = s.strip_prefix("/*") {
-            s = comment.split_once("*/").map_or("", |(_, rest)| rest);
-        } else if let Some(comment) = s.strip_prefix("//") {
-            s = comment
-                .find(['\r', '\n', '\u{2028}', '\u{2029}'])
-                .map_or("", |i| &comment[i..]);
-        } else {
-            return s;
-        }
-    }
-}
-
-impl WalkVisitor for PureCandidates<'_, '_> {
-    fn enter(&mut self, node: NodeKindData) -> WalkAction {
-        let ast = self.ast;
-        let id = node.node_id();
-        match node {
-            NodeKindData::ChainExpression(chain) => {
-                // Parenthesizing a call in the middle of a chain would end it.
-                let mut expr = chain.expression(ast);
-                // The calls that no `?.` comes before yet.
-                let mut calls = Vec::new();
-                loop {
-                    let (inner, optional) = match ast.expr_data(expr) {
-                        ExprData::MemberExpression(member) => {
-                            (member.object(ast), member.optional(ast))
-                        }
-                        ExprData::CallExpression(call) => (call.callee(ast), call.optional(ast)),
-                        _ => break,
-                    };
-                    if optional {
-                        for call in calls.drain(..) {
-                            self.chained.insert(call);
-                        }
-                    }
-                    expr = inner;
-                    if let ExprData::CallExpression(call) = ast.expr_data(expr) {
-                        calls.push(call.node_id());
-                    }
-                }
-                return WalkAction::Continue;
-            }
-            NodeKindData::CallExpression(_) if !self.chained.contains(id) => {}
-            NodeKindData::TaggedTemplateExpression(_) | NodeKindData::NewExpression(_) => {}
-            _ => return WalkAction::Continue,
-        }
-        self.candidates.entry(ast.span(id).start).or_insert(id);
-        WalkAction::Continue
-    }
-}
-
-/// Whether a pure annotation (`/* @__PURE__ */`, `/* #__PURE__ */`,
-/// `/** @__PURE__ */`, `// #__PURE__`, etc.) comes right before `span`, the
-/// span of a call or a `new` expression, also before parentheses that hold
-/// only the expression, as in `/* #__PURE__ */ (f())`.
-pub(super) fn pure_annotation(ast: &Ast<'_>, span: Span) -> bool {
-    annotated_expression(ast, span, Comment::is_pure)
-}
-
-fn annotated_expression(
-    ast: &Ast<'_>,
-    span: Span,
-    matches: impl Fn(&Comment, &str) -> bool,
-) -> bool {
-    if ast.comments().is_empty() {
-        return false;
-    }
-    if annotated_before(ast, span.start, &matches) {
-        return true;
-    }
-    let source = ast.source().as_bytes();
-    // In `/* #__PURE__ */ (f(), g)()`, the annotation is for the outer call.
-    let closed = source[span.end as usize..]
-        .iter()
-        .find(|byte| !byte.is_ascii_whitespace())
-        == Some(&b')');
-    if !closed {
-        return false;
-    }
-    let before = source[..span.start as usize]
-        .iter()
-        .rposition(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
-        .map_or(0, |index| index as u32 + 1);
-    if before >= span.start || !annotated_before(ast, before, matches) {
-        return false;
-    }
-    let parentheses = source[before as usize..span.start as usize]
-        .iter()
-        .filter(|byte| **byte == b'(')
-        .count() as u32;
-    ast.source()
-        .get(span.end as usize..)
-        .is_some_and(|rest| hold_only(rest, parentheses))
-}
-
-/// Whether a pure or no-side-effects annotation comes right before `start`.
-pub(super) fn has_annotation_before(ast: &Ast<'_>, start: u32) -> bool {
-    annotated_before(ast, start, is_pure_or_no_side_effects)
-}
-
-/// Whether a comment matching `matches` comes right before `start`, with only
-/// whitespace and other comments between them.
-fn annotated_before(ast: &Ast<'_>, start: u32, matches: impl Fn(&Comment, &str) -> bool) -> bool {
+/// Whether a `/* #__NO_SIDE_EFFECTS__ */` or `/* @__NO_SIDE_EFFECTS__ */`
+/// annotation comes right before `start`, with only whitespace and other
+/// comments between them.
+pub(super) fn has_no_side_effects_before(ast: &Ast<'_>, start: u32) -> bool {
     let comments = ast.comments();
     if comments.is_empty() {
         return false;
     }
     let before = comments.partition_point(|comment| comment.span.end <= start);
-    annotated_before_in(ast, &comments[..before], start, matches)
-}
-
-fn annotated_before_in(
-    ast: &Ast<'_>,
-    comments: &[Comment],
-    start: u32,
-    matches: impl Fn(&Comment, &str) -> bool,
-) -> bool {
-    if comments.is_empty() {
-        return false;
-    }
     let source_str = ast.source();
     let source = source_str.as_bytes();
     let mut end = start;
-    for comment in comments.iter().rev() {
+    for comment in comments[..before].iter().rev() {
         if !source[comment.span.end as usize..end as usize]
             .iter()
             .all(u8::is_ascii_whitespace)
         {
             return false;
         }
-        if matches(comment, source_str) {
+        if comment.is_no_side_effects(source_str) {
             return true;
         }
         end = comment.span.start;
@@ -274,46 +80,18 @@ fn annotated_before_in(
     false
 }
 
-/// Whether a comment falls inside `span`, or a pure / no-side-effects
+/// Whether a comment falls inside `span`, or a `/* #__NO_SIDE_EFFECTS__ */`
 /// annotation falls right before `start`.
+#[inline]
 pub(super) fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
-    let comments = ast.comments();
-    if comments.is_empty() {
-        return false;
-    }
-    let first = comments.partition_point(|comment| comment.span.start < span.start);
-    if let Some(comment) = comments.get(first) {
-        if comment.span.end <= span.end {
-            return true;
-        }
-        if start > span.start || comment.span.end <= start {
-            return annotated_before(ast, start, is_pure_or_no_side_effects);
-        }
-    } else if start > span.start {
-        return annotated_before(ast, start, is_pure_or_no_side_effects);
-    }
-    if first == 0 {
-        return false;
-    }
-    let before = if comments[first - 1].span.end <= start {
-        first
-    } else {
-        comments[..first].partition_point(|comment| comment.span.end <= start)
-    };
-    annotated_before_in(ast, &comments[..before], start, is_pure_or_no_side_effects)
+    !comments_in(ast, span).is_empty() || has_no_side_effects_before(ast, start)
 }
 
-/// Whether a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */` annotation
-/// is in `span`, as the code generator recognizes it.
+/// Whether a `/* #__NO_SIDE_EFFECTS__ */` annotation lies within `span`.
+#[inline]
 pub(super) fn has_annotation(ast: &Ast<'_>, span: Span) -> bool {
-    let comments = ast.comments();
-    if comments.is_empty() {
-        return false;
-    }
     let source = ast.source();
-    let first = comments.partition_point(|comment| comment.span.start < span.start);
-    comments[first..]
+    comments_in(ast, span)
         .iter()
-        .take_while(|comment| comment.span.end <= span.end)
-        .any(|comment| is_pure_or_no_side_effects(comment, source))
+        .any(|comment| comment.is_no_side_effects(source))
 }

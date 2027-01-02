@@ -82,6 +82,7 @@ const _: () = {
     assert!(offset_of!(Comment, span) == 0);
     assert!(offset_of!(Comment, attached_to) == 8);
     assert!(offset_of!(Comment, kind) == 12);
+    assert!(offset_of!(Comment, flags) == 14);
 };
 
 /// Return the exact number of bytes required to serialize `tree` and `diagnostics`.

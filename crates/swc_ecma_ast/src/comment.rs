@@ -8,28 +8,134 @@ pub enum CommentKind {
     Block = 1,
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum AnnotationKind {
-    Pure,
-    NoSideEffects,
-    NoInline,
+/// Bitflags classifying optimizer annotations and parse-time binding metadata on
+/// a [`Comment`].
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct CommentFlags(u16);
+
+impl CommentFlags {
+    pub const EMPTY: Self = Self(0);
+    /// `#__PURE__` or `@__PURE__`.
+    pub const PURE: Self = Self(1 << 0);
+    /// `#__NOINLINE__` or `@__NOINLINE__`.
+    pub const NOINLINE: Self = Self(1 << 1);
+    /// `#__NO_SIDE_EFFECTS__` or `@__NO_SIDE_EFFECTS__`.
+    pub const NO_SIDE_EFFECTS: Self = Self(1 << 2);
+    /// Bound by the parser onto a target `CallExpression`, `NewExpression`, or
+    /// `TaggedTemplateExpression`. Only pure annotations use a bound marker
+    /// because codegen emits `/* #__PURE__ */` from the AST flag and skips the
+    /// original bound comment, while `NOINLINE` and `NO_SIDE_EFFECTS` are still
+    /// emitted from `ast.comments()`.
+    pub const PURE_BOUND: Self = Self(1 << 3);
+    /// Internal marker indicating annotation classification has already run on
+    /// this comment so negative `is_*` checks short-circuit in O(1).
+    pub(crate) const CLASSIFIED: Self = Self(1 << 4);
+
+    pub const ANNOTATIONS: Self = Self(Self::PURE.0 | Self::NOINLINE.0 | Self::NO_SIDE_EFFECTS.0);
+
+    #[inline]
+    pub const fn empty() -> Self {
+        Self::EMPTY
+    }
+
+    #[inline]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    #[inline]
+    pub const fn intersects(self, other: Self) -> bool {
+        (self.0 & other.0) != 0
+    }
+
+    #[inline]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    #[inline]
+    pub fn insert(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    #[inline]
+    pub const fn is_annotation(self) -> bool {
+        self.intersects(Self::ANNOTATIONS)
+    }
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Eq)]
 pub struct Comment {
     pub span: Span,
     pub attached_to: u32,
     pub kind: CommentKind,
+    pub(crate) flags: CommentFlags,
+}
+
+impl PartialEq for Comment {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.span == other.span && self.attached_to == other.attached_to && self.kind == other.kind
+    }
 }
 
 impl Comment {
-    pub fn new(span: Span, kind: CommentKind) -> Self {
+    #[inline]
+    pub const fn new(span: Span, kind: CommentKind) -> Self {
         Self {
             span,
-            kind,
             attached_to: 0,
+            kind,
+            flags: CommentFlags::EMPTY,
         }
+    }
+
+    #[inline]
+    pub const fn with_attached_to(span: Span, kind: CommentKind, attached_to: u32) -> Self {
+        Self {
+            span,
+            attached_to,
+            kind,
+            flags: CommentFlags::EMPTY,
+        }
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    pub const fn with_flags(span: Span, kind: CommentKind, flags: CommentFlags) -> Self {
+        Self {
+            span,
+            attached_to: 0,
+            kind,
+            flags: flags.union(CommentFlags::CLASSIFIED),
+        }
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    pub const fn flags(&self) -> CommentFlags {
+        self.flags
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    pub fn mark_pure_bound(&mut self) {
+        self.flags.insert(CommentFlags::PURE_BOUND);
+    }
+
+    /// Returns whether this pure annotation was bound onto its target AST node
+    /// during parsing. Code generation emits `/* #__PURE__ */` from the node
+    /// flag and skips the original bound comment.
+    #[inline]
+    pub const fn is_pure_bound(&self) -> bool {
+        self.flags.contains(CommentFlags::PURE_BOUND)
     }
 
     pub fn value(&self, source: &[u8]) -> AstUtf8 {
@@ -74,10 +180,14 @@ impl Comment {
         }
     }
 
+    /// Classifies `body` (the text inside a `/* ... */` or `// ...` comment)
+    /// into [`CommentFlags::PURE`], [`CommentFlags::NOINLINE`], or
+    /// [`CommentFlags::NO_SIDE_EFFECTS`], or [`CommentFlags::EMPTY`] when `body`
+    /// does not start with a compiler optimizer annotation.
     #[inline]
-    fn annotation_kind(mut rest: &[u8]) -> Option<AnnotationKind> {
+    pub fn classify_annotation_body(mut rest: &[u8]) -> CommentFlags {
         if rest.len() < 9 {
-            return None;
+            return CommentFlags::EMPTY;
         }
         while let Some((&b, tail)) = rest.split_first() {
             if b.is_ascii_whitespace() || b == b'*' {
@@ -86,43 +196,72 @@ impl Comment {
                 break;
             }
         }
-        let (&sigil, rest) = rest.split_first()?;
-        if sigil != b'#' && sigil != b'@' {
-            return None;
-        }
-        let (kind, marker): (_, &[u8]) = match rest.get(2) {
-            Some(b'P') => (AnnotationKind::Pure, b"__PURE__"),
-            Some(b'N') if rest.get(4) == Some(&b'I') => (AnnotationKind::NoInline, b"__NOINLINE__"),
-            Some(b'N') => (AnnotationKind::NoSideEffects, b"__NO_SIDE_EFFECTS__"),
-            _ => return None,
+        let Some((&sigil, rest)) = rest.split_first() else {
+            return CommentFlags::EMPTY;
         };
-        let tail = rest.strip_prefix(marker)?;
-        tail.first()
+        if sigil != b'#' && sigil != b'@' {
+            return CommentFlags::EMPTY;
+        }
+        let (flag, marker): (_, &[u8]) = match rest.get(2) {
+            Some(b'P') => (CommentFlags::PURE, b"__PURE__"),
+            Some(b'N') if rest.get(4) == Some(&b'I') => (CommentFlags::NOINLINE, b"__NOINLINE__"),
+            Some(b'N') => (CommentFlags::NO_SIDE_EFFECTS, b"__NO_SIDE_EFFECTS__"),
+            _ => return CommentFlags::EMPTY,
+        };
+        let Some(tail) = rest.strip_prefix(marker) else {
+            return CommentFlags::EMPTY;
+        };
+        if tail
+            .first()
             .is_none_or(|&b| !b.is_ascii_alphanumeric() && b != b'_' && b != b'$')
-            .then_some(kind)
+        {
+            flag
+        } else {
+            CommentFlags::EMPTY
+        }
     }
 
     /// Returns whether this comment is a pure call annotation (`/* #__PURE__ */`,
     /// `/* @__PURE__ */`, `/** @__PURE__ */`, `// #__PURE__`, etc.).
     #[inline]
     pub fn is_pure(&self, source: &str) -> bool {
-        self.annotation_body(source).and_then(Self::annotation_kind) == Some(AnnotationKind::Pure)
+        if self.flags.contains(CommentFlags::PURE) {
+            return true;
+        }
+        if self.flags.contains(CommentFlags::CLASSIFIED) {
+            return false;
+        }
+        self.annotation_body(source)
+            .is_some_and(|body| Self::classify_annotation_body(body) == CommentFlags::PURE)
     }
 
     /// Returns whether this comment is a no-inline annotation
     /// (`#__NOINLINE__` or `@__NOINLINE__`).
     #[inline]
     pub fn is_noinline(&self, source: &str) -> bool {
-        self.annotation_body(source).and_then(Self::annotation_kind)
-            == Some(AnnotationKind::NoInline)
+        if self.flags.contains(CommentFlags::NOINLINE) {
+            return true;
+        }
+        if self.flags.contains(CommentFlags::CLASSIFIED) {
+            return false;
+        }
+        self.annotation_body(source)
+            .is_some_and(|body| Self::classify_annotation_body(body) == CommentFlags::NOINLINE)
     }
 
     /// Returns whether this comment is a no-side-effects annotation
     /// (`#__NO_SIDE_EFFECTS__` or `@__NO_SIDE_EFFECTS__`).
     #[inline]
     pub fn is_no_side_effects(&self, source: &str) -> bool {
-        self.annotation_body(source).and_then(Self::annotation_kind)
-            == Some(AnnotationKind::NoSideEffects)
+        if self.flags.contains(CommentFlags::NO_SIDE_EFFECTS) {
+            return true;
+        }
+        if self.flags.contains(CommentFlags::CLASSIFIED) {
+            return false;
+        }
+        self.annotation_body(source).is_some_and(|body| {
+            Self::classify_annotation_body(body) == CommentFlags::NO_SIDE_EFFECTS
+        })
     }
 
     /// Returns whether `body` (the text inside a `/* ... */` or `// ...`
@@ -132,7 +271,7 @@ impl Comment {
     #[doc(hidden)]
     #[inline]
     pub fn is_annotation_body(body: &[u8]) -> bool {
-        Self::annotation_kind(body).is_some()
+        Self::classify_annotation_body(body).is_annotation()
     }
 
     /// Returns whether this comment is a compiler optimizer annotation
@@ -140,9 +279,14 @@ impl Comment {
     /// `#__NOINLINE__`, or `@__NOINLINE__`).
     #[inline]
     pub fn is_annotation(&self, source: &str) -> bool {
+        if self.flags.is_annotation() {
+            return true;
+        }
+        if self.flags.contains(CommentFlags::CLASSIFIED) {
+            return false;
+        }
         self.annotation_body(source)
-            .and_then(Self::annotation_kind)
-            .is_some()
+            .is_some_and(|body| Self::classify_annotation_body(body).is_annotation())
     }
 
     /// Returns whether this comment is a legal notice (`/*!`, `/**!`, `//!`,
@@ -339,5 +483,17 @@ mod tests {
             assert!(!c.is_noinline(source));
             assert!(!c.is_no_side_effects(source));
         }
+
+        let classified_non_annot =
+            Comment::with_flags(Span::new(0, 13), CommentKind::Block, CommentFlags::EMPTY);
+        assert!(!classified_non_annot.is_pure("/*#__PURE__*/"));
+        assert!(!classified_non_annot.is_annotation("/*#__PURE__*/"));
+
+        let mut bound =
+            Comment::with_flags(Span::new(0, 13), CommentKind::Block, CommentFlags::PURE);
+        assert!(!bound.is_pure_bound());
+        bound.mark_pure_bound();
+        assert!(bound.is_pure_bound());
+        assert_eq!(bound, Comment::new(Span::new(0, 13), CommentKind::Block));
     }
 }

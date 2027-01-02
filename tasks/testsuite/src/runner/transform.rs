@@ -161,7 +161,7 @@ fn parse_program<'a>(
         source,
         ParserOptions {
             preserve_parens,
-            comments: CommentMode::Flat,
+            comments: CommentMode::All,
             ..parser.into()
         },
         NoTokenParserConfig,

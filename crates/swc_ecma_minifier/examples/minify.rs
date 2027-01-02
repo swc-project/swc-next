@@ -53,7 +53,8 @@ fn parse_options() -> ParseOptions {
         source_type: SourceType::Script,
         lang: Lang::Js,
         preserve_parens: false,
-        comments: CommentMode::Annotations,
+        comments: CommentMode::None,
+        bind_annotations: true,
         ..ParseOptions::default()
     }
 }

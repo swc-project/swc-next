@@ -35,7 +35,6 @@ use crate::{
         effects::may_have_side_effects,
         function_context::ContextCheck,
         iife,
-        inline::noinline,
         order::Extent,
         quoted_length, substitution_length,
         value::{Value, skip_parentheses},
@@ -1003,7 +1002,7 @@ impl Reduction {
             && let ExprData::CallExpression(call) = ast.expr_data(expr)
             && let Some(PotentialConstantCall::Ident(callee)) =
                 self.classify_potential_constant_call(ast, context, declarations, call)
-            && (ast.comments().is_empty() || !noinline(ast, ast.span(call.node_id())))
+            && !call.noinline(ast)
         {
             self.returned_ident(ast, context, declarations, callee)
         } else {
@@ -1199,7 +1198,7 @@ impl Reduction {
             }
             PotentialConstantCall::Iife(params, value) => (params, value),
         };
-        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
+        if call.noinline(ast) {
             return None;
         }
         self.eval_call_body(
@@ -1313,7 +1312,7 @@ impl Reduction {
             }
             PotentialConstantCall::Iife(params, value) => (params, value),
         };
-        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
+        if call.noinline(ast) {
             return Eval::Never;
         }
         match self.eval_call_body(

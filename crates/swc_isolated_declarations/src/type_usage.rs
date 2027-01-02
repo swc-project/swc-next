@@ -860,7 +860,7 @@ mod tests {
         let options = Options {
             lang: Lang::Ts,
             source_type,
-            comments: CommentMode::Flat,
+            comments: CommentMode::All,
             ..Options::default()
         };
         let parsed = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();

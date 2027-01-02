@@ -29,7 +29,6 @@ use super::declarations::{
 use crate::{
     CompressOptions,
     compress::{
-        inline::noinline,
         order::{Extent, TreeOrder},
         parameters,
         value::Value,
@@ -765,10 +764,8 @@ impl Scan<'_, '_> {
 
     #[cold]
     #[inline(never)]
-    fn record_noinline(&mut self, call: CallExpression, callee_id: NodeId) {
-        if noinline(self.ast, self.ast.span(call.node_id())) {
-            self.declarations.noinline.insert(callee_id);
-        }
+    fn insert_noinline(&mut self, callee_id: NodeId) {
+        self.declarations.noinline.insert(callee_id);
     }
 
     #[inline(never)]
@@ -782,8 +779,8 @@ impl Scan<'_, '_> {
         let callee_id = callee.node_id();
         match ast.node_kind(callee_id) {
             NodeKind::IdentifierReference => {
-                if self.flag(SCAN_NOINLINE) {
-                    self.record_noinline(call, callee_id);
+                if self.flag(SCAN_NOINLINE) && call.noinline(ast) {
+                    self.insert_noinline(callee_id);
                 }
                 self.order.mark_safe(callee_id);
                 if self.flag(SCAN_CALLEES) {
@@ -857,6 +854,9 @@ impl Scan<'_, '_> {
             self.push_unused(expr);
         }
         self.walk_sequence_expression(sequence);
+        if self.flag(SCAN_PURE) {
+            self.declarations.unused_calls(self.ast, expr);
+        }
     }
 
     #[inline(never)]
@@ -865,59 +865,24 @@ impl Scan<'_, '_> {
             self.push_unused(expr);
         }
         self.walk_expr(inner);
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn walk_expression_statement_pure(&mut self, expr: Expr) {
-        let ast = self.ast;
-        match ast.expr_data(expr) {
-            ExprData::AssignmentExpression(assignment) => {
-                self.walk_assignment_inner(assignment, true);
-                return;
-            }
-            ExprData::CallExpression(call) => {
-                self.walk_call_expression(call);
-            }
-            ExprData::SequenceExpression(sequence) => {
-                if self.flag(SCAN_UNUSED_ASSIGNMENTS) {
-                    self.push_unused(expr);
-                }
-                self.walk_sequence_expression(sequence);
-            }
-            ExprData::ParenthesizedExpression(paren) => {
-                if self.flag(SCAN_UNUSED_ASSIGNMENTS) {
-                    self.push_unused(expr);
-                }
-                self.walk_expr(paren.expression(ast));
-            }
-            data => {
-                if let ExprData::IdentifierReference(ident) = data {
-                    self.order.leaf(ident.node_id());
-                } else if let ExprData::MemberExpression(member) = data {
-                    self.walk_member_expression::<true>(member);
-                } else if !is_fast_leaf_literal(data) {
-                    self.walk_expr_non_leaf(data);
-                }
-            }
+        if self.flag(SCAN_PURE) {
+            self.declarations.unused_calls(self.ast, inner);
         }
-        self.declarations.unused_calls(ast, expr);
     }
 
     #[inline(never)]
     fn walk_expression_statement(&mut self, statement: swc_next_ecma_ast::ExpressionStatement) {
         let ast = self.ast;
         let expr = statement.expression(ast);
-        if self.flag(SCAN_PURE) {
-            self.walk_expression_statement_pure(expr);
-            return;
-        }
         match ast.expr_data(expr) {
             ExprData::AssignmentExpression(assignment) => {
                 self.walk_assignment_inner(assignment, true);
             }
             ExprData::CallExpression(call) => {
                 self.walk_call_expression(call);
+                if call.pure(ast) && self.flag(SCAN_PURE) {
+                    self.declarations.unused_calls(ast, expr);
+                }
             }
             ExprData::MemberExpression(member) => {
                 self.walk_member_expression::<true>(member);
@@ -934,6 +899,12 @@ impl Scan<'_, '_> {
             data => {
                 if !is_fast_leaf_literal(data) {
                     self.walk_expr_complex(data);
+                    if let ExprData::NewExpression(new) = data
+                        && new.pure(ast)
+                        && self.flag(SCAN_PURE)
+                    {
+                        self.declarations.unused_calls(ast, expr);
+                    }
                 }
             }
         }
@@ -2111,28 +2082,6 @@ impl Scan<'_, '_> {
 
     #[cold]
     #[inline(never)]
-    fn walk_ident_call_noinline(
-        &mut self,
-        call: CallExpression,
-        callee_id: NodeId,
-        args: SubRange<Argument>,
-    ) {
-        self.record_noinline(call, callee_id);
-        let ast = self.ast;
-        if self.flag(SCAN_CALLEES) {
-            let optional = call.optional(ast);
-            self.declarations.callee_calls.push(CalleeCall::new(
-                callee_id,
-                call,
-                args.len(),
-                optional,
-            ));
-        }
-        self.walk_call_args_tail(args);
-    }
-
-    #[cold]
-    #[inline(never)]
     fn walk_ident_call_grow(&mut self, entry: CalleeCall, args: SubRange<Argument>) {
         self.declarations.callee_calls.push(entry);
         self.walk_call_args_tail(args);
@@ -2161,11 +2110,10 @@ impl Scan<'_, '_> {
         args: SubRange<Argument>,
     ) {
         self.order.leaf_safe(callee_id);
-        if self.flag(SCAN_NOINLINE) {
-            self.walk_ident_call_noinline(call, callee_id, args);
-            return;
-        }
         let ast = self.ast;
+        if call.noinline(ast) && self.flag(SCAN_NOINLINE) {
+            self.insert_noinline(callee_id);
+        }
         if self.flag(SCAN_CALLEES) {
             let optional = call.optional(ast);
             let entry = CalleeCall::new(callee_id, call, args.len(), optional);
@@ -2822,23 +2770,6 @@ impl Declarations {
         track_globals: bool,
     ) -> (Self, TreeOrder) {
         let want_noinline = options.reduce_funcs || options.collapse_vars || options.inline;
-        let want_pure = options.side_effects;
-        let mut has_noinline = false;
-        let mut has_pure = false;
-        let comments = ast.comments();
-        if (want_noinline || want_pure) && !comments.is_empty() {
-            let source = ast.source();
-            for comment in comments {
-                if want_noinline && comment.is_noinline(source) {
-                    has_noinline = true;
-                } else if want_pure && comment.is_pure(source) {
-                    has_pure = true;
-                }
-                if (!want_noinline || has_noinline) && (!want_pure || has_pure) {
-                    break;
-                }
-            }
-        }
         let node_count = ast.node_count();
         let mut declarations = Self::default();
         let symbol_count = semantic.symbol_count();
@@ -2915,10 +2846,10 @@ impl Declarations {
         if collect_property_writes {
             flags |= SCAN_PROPERTY_WRITES;
         }
-        if has_noinline {
+        if want_noinline {
             flags |= SCAN_NOINLINE;
         }
-        if has_pure {
+        if options.side_effects {
             flags |= SCAN_PURE;
         }
         if track_globals {

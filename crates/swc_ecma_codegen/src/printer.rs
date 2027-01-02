@@ -689,6 +689,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         while self.next_comment_end <= offset {
             let comment = self.comments[self.next_comment];
             self.advance_comment();
+            if comment.is_pure_bound() {
+                continue;
+            }
             let value = self
                 .ast
                 .get_utf8(comment.value(self.ast.source().as_bytes()))
@@ -881,6 +884,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     #[inline]
     fn should_print_comment(&self, comment: Comment) -> bool {
+        if comment.is_pure_bound() {
+            return false;
+        }
         if comment.is_annotation(self.ast.source()) {
             return self.options.comments.annotations;
         }
@@ -6347,11 +6353,7 @@ mod tests {
     use super::*;
 
     fn leading_comment(start: u32, end: u32, attached_to: u32) -> Comment {
-        Comment {
-            span: Span::new(start, end),
-            attached_to,
-            kind: CommentKind::Block,
-        }
+        Comment::with_attached_to(Span::new(start, end), CommentKind::Block, attached_to)
     }
 
     #[test]

@@ -8,8 +8,6 @@ export interface AstRoundtripMetadata {
 export interface RoundtripMetadataOptions {
   /** Preserve `FormalParameters` spans across round-trips. */
   parameterSpans?: boolean;
-  /** Preserve PURE on calls, constructors, and tagged templates with unchanged targets. */
-  pureCalls?: boolean;
 }
 
 /** Create an opaque round-trip metadata collector for `decode` and `encode`.

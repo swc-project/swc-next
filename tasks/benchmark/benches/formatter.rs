@@ -38,7 +38,7 @@ fn bench_js(c: &mut Criterion) {
             source,
             Options {
                 lang,
-                comments: CommentMode::Flat,
+                comments: CommentMode::All,
                 preserve_parens: true,
                 ..Options::default()
             },

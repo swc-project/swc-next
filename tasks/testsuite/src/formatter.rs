@@ -788,7 +788,7 @@ fn format_source(
 
     let allocator = Allocator::new();
     let mut ast_parser_options = case.parser_options;
-    ast_parser_options.comments = CommentMode::Flat;
+    ast_parser_options.comments = CommentMode::All;
     let parsed = Parser::init(&allocator, source, ast_parser_options, NoTokenParserConfig).parse();
     let ast = if parsed
         .diagnostics

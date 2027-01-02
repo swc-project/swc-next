@@ -93,7 +93,7 @@ impl From<Lang> for JsLang {
 impl From<CommentsOption> for CommentMode {
     fn from(value: CommentsOption) -> Self {
         match value {
-            CommentsOption::All => Self::Flat,
+            CommentsOption::All => Self::All,
             CommentsOption::None => Self::None,
         }
     }
@@ -154,6 +154,7 @@ impl From<JsParserConfig> for Options {
                 .comments
                 .map(Into::into)
                 .unwrap_or(defaults.comments),
+            bind_annotations: defaults.bind_annotations,
             decode_jsx_html_entities: defaults.decode_jsx_html_entities,
         }
     }

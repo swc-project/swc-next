@@ -170,6 +170,9 @@ impl OptionalChaining<'_, '_> {
                     if call.pure(self.ast) {
                         built.set_pure(self.ast, true);
                     }
+                    if call.noinline(self.ast) {
+                        built.set_noinline(self.ast, true);
+                    }
                     Expr::CallExpression(built)
                 }
                 Gathering::Member(member, Some(memo)) => {
@@ -231,6 +234,9 @@ impl OptionalChaining<'_, '_> {
                     );
                     if call.pure(self.ast) {
                         built.set_pure(self.ast, true);
+                    }
+                    if call.noinline(self.ast) {
+                        built.set_noinline(self.ast, true);
                     }
                     Expr::CallExpression(built)
                 }

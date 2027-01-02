@@ -31,9 +31,7 @@ use super::{
         parenthesized_in, same_read, test_parenthesized, to_boolean, value_length,
     },
     effects::may_have_side_effects,
-    equiv,
-    inline::pure_annotation,
-    statements,
+    equiv, statements,
     types::primitive_type,
     undefined,
     value::{Value, is_logical_assign, skip_parentheses, skip_parentheses_data},
@@ -1196,7 +1194,6 @@ fn factor_call(
         || left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
         || !equiv::same_purity(ast, Expr::CallExpression(left), Expr::CallExpression(right))
-        || annotated_test(ast, span)
     {
         return None;
     }
@@ -1301,15 +1298,6 @@ fn factor_call(
     }
 }
 
-/// Whether a `/* #__PURE__ */` annotation comes right before the
-/// conditional at `span`. It annotates the call at the start of the test,
-/// as in `/* #__PURE__ */ f() ? g(1) : g(2)`. A call factored out of the
-/// branches takes the span of the conditional, so the annotation would mark
-/// it, and not the test, as pure.
-fn annotated_test(ast: &Ast<'_>, span: LazySpan) -> bool {
-    !ast.comments().is_empty() && pure_annotation(ast, span.get(ast))
-}
-
 /// Factors common `new` calls on a stable local constructor across conditional
 /// branches: `c ? new F(a) : new F(b)` -> `new F(c ? a : b)`.
 fn factor_new(
@@ -1323,7 +1311,6 @@ fn factor_new(
     if left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
         || !equiv::same_purity(ast, Expr::NewExpression(left), Expr::NewExpression(right))
-        || annotated_test(ast, span)
     {
         return None;
     }

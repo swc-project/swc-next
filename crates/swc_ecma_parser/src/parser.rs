@@ -17,6 +17,7 @@ use swc_next_ecma_ast::{AstUtf8, AstWtf8};
 use crate::util::code_point_at;
 use crate::{
     ModuleStatus, TokenFlag,
+    annotations::bind_annotations,
     config::{NoTokenParserConfig, ParserConfig},
     lexer::{
         HandleTokenMode, Lexer, LexerState, LexicalError, lexical_error_help, lexical_error_message,
@@ -26,14 +27,14 @@ use crate::{
     util::{decode_identifier_escapes, decode_string_escapes},
 };
 
-/// Whether comments are collected in a flat, source-ordered list.
+/// Whether comments are collected into `ast.comments()`.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum CommentMode {
+    /// Do not retain comments in `ast.comments()`.
     None,
-    /// Collect optimizer annotations and any intervening comments before the next token.
-    Annotations,
+    /// Collect all comments in source order into `ast.comments()`.
     #[default]
-    Flat,
+    All,
 }
 
 /// The syntactic context surrounding a parsed expression or statement fragment.
@@ -65,8 +66,18 @@ pub struct Options {
     /// Represents parenthesized expressions and TypeScript types as explicit
     /// parenthesized nodes when true. Otherwise only the inner node is kept.
     pub preserve_parens: bool,
-    /// Determines whether comments are collected.
+    /// Determines whether comments are retained in `ast.comments()`.
     pub comments: CommentMode,
+    /// Binds leading optimizer annotations (`/* #__PURE__ */`,
+    /// `/* #__NOINLINE__ */`, `/* #__NO_SIDE_EFFECTS__ */`) onto AST node
+    /// flags before parenthesized nodes are stripped.
+    ///
+    /// Orthogonal to `comments`: when `comments` is [`CommentMode::None`],
+    /// annotations are still bound onto AST nodes while `ast.comments()`
+    /// remains empty (suitable when generated output strips comments). When
+    /// code generation should emit `NOINLINE` or `NO_SIDE_EFFECTS` comments,
+    /// pair this with [`CommentMode::All`]. Defaults to `false`.
+    pub bind_annotations: bool,
     /// Decodes HTML/XHTML character references in JSX text and attribute string
     /// values instead of keeping raw source text.
     pub decode_jsx_html_entities: bool,
@@ -78,7 +89,8 @@ impl Default for Options {
             source_type: SourceType::Module,
             lang: Lang::Js,
             preserve_parens: true,
-            comments: CommentMode::Flat,
+            comments: CommentMode::All,
+            bind_annotations: false,
             decode_jsx_html_entities: false,
         }
     }
@@ -1531,6 +1543,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             config,
         );
         lexer.decode_jsx_html_entities = options.decode_jsx_html_entities;
+        lexer.bind_annotations = options.bind_annotations;
         let initial_token = Token::eof(lexer.state.prev_token_end);
         Self {
             lexer,
@@ -1629,6 +1642,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             lang: self.lang,
             preserve_parens: self.preserve_parens,
             comments: self.comment_mode,
+            bind_annotations: self.lexer.bind_annotations,
             decode_jsx_html_entities: self.lexer.decode_jsx_html_entities,
         };
         let mut parser = Self::init(
@@ -1688,6 +1702,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         });
         let program = self.ast.program(root_span, directives, body, hashbang);
         self.ast.set_root_program(program);
+
+        if self.lexer.has_annotations {
+            bind_annotations(&mut self.ast, &mut self.lexer.comments);
+        }
+
+        if self.comment_mode == CommentMode::None {
+            self.lexer.comments.clear();
+        }
 
         if !self.preserve_parens {
             strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
@@ -1787,7 +1809,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         for prefix in pending {
             prefix.start = start;
         }
-        if self.lexer.config.tokens() && self.comment_mode == CommentMode::Flat {
+        if self.lexer.config.tokens() && self.comment_mode == CommentMode::All {
             self.filter_module_prefixes(prefixes);
         }
         // A parse can run into host syntax before it commits the last
@@ -2169,6 +2191,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.current_token.span(),
             )]);
         };
+
+        if self.lexer.has_annotations {
+            bind_annotations(&mut self.ast, &mut self.lexer.comments);
+        }
+
+        if self.comment_mode == CommentMode::None {
+            self.lexer.comments.clear();
+        }
 
         if !self.preserve_parens {
             strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
@@ -16060,11 +16090,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(6, 16),
-                attached_to: 17,
-                kind: CommentKind::Block,
-            }]
+            [Comment::with_attached_to(
+                Span::new(6, 16),
+                CommentKind::Block,
+                17,
+            )]
         );
 
         let source = "await // note\nfetch();";
@@ -16076,11 +16106,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(6, 13),
-                attached_to: 14,
-                kind: CommentKind::Line,
-            }]
+            [Comment::with_attached_to(
+                Span::new(6, 13),
+                CommentKind::Line,
+                14,
+            )]
         );
 
         let errors = error_spans("await /*", options);
@@ -16100,11 +16130,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(23, 33),
-                attached_to: 34,
-                kind: CommentKind::Block,
-            }]
+            [Comment::with_attached_to(
+                Span::new(23, 33),
+                CommentKind::Block,
+                34,
+            )]
         );
 
         let errors = error_spans("type T = A extends B ? /*", options);
@@ -16119,11 +16149,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(16, 23),
-                attached_to: 25,
-                kind: CommentKind::Line,
-            }]
+            [Comment::with_attached_to(
+                Span::new(16, 23),
+                CommentKind::Line,
+                25,
+            )]
         );
 
         let errors = error_spans("type T = string /*", options);
@@ -17795,11 +17825,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(21, 28),
-                attached_to: 29,
-                kind: CommentKind::Line,
-            }]
+            [Comment::with_attached_to(
+                Span::new(21, 28),
+                CommentKind::Line,
+                29,
+            )]
         );
 
         let source = "declare const /*";
@@ -20896,7 +20926,7 @@ mod tests {
             let flat_comments = Options {
                 source_type: SourceType::Unambiguous,
                 preserve_parens,
-                comments: CommentMode::Flat,
+                comments: CommentMode::All,
                 ..Options::default()
             };
             let no_comments = Options {
@@ -20927,7 +20957,7 @@ mod tests {
                     token_texts(source, &parsed.tokens),
                     ["return", ";", "export", "{", "}", ";"]
                 );
-                if options.comments == CommentMode::Flat {
+                if options.comments == CommentMode::All {
                     let comments = parsed.ast.comments();
                     assert_eq!(comments.len(), 1);
                     assert_eq!(comments[0].span, Span::new(8, 20));
@@ -21523,6 +21553,203 @@ mod tests {
         check!(comments[0], 0, 5, 11);
         check!(comments[1], 7, 10, 11);
         check!(comments[2], 14, 17, 17);
+    }
+
+    #[test]
+    fn annotation_binding() {
+        #[derive(Default)]
+        struct Collected {
+            pure: Vec<bool>,
+            call_noinline: Vec<bool>,
+            fn_no_side_effects: Vec<bool>,
+        }
+
+        fn collect(source: &str, options: Options) -> (Collected, Vec<Comment>) {
+            struct Collector<'a, 'b> {
+                ast: &'b Ast<'a>,
+                out: Collected,
+            }
+            impl<'a> Visit<'a> for Collector<'a, '_> {
+                fn ast(&self) -> &Ast<'a> {
+                    self.ast
+                }
+                fn visit_call_expression(&mut self, node: CallExpression) {
+                    self.out.pure.push(node.pure(self.ast));
+                    self.out.call_noinline.push(node.noinline(self.ast));
+                    node.visit_children_with(self);
+                }
+                fn visit_new_expression(&mut self, node: NewExpression) {
+                    self.out.pure.push(node.pure(self.ast));
+                    node.visit_children_with(self);
+                }
+                fn visit_tagged_template_expression(&mut self, node: TaggedTemplateExpression) {
+                    self.out.pure.push(node.pure(self.ast));
+                    node.visit_children_with(self);
+                }
+                fn visit_function(&mut self, node: Function) {
+                    self.out
+                        .fn_no_side_effects
+                        .push(node.no_side_effects(self.ast));
+                    node.visit_children_with(self);
+                }
+                fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+                    self.out
+                        .fn_no_side_effects
+                        .push(node.no_side_effects(self.ast));
+                    node.visit_children_with(self);
+                }
+            }
+
+            let allocator = Allocator::new();
+            let parsed = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
+            assert!(parsed.diagnostics.is_empty());
+            let ast = read_ast(&parsed.ast);
+            let mut collector = Collector {
+                ast,
+                out: Collected::default(),
+            };
+            collector.visit_program(ast.root_program());
+            (collector.out, ast.comments().to_vec())
+        }
+
+        for preserve_parens in [false, true] {
+            let ts_module = Options {
+                lang: Lang::Ts,
+                source_type: SourceType::Module,
+                preserve_parens,
+                comments: CommentMode::All,
+                bind_annotations: true,
+                ..Options::default()
+            };
+            let annotations_only = Options {
+                comments: CommentMode::None,
+                bind_annotations: true,
+                ..ts_module
+            };
+            let unbound = Options {
+                comments: CommentMode::All,
+                bind_annotations: false,
+                ..ts_module
+            };
+
+            let (out, comments) = collect("/*#__PURE__*/ /* note */ g();", annotations_only);
+            assert_eq!(out.pure, [true]);
+            assert!(comments.is_empty());
+
+            let (out, comments) = collect("// #__PURE__\ng();", annotations_only);
+            assert_eq!(out.pure, [true]);
+            assert!(comments.is_empty());
+
+            let (out, comments) = collect("/** @__PURE__ */ g();", ts_module);
+            assert_eq!(out.pure, [true]);
+            assert_eq!(comments.len(), 1);
+            assert!(comments[0].is_pure_bound());
+
+            let (out, comments) = collect("/* #__PURE__ note */ g();", ts_module);
+            assert_eq!(out.pure, [true]);
+            assert_eq!(comments.len(), 1);
+            assert!(comments[0].is_pure_bound());
+
+            let (out, comments) = collect("/*#__PURE__*/ tag`hi`;", ts_module);
+            assert_eq!(out.pure, [true]);
+            assert!(comments[0].is_pure_bound());
+
+            let (out, _) = collect("/*#__PURE__*/ g() + 1;", ts_module);
+            assert_eq!(out.pure, [true]);
+
+            let (out, _) = collect("/*#__PURE__*/ (g()).a;", ts_module);
+            assert_eq!(out.pure, [true]);
+
+            let (out, comments) = collect("/*#__PURE__*/ ((g()).a);", ts_module);
+            assert_eq!(out.pure, [false]);
+            assert!(!comments[0].is_pure_bound());
+
+            let (out, _) = collect("/*#__PURE__*/ fetchUser()?.getName();", ts_module);
+            assert_eq!(out.pure, [true, false]);
+
+            let (out, _) = collect("/*#__PURE__*/ a()?.b.c;", ts_module);
+            assert_eq!(out.pure, [true]);
+
+            let (out, _) = collect("/*#__PURE__*/ a?.b().c;", ts_module);
+            assert_eq!(out.pure, [false]);
+
+            let (out, _) = collect("@(/*#__PURE__*/ dec()) export class C {}", ts_module);
+            assert_eq!(out.pure, [true]);
+
+            let (out, _) = collect("/*#__NOINLINE__*/ outer()();", ts_module);
+            assert_eq!(out.call_noinline, [true, false]);
+
+            let (out, _) = collect("// @__NOINLINE__\ng();", ts_module);
+            assert_eq!(out.call_noinline, [true]);
+
+            let (out, _) = collect("/*#__NOINLINE__*/ (a, f)();", ts_module);
+            assert_eq!(out.call_noinline, [true]);
+
+            let (out, _) = collect("/*#__NOINLINE__*/ ((f()));", ts_module);
+            assert_eq!(out.call_noinline, [true]);
+
+            let (out, _) = collect(
+                "/*#__NO_SIDE_EFFECTS__*/ export const f = () => {};",
+                ts_module,
+            );
+            assert_eq!(out.fn_no_side_effects, [true]);
+
+            let (out, _) = collect(
+                "/*#__NO_SIDE_EFFECTS__*/ export default () => {};",
+                ts_module,
+            );
+            assert_eq!(out.fn_no_side_effects, [true]);
+
+            let (out, _) = collect(
+                "// @__NO_SIDE_EFFECTS__ note\nexport function f() {}",
+                ts_module,
+            );
+            assert_eq!(out.fn_no_side_effects, [true]);
+
+            let (out, comments) = collect("/*#__PURE__*/ /*#__NOINLINE__*/ g();", unbound);
+            assert_eq!(out.pure, [false]);
+            assert_eq!(out.call_noinline, [false]);
+            assert!(!comments[0].is_pure_bound());
+        }
+
+        let fragment_options = Options {
+            preserve_parens: false,
+            comments: CommentMode::None,
+            bind_annotations: true,
+            ..Options::default()
+        };
+        let parse_expr_pure = |source: &str| {
+            let allocator = Allocator::new();
+            let ast = Parser::init(&allocator, source, fragment_options, NoTokenParserConfig)
+                .parse_expression_fragment(FragmentContext::TopLevel)
+                .unwrap();
+            let ast = read_ast(&ast);
+            ast.root_expression()
+                .as_call_expression(ast)
+                .unwrap()
+                .pure(ast)
+        };
+        let parse_param_default_pure = |source: &str| {
+            let allocator = Allocator::new();
+            let ast = Parser::init(&allocator, source, fragment_options, NoTokenParserConfig)
+                .parse_parameters()
+                .unwrap();
+            let ast = read_ast(&ast);
+            let item = ast.root_parameters().items(ast).get_node(ast, 0).unwrap();
+            let param = item.as_formal_parameter(ast).unwrap();
+            param
+                .initializer(ast)
+                .unwrap()
+                .as_call_expression(ast)
+                .unwrap()
+                .pure(ast)
+        };
+
+        let expr_pure = parse_expr_pure("/*#__PURE__*/ (g())");
+        assert!(expr_pure);
+
+        let param_pure = parse_param_default_pure("x = /*#__PURE__*/ g()");
+        assert!(param_pure);
     }
 
     #[test]

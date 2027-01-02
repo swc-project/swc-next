@@ -388,6 +388,7 @@ export interface Function extends BaseNode {
   body: FunctionBody;
   generator: boolean;
   async: boolean;
+  noSideEffects: boolean;
 }
 
 export interface FunctionBody extends BaseNode {
@@ -480,6 +481,7 @@ export interface ArrowFunctionExpression extends BaseNode {
   params: FormalParameters;
   returnType: TsTypeAnnotation | null;
   body: ArrowFunctionBody;
+  noSideEffects: boolean;
 }
 
 export interface SequenceExpression extends BaseNode {
@@ -502,6 +504,7 @@ export interface CallExpression extends BaseNode {
   arguments: Array<Argument>;
   optional: boolean;
   pure: boolean;
+  noinline: boolean;
 }
 
 export interface ChainExpression extends BaseNode {

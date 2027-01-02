@@ -306,6 +306,8 @@ unsafe extern "C" {
     fn swc_provider_ast_function_set_generator(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_function_get_async(ctx: u32, node: u32) -> u32;
     fn swc_provider_ast_function_set_async(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_get_no_side_effects(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_no_side_effects(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_function_body_get_directives(ctx: u32, node: u32) -> u64;
     fn swc_provider_ast_function_body_set_directives(ctx: u32, node: u32, value: u64);
     fn swc_provider_ast_function_body_get_body(ctx: u32, node: u32) -> u64;
@@ -382,6 +384,12 @@ unsafe extern "C" {
     fn swc_provider_ast_arrow_function_expression_set_return_type(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_arrow_function_expression_get_body(ctx: u32, node: u32) -> u32;
     fn swc_provider_ast_arrow_function_expression_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_arrow_function_expression_get_no_side_effects(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_arrow_function_expression_set_no_side_effects(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
     fn swc_provider_ast_sequence_expression_get_expressions(ctx: u32, node: u32) -> u64;
     fn swc_provider_ast_sequence_expression_set_expressions(ctx: u32, node: u32, value: u64);
     fn swc_provider_ast_member_expression_get_object(ctx: u32, node: u32) -> u32;
@@ -402,6 +410,8 @@ unsafe extern "C" {
     fn swc_provider_ast_call_expression_set_optional(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_call_expression_get_pure(ctx: u32, node: u32) -> u32;
     fn swc_provider_ast_call_expression_set_pure(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_call_expression_get_noinline(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_call_expression_set_noinline(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_chain_expression_get_expression(ctx: u32, node: u32) -> u32;
     fn swc_provider_ast_chain_expression_set_expression(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_tagged_template_expression_get_tag(ctx: u32, node: u32) -> u32;
@@ -3437,6 +3447,23 @@ impl<B> Function<B> {
             )
         };
     }
+    #[inline]
+    pub fn no_side_effects(self, ast: &Ast<'_, B>) -> bool {
+        let raw = unsafe {
+            swc_provider_ast_function_get_no_side_effects(ast.handle, self.node_id().raw())
+        };
+        (raw) != 0
+    }
+    #[inline]
+    pub fn set_no_side_effects(self, ast: &mut Ast<'_, B>, no_side_effects: bool) {
+        unsafe {
+            swc_provider_ast_function_set_no_side_effects(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(no_side_effects),
+            )
+        };
+    }
 }
 impl<B> FunctionBody<B> {
     #[inline]
@@ -4108,6 +4135,26 @@ impl<B> ArrowFunctionExpression<B> {
             )
         };
     }
+    #[inline]
+    pub fn no_side_effects(self, ast: &Ast<'_, B>) -> bool {
+        let raw = unsafe {
+            swc_provider_ast_arrow_function_expression_get_no_side_effects(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
+        (raw) != 0
+    }
+    #[inline]
+    pub fn set_no_side_effects(self, ast: &mut Ast<'_, B>, no_side_effects: bool) {
+        unsafe {
+            swc_provider_ast_arrow_function_expression_set_no_side_effects(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(no_side_effects),
+            )
+        };
+    }
 }
 impl<B> SequenceExpression<B> {
     #[inline]
@@ -4294,6 +4341,23 @@ impl<B> CallExpression<B> {
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(pure),
+            )
+        };
+    }
+    #[inline]
+    pub fn noinline(self, ast: &Ast<'_, B>) -> bool {
+        let raw = unsafe {
+            swc_provider_ast_call_expression_get_noinline(ast.handle, self.node_id().raw())
+        };
+        (raw) != 0
+    }
+    #[inline]
+    pub fn set_noinline(self, ast: &mut Ast<'_, B>, noinline: bool) {
+        unsafe {
+            swc_provider_ast_call_expression_set_noinline(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(noinline),
             )
         };
     }

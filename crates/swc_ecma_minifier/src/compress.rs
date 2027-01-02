@@ -1,8 +1,7 @@
 //! Single-pass AST compression.
 //!
 //! Coordinates pre-traversal semantic analysis (`Candidates::build`) with a
-//! single bottom-up AST traversal (`Compressor::walk_program`) and post-pass
-//! annotation cleanup.
+//! single bottom-up AST traversal (`Compressor::walk_program`).
 //!
 //! ```js
 //! // Before
@@ -165,9 +164,9 @@ pub(super) fn compress(
     mut options: CompressOptions,
     mangle: Option<&MangleOptions>,
 ) {
+    // SAFETY: Dropping pure comment records does not invalidate node handles.
+    annotations::strip_pure_comments(unsafe { ast.ast_mut() });
     options.const_to_let &= options.target >= 2015;
-    // SAFETY: All annotation targets belong to this exclusively owned AST.
-    let retained_comments = annotations::bind_pure_annotations(unsafe { ast.ast_mut() });
     let candidates = Candidates::build(ast, &options, mangle);
     let has_moved_uses = candidates.moved.uses_len() != 0;
     let has_complex_params = candidates.scanned_nodes == 0 || candidates.flags.has_complex_params();
@@ -229,9 +228,6 @@ pub(super) fn compress(
         call_param_filter,
     };
     compressor.walk_program(ast, program);
-    if let Some(comments) = retained_comments {
-        ast.set_attached_comments(comments);
-    }
 }
 
 /// Bit in `Compressor::function_flags`: innermost open function is an async generator.
@@ -1541,7 +1537,6 @@ impl Compressor {
                         ExprData::TaggedTemplateExpression(tagged) => !tagged.pure(ast),
                         ExprData::CallExpression(call) => {
                             !call.pure(ast)
-                                && ast.comments().is_empty()
                                 && self.options.pure_funcs.is_empty()
                                 && !matches!(
                                     ast.expr_data(call.callee(ast)),
@@ -1550,9 +1545,7 @@ impl Compressor {
                                 && self.listed_literal(ast, expr).is_none()
                         }
                         ExprData::NewExpression(new) => {
-                            !new.pure(ast)
-                                && ast.comments().is_empty()
-                                && !self.creates_empty_collection(ast, new)
+                            !new.pure(ast) && !self.creates_empty_collection(ast, new)
                         }
                         _ => false,
                     }
@@ -5380,6 +5373,8 @@ mod tests {
         Options {
             source_type: swc_next_ecma_ast::SourceType::Script,
             preserve_parens: false,
+            comments: swc_next_ecma_parser::CommentMode::All,
+            bind_annotations: true,
             ..Options::default()
         }
     }
@@ -5739,16 +5734,16 @@ mod tests {
         );
 
         let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
-        assert!(output.contains("{/* #__PURE__ */h()?"));
+        assert_eq!(output, "function f(_){_(/* #__PURE__ */h()?1:2)}");
 
         let output = minify_with_comments("function f(G){/*#__PURE__*/h() ? new G(1) : new G(2)}");
-        assert!(output.contains("{/* #__PURE__ */h()?new "));
+        assert_eq!(output, "function f(n){new n(/* #__PURE__ */h()?1:2)}");
 
         let output = minify_with_comments("function f(a,b){/*#__PURE__*/h() ? a.m(1) : b.m(1)}");
-        assert!(output.contains("{/* #__PURE__ */h()?") && output.contains(".m(1):"));
+        assert_eq!(output, "function f(_,m){(/* #__PURE__ */h()?_:m).m(1)}");
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/h() ? g(1) : g(2)}");
-        assert!(output.contains("return/* #__PURE__ */h()?"));
+        assert_eq!(output, "function f(_){return _(/* #__PURE__ */h()?1:2)}");
 
         let output = minify_with_comments("function f(o){return /*#__PURE__*/o?.m().n}");
         assert!(output.contains("?.m().n"));
@@ -5781,6 +5776,112 @@ mod tests {
         let output = minify_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}");
         let output = minify_with_comments(&output);
         assert!(output.contains(".h(1)"));
+
+        let output = minify_with_comments("function f(g){return /*#__PURE__*/(g()).a}");
+        assert_eq!(output, "function f(_){return(/* #__PURE__ */_()).a}");
+
+        let output = minify_with_comments("function f(g){return /*#__PURE__*/((g().a)).b}");
+        assert_eq!(output, "function f(_){return _().a.b}");
+
+        let parens_options = Options {
+            preserve_parens: true,
+            ..script_options()
+        };
+        let minify_parens = |source: &str| {
+            minify_parsed_with_comments(source, parens_options, MinifierOptions::default())
+        };
+
+        let output = minify_parens("function f(g){/*#__PURE__*/(g());return 1}");
+        assert_eq!(output, "function f(_){return 1}");
+
+        let output = minify_parens("function f(g){return /*#__PURE__*/((g()).a)}");
+        assert_eq!(output, "function f(_){return _().a}");
+
+        let ts_options = Options {
+            lang: swc_next_ecma_ast::Lang::Ts,
+            ..script_options()
+        };
+        let minify_erased_ts = |source: &str| {
+            use swc_next_ecma_ast::{VisitMut, VisitMutWith};
+
+            struct EraseTsAssertions<'r, 'a, B> {
+                ast: &'r mut Ast<'a, B>,
+                moves: Vec<(u32, u32)>,
+            }
+            impl<'a, B> VisitMut<'a, B> for EraseTsAssertions<'_, 'a, B> {
+                const VISIT_TS_TYPES: bool = false;
+                fn ast(&mut self) -> &mut Ast<'a, B> {
+                    self.ast
+                }
+                fn visit_mut_expr(&mut self, mut expr: Expr<B>) -> Option<Expr<B>> {
+                    let from = expr.span(self.ast).start;
+                    let mut erased = false;
+                    loop {
+                        expr = match self.ast.expr_data(expr) {
+                            ExprData::TsAsExpression(e) => e.expression(self.ast),
+                            ExprData::TsSatisfiesExpression(e) => e.expression(self.ast),
+                            ExprData::TsNonNullExpression(e) => e.expression(self.ast),
+                            ExprData::TsTypeAssertion(e) => e.expression(self.ast),
+                            _ => break,
+                        };
+                        erased = true;
+                    }
+                    if erased {
+                        let to = expr.span(self.ast).start;
+                        if from != to {
+                            self.moves.push((from, to));
+                        }
+                        return Some(expr.visit_mut_with(self).unwrap_or(expr));
+                    }
+                    expr.visit_mut_children_with(self)
+                }
+            }
+
+            let allocator = Allocator::new();
+            let mut ast = Parser::init(&allocator, source, ts_options, NoTokenParserConfig)
+                .parse()
+                .ast;
+            ast.with_mut(|ast| {
+                let root = ast.root_program();
+                let mut pass = EraseTsAssertions {
+                    ast,
+                    moves: Vec::new(),
+                };
+                swc_next_ecma_ast::VisitMutWith::visit_mut_children_with(root, &mut pass);
+                let moves = pass.moves;
+                if !moves.is_empty() {
+                    ast.retarget_comments(|mut offset| {
+                        let start = offset;
+                        for &(from, to) in &moves {
+                            if offset == from {
+                                offset = to;
+                            }
+                        }
+                        (offset != start).then_some(offset)
+                    });
+                }
+                ast.set_source_metadata(ast.source_type(), swc_next_ecma_ast::Lang::Js);
+            });
+            Minifier::minify(&mut ast, MinifierOptions::default());
+            let generator_options = GeneratorOptions {
+                minify: true,
+                comments: Comments::all(),
+                ..GeneratorOptions::default()
+            };
+            generate(&ast, generator_options).code
+        };
+
+        let output = minify_erased_ts("function f(){var a=/*#__PURE__*/((g() as any),1);return 1}");
+        assert!(output.contains("g()"));
+
+        let output = minify_erased_ts("function f(){return /*#__PURE__*/((g() as any).a)}");
+        assert!(!output.contains("PURE"));
+
+        let output = minify_erased_ts("function f(g){var a=/*#__PURE__*/(g() as\nany);return 1}");
+        assert_eq!(output, "function f(n){return 1}");
+
+        let output = minify_erased_ts("function f(g){var a=/*#__PURE__*/<any>g();return 1}");
+        assert_eq!(output, "function f(n){return 1}");
 
         let allocator = Allocator::new();
         let parsed = Parser::init(
@@ -5843,10 +5944,10 @@ mod tests {
     #[test]
     fn collapsed_value_comments() {
         let output = minify_with_comments("function f(g, h) { const a = /*#__PURE__*/ h(); g(a) }");
-        assert!(output.contains("=/* #__PURE__ */"));
+        assert_eq!(output, "function f(_,n){_(/* #__PURE__ */n())}");
 
         let output = minify_with_comments("function f(g, h) { let a; a = /*#__PURE__*/h(); g(a) }");
-        assert!(output.contains("=/* #__PURE__ */"));
+        assert_eq!(output, "function f(_,n){_(/* #__PURE__ */n())}");
 
         let output = minify_with_comments(
             "function f(g, h) { const a = import(/* webpackIgnore: true */ h); g(a) }",
@@ -5953,6 +6054,11 @@ mod tests {
 
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
         assert_eq!(output, "function f(){return/* @__NOINLINE__ */(()=>1)()}");
+
+        let output = minify_with_comments(
+            "function f(){function outer(){return()=>1}return/*@__NOINLINE__*/outer()()}",
+        );
+        assert_eq!(output, "function f(){return/* @__NOINLINE__ */(()=>1)()}");
     }
 
     #[test]
@@ -5961,11 +6067,11 @@ mod tests {
             minify_with_comments("function f(g){function h(){return /*#__PURE__*/i()}g(h)}");
         assert!(output.contains("{return/* #__PURE__ */i()}"));
 
-        // The annotation of the removed call is removed too. The kept arrow
-        // stays unnamed, as in the conditional.
+        // The annotation of the removed call is removed too, and the surviving
+        // unnamed arrow can now move directly into the call.
         let output =
             minify_with_comments("function f(g){const h=false?/*#__PURE__*/i():()=>1;g(h)}");
-        assert!(output.contains("=(0,()=>1);"));
+        assert_eq!(output, "function f(_){_(()=>1)}");
 
         let output =
             minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");
@@ -6207,7 +6313,8 @@ mod tests {
         let parse_options = Options {
             source_type,
             preserve_parens,
-            comments: swc_next_ecma_parser::CommentMode::Annotations,
+            comments: swc_next_ecma_parser::CommentMode::None,
+            bind_annotations: true,
             ..Options::default()
         };
         let result = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
@@ -6287,7 +6394,8 @@ mod tests {
         let parse_options = Options {
             source_type,
             preserve_parens: false,
-            comments: swc_next_ecma_parser::CommentMode::Annotations,
+            comments: swc_next_ecma_parser::CommentMode::None,
+            bind_annotations: true,
             ..Options::default()
         };
         let result = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();

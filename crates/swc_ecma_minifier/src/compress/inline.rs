@@ -25,9 +25,8 @@ use swc_next_ecma_semantic::{
     scope::{ScopeFlags, ScopeKind},
 };
 
-pub(super) use super::annotations::{noinline, pure_annotation};
 use super::{
-    annotations::{has_annotation, has_annotation_before},
+    annotations::{expr_has_no_side_effects, has_annotation, has_no_side_effects_before},
     order::Extent,
     reduce::{Context, Declarations, Declarator, FunctionLikeDecl, keeps_left, reads_follow},
     value::{Value, skip_parentheses},
@@ -1845,10 +1844,12 @@ fn candidate_with_decl(
         return Found::Kept(function);
     }
     // The code generator prints each comment before the first node that
-    // starts after it, so a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */`
-    // annotation in the removed declaration, or right before it, would print
-    // in front of the statement of the use and could mark another call as
-    // pure.
+    // starts after it, so a `/* #__NO_SIDE_EFFECTS__ */` annotation in the
+    // removed declaration, or right before it, would print in front of the
+    // statement of the use and could mark another declaration.
+    if expr_has_no_side_effects(ast, function) {
+        return Found::Never;
+    }
     if !ast.comments().is_empty() {
         let (removed, start) = match declarator {
             Some(declarator) => (
@@ -1860,7 +1861,7 @@ fn candidate_with_decl(
                 (span, span.start)
             }
         };
-        if has_annotation(ast, removed) || has_annotation_before(ast, start) {
+        if has_annotation(ast, removed) || has_no_side_effects_before(ast, start) {
             return Found::Never;
         }
     }

@@ -101,7 +101,8 @@ fn minify_source(id: &Path, source: &str, options: &FixtureOptions) -> String {
             source_type: options.source_type,
             lang: options.lang,
             preserve_parens: false,
-            comments: CommentMode::Annotations,
+            comments: CommentMode::None,
+            bind_annotations: true,
             ..ParseOptions::default()
         },
         NoTokenParserConfig,
@@ -197,6 +198,7 @@ fn minify_wrapped_expression(source: &str) -> String {
     let parse_options = ParseOptions {
         source_type: SourceType::Script,
         preserve_parens: false,
+        bind_annotations: true,
         ..ParseOptions::default()
     };
     let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();

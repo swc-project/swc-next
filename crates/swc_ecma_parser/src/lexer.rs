@@ -4,7 +4,7 @@ use memchr::{memchr, memchr2, memchr3};
 use swc_next_allocator::Allocator;
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Comment, CommentKind, Span, is_ident_continue_ascii, is_ident_start_ascii,
+    Comment, CommentFlags, CommentKind, Span, is_ident_continue_ascii, is_ident_start_ascii,
 };
 
 use swc_next_simd::memchr::memchr4;
@@ -95,6 +95,8 @@ pub struct Lexer<'a, C: ParserConfig = NoTokenParserConfig> {
     /// Whether Annex B HTML-like comments are recognized.
     allow_html_like_comments: bool,
     comment_mode: CommentMode,
+    pub(crate) bind_annotations: bool,
+    pub(crate) has_annotations: bool,
     pub(crate) decode_jsx_html_entities: bool,
     pub(crate) hashbang: Option<Hashbang>,
 
@@ -127,7 +129,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         // its size. Below 2 MiB, the bounded growth cost is lower than the
         // up-front allocation on comment-light sources.
         let comment_capacity =
-            if comment_mode == CommentMode::Flat && source.len() >= 2 * 1024 * 1024 {
+            if comment_mode == CommentMode::All && source.len() >= 2 * 1024 * 1024 {
                 source.len() / 256
             } else {
                 0
@@ -146,6 +148,8 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             processed_comments: 0,
             tokens,
             comment_mode,
+            bind_annotations: false,
+            has_annotations: false,
             decode_jsx_html_entities: false,
             source: source.as_bytes(),
             identifiers: IdentifierScanner::new(source.as_bytes()),
@@ -1778,38 +1782,27 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     fn push_comment(&mut self, kind: CommentKind, start: u32, end: u32) {
         debug_assert!(start < end);
         debug_assert!((end as usize) <= self.source.len());
-        if self.comment_mode == CommentMode::None {
+        if self.comment_mode == CommentMode::None && !self.bind_annotations {
             return;
         }
-        if self.comment_mode == CommentMode::Annotations
-            && !self.should_keep_annotation_comment(kind, start, end)
-        {
+        if !self.bind_annotations {
+            self.comments
+                .push(Comment::new(Span::new(start, end), kind));
             return;
+        }
+        let body = match kind {
+            CommentKind::Block => Some(&self.source[start as usize + 2..end as usize - 2]),
+            CommentKind::Line => self.source[start as usize..end as usize].strip_prefix(b"//"),
+        };
+        let flags = body.map_or(CommentFlags::EMPTY, Comment::classify_annotation_body);
+        if self.comment_mode == CommentMode::None && !flags.is_annotation() {
+            return;
+        }
+        if flags.is_annotation() {
+            self.has_annotations = true;
         }
         self.comments
-            .push(Comment::new(Span::new(start, end), kind));
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn should_keep_annotation_comment(&self, kind: CommentKind, start: u32, end: u32) -> bool {
-        // Keep the rest of the trivia after an annotation so the minifier can
-        // match it to the following expression across intervening comments.
-        if self
-            .comments
-            .last()
-            .is_some_and(|previous| previous.span.end > self.state.prev_token_end)
-        {
-            return true;
-        }
-        match kind {
-            CommentKind::Block => {
-                Comment::is_annotation_body(&self.source[start as usize + 2..end as usize - 2])
-            }
-            CommentKind::Line => self.source[start as usize..end as usize]
-                .strip_prefix(b"//")
-                .is_some_and(Comment::is_annotation_body),
-        }
+            .push(Comment::with_flags(Span::new(start, end), kind, flags));
     }
 
     fn attach_pending_comments(&mut self, token: Token) {
@@ -2462,7 +2455,7 @@ mod tests {
             &allocator,
             &small_source,
             false,
-            CommentMode::Flat,
+            CommentMode::All,
             NoTokenParserConfig,
         );
         assert_eq!(small.comments.capacity(), 0);
@@ -2472,7 +2465,7 @@ mod tests {
             &allocator,
             &large_source,
             false,
-            CommentMode::Flat,
+            CommentMode::All,
             NoTokenParserConfig,
         );
         assert_eq!(collecting.comments.capacity(), large_source.len() / 256);

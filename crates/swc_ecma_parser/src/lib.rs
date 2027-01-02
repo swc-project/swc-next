@@ -4,6 +4,7 @@
 #![deny(unused)]
 #![allow(clippy::too_many_arguments)]
 
+mod annotations;
 mod config;
 mod lexer;
 mod module;

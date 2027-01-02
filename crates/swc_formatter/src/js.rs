@@ -109,7 +109,7 @@ pub fn format_with_dispatcher(
 /// are not supported.
 ///
 /// Keep the original source and all comments. Parse with
-/// [`swc_next_ecma_parser::CommentMode::Flat`] and `preserve_parens: true`.
+/// [`swc_next_ecma_parser::CommentMode::All`] and `preserve_parens: true`.
 /// The formatter trusts this input. Missing comments or parentheses can
 /// remove an annotation or change its target.
 ///

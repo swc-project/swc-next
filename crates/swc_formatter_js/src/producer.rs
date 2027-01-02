@@ -86,7 +86,8 @@ impl EcmaDocumentProducer {
 
     fn parser<'a>(&self, allocator: &'a Allocator, source: &'a str) -> Parser<'a> {
         let options = ParserOptions {
-            comments: CommentMode::Flat,
+            comments: CommentMode::All,
+            bind_annotations: false,
             preserve_parens: true,
             ..self.parser_options
         };
@@ -350,7 +351,7 @@ impl DocumentProducer for EcmaDocumentProducer {
 ///
 /// The AST must have a program root, as produced by
 /// [`swc_next_ecma_parser::Parser::parse`], and must retain its original source,
-/// complete comments parsed with [`swc_next_ecma_parser::CommentMode::Flat`],
+/// complete comments parsed with [`swc_next_ecma_parser::CommentMode::All`],
 /// and parentheses parsed with `preserve_parens: true`. Missing comments or
 /// parentheses can lose annotations or change which expression they apply to.
 /// Use [`EcmaDocumentProducer`] to enable both parsing requirements automatically.

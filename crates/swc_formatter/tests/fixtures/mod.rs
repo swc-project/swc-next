@@ -33,7 +33,7 @@ pub fn test_file(relative: &str) {
     let parser_options = ParserOptions {
         lang: Lang::from_path(relative),
         source_type: SourceType::from_path(relative),
-        comments: CommentMode::Flat,
+        comments: CommentMode::All,
         ..ParserOptions::default()
     };
     let mut snapshot = format!("---------- Input ----------\n{source}");

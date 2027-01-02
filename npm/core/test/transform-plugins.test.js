@@ -90,9 +90,24 @@ test("transformSync runs afterParse, built-in transforms, and beforeCodegen in o
   }
 });
 
-test("transformSync preserves pure annotations across beforeCodegen", () => {
+test("transformSync preserves pure annotations across plugin stages", () => {
   for (const [, transformSync] of transforms) {
-    const { code } = transformSync("export const el = <div />;", {
+    const { code: afterParseCode } = transformSync(
+      "export const a = /* #__PURE__ */ make(); export const b = /* #__PURE__ */ new Box();",
+      {
+        plugins: [
+          {
+            name: "noop-after-parse",
+            stage: "afterParse",
+            visitor: {},
+          },
+        ],
+      },
+    );
+    assert.match(afterParseCode, /\/\* #__PURE__ \*\/ make\(\)/);
+    assert.match(afterParseCode, /\/\* #__PURE__ \*\/ new Box\(\)/);
+
+    const { code: beforeCodegenCode } = transformSync("export const el = <div />;", {
       filename: "App.jsx",
       plugins: [
         {
@@ -102,7 +117,7 @@ test("transformSync preserves pure annotations across beforeCodegen", () => {
         },
       ],
     });
-    assert.match(code, /\/\* #__PURE__ \*\//);
+    assert.match(beforeCodegenCode, /\/\* #__PURE__ \*\//);
   }
 });
 

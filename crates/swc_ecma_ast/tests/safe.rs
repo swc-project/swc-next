@@ -846,16 +846,8 @@ fn comments() {
         &mut ctx,
         &allocator,
         &[
-            Comment {
-                span: Span::new(0, 5),
-                kind: CommentKind::Line,
-                attached_to: 6,
-            },
-            Comment {
-                span: Span::new(6, 14),
-                kind: CommentKind::Block,
-                attached_to: 14,
-            },
+            Comment::with_attached_to(Span::new(0, 5), CommentKind::Line, 6),
+            Comment::with_attached_to(Span::new(6, 14), CommentKind::Block, 14),
         ],
     );
 
@@ -981,6 +973,7 @@ fn clone_into_across_branded_asts() {
             let args = src.add_sub_range([arg0, arg1]);
             let call = src.call_expression(Span::new(0, 15), callee, None, args, false);
             call.set_pure(src, true);
+            call.set_noinline(src, true);
             src.set_root_expression(Expr::CallExpression(call));
         });
 
@@ -1001,6 +994,7 @@ fn clone_into_across_branded_asts() {
         let call = expr_stmt.expression(dst).as_call_expression(dst).unwrap();
         assert_eq!(call.span(dst), DUMMY_SP);
         assert!(call.pure(dst));
+        assert!(call.noinline(dst));
 
         let callee = call.callee(dst).as_identifier_reference(dst).unwrap();
         assert_eq!(callee.span(dst), DUMMY_SP);

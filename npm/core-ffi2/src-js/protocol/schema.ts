@@ -305,6 +305,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.body, 44],
     [Field.generator, 10],
     [Field.async, 33],
+    [Field.noSideEffects, 23],
   ] },
   { name: "FunctionBody", extra: 4, fields: [
     [Field.directives, 1],
@@ -369,6 +370,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.params, 16],
     [Field.returnType, 25],
     [Field.body, 26],
+    [Field.noSideEffects, 33],
   ] },
   { name: "SequenceExpression", extra: null, fields: [
     [Field.expressions, 22],
@@ -385,6 +387,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.arguments, 48],
     [Field.optional, 9],
     [Field.pure, 10],
+    [Field.noinline, 33],
   ] },
   { name: "ChainExpression", extra: null, fields: [
     [Field.expression, 11],

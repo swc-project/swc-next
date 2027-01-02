@@ -428,7 +428,7 @@ impl Compressor {
             &param_const_inline[..param_count]
         };
 
-        if !ast.comments().is_empty() && super::inline::noinline(ast, ast.span(call.node_id())) {
+        if call.noinline(ast) {
             return None;
         }
         if is_void_or_unused
