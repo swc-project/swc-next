@@ -166,6 +166,8 @@ pub(in crate::compress) struct Declarations {
     /// Global numeric functions from `builtins::numeric_global_bit` written or
     /// deleted through a member property, as in `globalThis.isNaN = f`.
     pub(in crate::compress) patched_numeric_globals: u32,
+    /// Static global property names that a moved expression can assign.
+    pub(in crate::compress) global_writes: Vec<AstWtf8>,
     /// Equality `BinaryExpression`s with at least one identifier (or
     /// parenthesized identifier) operand, for `Reduction::collect_compared_reads`.
     pub(super) eq_binaries: Vec<BinaryExpression>,

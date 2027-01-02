@@ -70,6 +70,7 @@ const SCAN_DIRECTIVES: u32 = 1 << 16;
 const SCAN_GENERATORS: u32 = 1 << 17;
 const SCAN_VAR_BLOCKS: u32 = 1 << 18;
 const SCAN_REDUCE_VARS: u32 = 1 << 19;
+const SCAN_GLOBAL_WRITES: u32 = 1 << 20;
 
 /// Whether a statement can cause `always_jumps` to return `true`.
 const JUMP_NONE: u8 = 0;
@@ -233,27 +234,22 @@ impl Scan<'_, '_> {
         }
     }
 
-    #[inline]
-    fn is_property_write_candidate(&self, receiver: NodeId) -> bool {
-        let Some(id) = self.semantic.reference_of(receiver) else {
+    #[inline(always)]
+    fn is_property_write_symbol(&self, symbol: swc_next_ecma_ast::SymbolId) -> bool {
+        let flags = self.semantic.symbol_flags(symbol);
+        if flags.intersects(
+            SymbolFlags::PARAMETER
+                | SymbolFlags::CATCH_VAR
+                | SymbolFlags::FUNCTION_EXPRESSION
+                | SymbolFlags::CLASS_EXPRESSION
+                | SymbolFlags::ANY_IMPORT,
+        ) {
             return false;
-        };
-        self.semantic.reference(id).symbol.is_some_and(|symbol| {
-            let flags = self.semantic.symbol_flags(symbol);
-            if flags.intersects(
-                SymbolFlags::PARAMETER
-                    | SymbolFlags::CATCH_VAR
-                    | SymbolFlags::FUNCTION_EXPRESSION
-                    | SymbolFlags::CLASS_EXPRESSION
-                    | SymbolFlags::ANY_IMPORT,
-            ) {
-                return false;
-            }
-            if flags.contains(SymbolFlags::FUNCTION) {
-                return self.semantic.declarations(symbol).nth(1).is_none();
-            }
-            self.declarations.is_function_var(symbol)
-        })
+        }
+        if flags.contains(SymbolFlags::FUNCTION) {
+            return self.semantic.declarations(symbol).nth(1).is_none();
+        }
+        self.declarations.is_function_var(symbol)
     }
 
     /// Checks a member property name whose length and leading byte matched a
@@ -733,25 +729,63 @@ impl Scan<'_, '_> {
             && unused
             && assignment.operator(ast) == AssignmentOperator::Assign;
         let track_globals = self.flag(SCAN_TRACK_GLOBALS);
-        if !check_prop_write && !track_globals {
+        // A standalone top-level assignment cannot move with a call.
+        // Within a function, even a separate statement can run in that call.
+        let check_global_write =
+            self.flag(SCAN_GLOBAL_WRITES) && (self.enclosing_fn.is_some() || !unused);
+        if !check_prop_write && !track_globals && !check_global_write {
             return;
         }
         let object = unwrap_parens(ast, member.object(ast));
         let object_id = object.node_id();
-        let object_kind = ast.node_kind(object_id);
-        if check_prop_write
-            && object_kind == NodeKind::IdentifierReference
-            && self.is_property_write_candidate(object_id)
-            && let Some(key) = crate::compress::calls::property_name(ast, member)
-            // These keys have special descriptors on functions or their prototypes.
-            && !matches!(
-                key,
-                "__proto__" | "name" | "length" | "prototype" | "caller" | "arguments"
-            )
-        {
-            self.declarations
-                .property_writes
-                .push((object_id, assignment));
+        let object_kind = node_kind_fast(ast, object_id);
+        match object_kind {
+            NodeKind::IdentifierReference => {
+                if check_prop_write {
+                    if let Some(ref_id) = self.semantic.reference_of(object_id) {
+                        match self.semantic.reference(ref_id).symbol {
+                            Some(symbol) => {
+                                if self.is_property_write_symbol(symbol)
+                                    && let Some(key) =
+                                        crate::compress::calls::property_name(ast, member)
+                                    // These keys have special descriptors on functions or their prototypes.
+                                    && !matches!(
+                                        key,
+                                        "__proto__"
+                                            | "name"
+                                            | "length"
+                                            | "prototype"
+                                            | "caller"
+                                            | "arguments"
+                                    )
+                                {
+                                    self.declarations
+                                        .property_writes
+                                        .push((object_id, assignment));
+                                }
+                            }
+                            None => {
+                                if check_global_write {
+                                    self.record_global_ident_member_write(object, member);
+                                }
+                            }
+                        }
+                    }
+                } else if check_global_write
+                    && let ExprData::IdentifierReference(ident) = ast.expr_data(object)
+                    && matches!(ident.name(ast).len(), 4 | 6 | 10)
+                    && self
+                        .semantic
+                        .reference_of(object_id)
+                        .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
+                {
+                    self.record_global_ident_member_write(object, member);
+                }
+            }
+            NodeKind::ThisExpression if check_global_write => {
+                self.record_global_member_write(member);
+            }
+            _ => {}
         }
         // `globalThis.Object = a` replaces a global,
         // `globalThis.Object.assign = a` changes one of its properties,
@@ -2093,10 +2127,106 @@ impl Scan<'_, '_> {
         }
     }
 
+    #[cold]
+    #[inline(never)]
+    fn record_global_member_write(&mut self, member: MemberExpression) {
+        let ast = self.ast;
+        match ast.property_key_data(member.property(ast)) {
+            PropertyKeyData::IdentifierName(key) => {
+                self.declarations.global_writes.push(key.name(ast).into());
+            }
+            PropertyKeyData::Expr(key) => self.record_global_key(key),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn record_global_ident_member_write(&mut self, object: Expr, member: MemberExpression) {
+        let ast = self.ast;
+        let ExprData::IdentifierReference(ident) = ast.expr_data(object) else {
+            return;
+        };
+        let name = ident.name(ast);
+        if matches!(name.len(), 4 | 6 | 10)
+            && matches!(
+                ast.get_utf8(name),
+                "globalThis" | "window" | "global" | "self"
+            )
+        {
+            self.record_global_member_write(member);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn may_be_global_object(&self, expr: Expr) -> bool {
+        let ast = self.ast;
+        match ast.expr_data(unwrap_parens(ast, expr)) {
+            // A function called with the global object as its receiver can
+            // assign the same property through `this`.
+            ExprData::ThisExpression(_) => true,
+            ExprData::IdentifierReference(ident) => {
+                let name = ident.name(ast);
+                matches!(name.len(), 4 | 6 | 10)
+                    && self
+                        .semantic
+                        .reference_of(ident.node_id())
+                        .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
+                    && matches!(
+                        ast.get_utf8(name),
+                        "globalThis" | "window" | "global" | "self"
+                    )
+            }
+            _ => false,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn record_global_key(&mut self, key: Expr) {
+        let ast = self.ast;
+        if let ExprData::StringLiteral(name) = ast.expr_data(unwrap_parens(ast, key)) {
+            self.declarations.global_writes.push(name.value(ast));
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn record_global_setter(&mut self, member: MemberExpression, args: SubRange<Argument>) {
+        let ast = self.ast;
+        let ExprData::IdentifierReference(object) =
+            ast.expr_data(unwrap_parens(ast, member.object(ast)))
+        else {
+            return;
+        };
+        let obj_name = object.name(ast);
+        if !matches!(obj_name.len(), 6 | 7)
+            || !self
+                .semantic
+                .reference_of(object.node_id())
+                .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
+        {
+            return;
+        }
+        let name = ast.get_utf8(obj_name);
+        if !matches!(name, "Object" | "Reflect") {
+            return;
+        }
+        if matches!(
+            (name, crate::compress::calls::property_name(ast, member)),
+            ("Object" | "Reflect", Some("defineProperty")) | ("Reflect", Some("set"))
+        ) && let ArgumentData::Expr(receiver) = ast.argument_data(args.get_node(ast, 0).unwrap())
+            && self.may_be_global_object(receiver)
+            && let ArgumentData::Expr(key) = ast.argument_data(args.get_node(ast, 1).unwrap())
+        {
+            self.record_global_key(key);
+        }
+    }
+
     #[inline(never)]
     fn walk_member_call_with_args(&mut self, member: MemberExpression, args: SubRange<Argument>) {
-        self.walk_member_expression::<true>(member);
         if args.len() == 1 {
+            self.walk_member_expression::<true>(member);
             let ast = self.ast;
             let arg = ast.get_node_in_sub_range(args.first().unwrap());
             let expr = match ast.argument_data(arg) {
@@ -2105,6 +2235,31 @@ impl Scan<'_, '_> {
             };
             self.walk_expr(expr);
         } else {
+            if self.flag(SCAN_GLOBAL_WRITES) {
+                let ast = self.ast;
+                let maybe_setter = match ast.property_key_data(member.property(ast)) {
+                    PropertyKeyData::IdentifierName(prop) => {
+                        let prop_len = prop.name(ast).len();
+                        if prop_len == 14 || prop_len == 3 {
+                            match ast.expr_data(member.object(ast)) {
+                                ExprData::IdentifierReference(obj) => {
+                                    let obj_len = obj.name(ast).len();
+                                    obj_len == 7 || (obj_len == 6 && prop_len == 14)
+                                }
+                                ExprData::ParenthesizedExpression(_) => true,
+                                _ => false,
+                            }
+                        } else {
+                            false
+                        }
+                    }
+                    PropertyKeyData::Expr(_) => true,
+                };
+                if maybe_setter {
+                    self.record_global_setter(member, args);
+                }
+            }
+            self.walk_member_expression::<true>(member);
             self.walk_arguments(args);
         }
     }
@@ -2820,6 +2975,7 @@ impl Declarations {
         semantic: &Semantic<'_>,
         options: &CompressOptions,
         track_globals: bool,
+        track_global_writes: bool,
     ) -> (Self, TreeOrder) {
         let want_noinline = options.reduce_funcs || options.collapse_vars || options.inline;
         let want_pure = options.side_effects;
@@ -2923,6 +3079,9 @@ impl Declarations {
         }
         if track_globals {
             flags |= SCAN_TRACK_GLOBALS;
+        }
+        if track_global_writes {
+            flags |= SCAN_GLOBAL_WRITES;
         }
         if options.typeofs {
             flags |= SCAN_TYPEOFS;

@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
-    AstUtf8, BinaryOperator, BlockStatement, Class, Expr, ExprData, ForStatementInit,
+    AstUtf8, AstWtf8, BinaryOperator, BlockStatement, Class, Expr, ExprData, ForStatementInit,
     ForStatementInitData, ForStatementLeftData, Function, IdentifierReference, LogicalOperator,
     MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKey,
     PropertyKeyData, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
@@ -325,6 +325,17 @@ impl<'a> Builder<'a> {
         collapse.dynamic.insert(node);
     }
 
+    /// A property write on the global object also changes bare reads of its name.
+    #[cold]
+    #[inline(never)]
+    fn extend_written_names(
+        written_names: &mut FxHashSet<&'a str>,
+        ast: &Ast<'a>,
+        writes: &[AstWtf8],
+    ) {
+        written_names.extend(writes.iter().filter_map(|&key| ast.get_wtf8(key).as_str()));
+    }
+
     /// Records an unresolved reference for [`Collapse::unassigned_globals`].
     #[inline]
     pub(super) fn record_global(
@@ -370,12 +381,15 @@ impl<'a> Builder<'a> {
 
     /// Finalizes unresolved global stability flags, namespaces, and
     /// `unassigned_globals`.
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn finish_globals(
-        self,
+        mut self,
+        ast: &Ast<'a>,
         dynamic: &DynamicScopes,
         order: &TreeOrder,
         node_count: usize,
         patched_globals: u32,
+        global_writes: &[AstWtf8],
         collapse: &mut Collapse,
         flags: &mut NodeFlags,
     ) {
@@ -403,13 +417,17 @@ impl<'a> Builder<'a> {
             }
         }
         if !self.unresolved_reads.is_empty() {
+            if !global_writes.is_empty() {
+                Self::extend_written_names(&mut self.written_names, ast, global_writes);
+            }
             collapse.unassigned_globals.grow_to(node_count);
             // Like the standard namespaces, `console` has data properties
             // unless the program assigns or passes it.
             let mut console_safe = self.pristine_globals && patched_globals & CONSOLE_PATCHED == 0;
             let mut console_reads = Vec::new();
+            let has_written = !self.written_names.is_empty();
             for (node, name) in self.unresolved_reads {
-                if self.written_names.contains(name) {
+                if has_written && self.written_names.contains(name) {
                     continue;
                 }
                 collapse.unassigned_globals.insert(node);
