@@ -14,9 +14,9 @@ const OUTPUT_DIR: &str = "packages/protocol/ast";
 const PIFE_START: &str = "/* @swc-next-pife-start */";
 const PIFE_END: &str = "/* @swc-next-pife-end */";
 
-// Common JS/JSX node bodies kept in a dense hot dispatcher with an O(1) V8 jump
-// table so rare cold AST nodes never deoptimize or bloat the hot loop.
-const HOT_JS_NODE_KINDS: &[&str] = &[
+// Keep common JS expressions, statements and JSX in the recursive dispatcher.
+// Larger bodies such as functions and templates get separate type feedback.
+const INLINE_HOT_JS_NODE_KINDS: &[&str] = &[
     "IdentifierReference",
     "IdentifierName",
     "BindingIdentifier",
@@ -42,9 +42,20 @@ const HOT_JS_NODE_KINDS: &[&str] = &[
     "ConditionalExpression",
     "ArrayExpression",
     "ParenthesizedExpression",
+    "JsxElement",
+    "JsxOpeningElement",
+    "JsxClosingElement",
+    "JsxIdentifier",
+    "JsxAttribute",
+    "JsxExpressionContainer",
+    "JsxText",
+];
+
+// Dispatch these helpers and the remaining JSX tags directly so the raw tag
+// switch stays dense enough for a V8 jump table across the gap of TS tags.
+const OUTLINED_HOT_JS_NODE_KINDS: &[&str] = &[
     "Function",
     "ArrowFunctionExpression",
-    "FormalParameter",
     "NewExpression",
     "UpdateExpression",
     "PropertyDefinition",
@@ -56,13 +67,15 @@ const HOT_JS_NODE_KINDS: &[&str] = &[
     "BindingProperty",
     "BooleanLiteral",
     "NullLiteral",
-    "JsxElement",
-    "JsxOpeningElement",
-    "JsxClosingElement",
-    "JsxIdentifier",
-    "JsxAttribute",
-    "JsxExpressionContainer",
-    "JsxText",
+    "SequenceExpression",
+    "TaggedTemplateExpression",
+    "AwaitExpression",
+    "YieldExpression",
+    "ImportExpression",
+    "ImportDeclaration",
+    "ImportSpecifier",
+    "ExportNamedDeclaration",
+    "FormalParameterRest",
 ];
 
 // Keep the most frequent TS/TSX bodies in the recursive dispatcher. Less
@@ -221,8 +234,11 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     let mut cold_cases = String::new();
     let mut formal_param_fn = String::new();
     let mut formal_param_kind: Option<usize> = None;
-    let mut hot_kind_map = [0u8; 256];
-    let mut next_hot_slot: u8 = 2; // 0 = cold, 1 = merged Identifier kinds
+    let (inline_kinds, outlined_kinds) = if is_ts {
+        (INLINE_HOT_TS_NODE_KINDS, OUTLINED_HOT_TS_NODE_KINDS)
+    } else {
+        (INLINE_HOT_JS_NODE_KINDS, OUTLINED_HOT_JS_NODE_KINDS)
+    };
     let mut ident_emitted = false;
 
     let kinds = schema
@@ -233,6 +249,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             _ => None,
         })
         .enumerate();
+    let mut js_hot_kinds = vec![0u8; kinds.clone().count()];
     let is_identifier = |name: &str| {
         matches!(
             name,
@@ -248,35 +265,26 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             write_formal_parameter_fn(&mut formal_param_fn, ty, schema, is_ts);
         }
         let name = ty.name.as_str();
-        let inline = is_ts && INLINE_HOT_TS_NODE_KINDS.contains(&name);
-        let hot = if is_ts {
-            inline || OUTLINED_HOT_TS_NODE_KINDS.contains(&name)
-        } else {
-            name != "FormalParameter" && HOT_JS_NODE_KINDS.contains(&name)
-        };
-        let (cases, tag, child_fn) = if !hot {
-            (&mut cold_cases, kind, "node")
-        } else if is_identifier(name) {
-            hot_kind_map[kind] = 1;
-            if ident_emitted {
-                continue;
+        let inline = inline_kinds.contains(&name);
+        let hot = inline || outlined_kinds.contains(&name) || (!is_ts && name.starts_with("Jsx"));
+        let (cases, child_fn) = if hot {
+            if !is_ts {
+                js_hot_kinds[kind] = 1;
             }
-            ident_emitted = true;
-            if is_ts {
+            if is_identifier(name) {
+                if ident_emitted {
+                    continue;
+                }
+                ident_emitted = true;
                 for (other, ident) in kinds.clone() {
                     if other != kind && is_identifier(&ident.name) {
                         writeln!(hot_cases, "    case {other}:").unwrap();
                     }
                 }
             }
-            (&mut hot_cases, if is_ts { kind } else { 1 }, "nodeHot")
-        } else if is_ts {
-            (&mut hot_cases, kind, "nodeHot")
+            (&mut hot_cases, "nodeHot")
         } else {
-            let slot = next_hot_slot;
-            next_hot_slot += 1;
-            hot_kind_map[kind] = slot;
-            (&mut hot_cases, slot as usize, "nodeHot")
+            (&mut cold_cases, "node")
         };
         // Formal parameters and index signatures return early. TS functions
         // read typeOverride, and the program is always the root of a decode.
@@ -284,25 +292,27 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             name,
             "FormalParameter" | "TsIndexSignatureParameter" | "TsFunction" | "Program"
         );
-        if is_ts && !inline && !special {
+        if !inline && !special {
             writeln!(
                 cases,
-                "    case {tag}: result = decode{name}(index, start, end, payloadI32); break;"
+                "    case {kind}: result = decode{name}(index, start, end, payloadI32); break;"
             )
             .unwrap();
-            write_ts_node_helper(&mut helpers, ty, schema, child_fn);
+            write_node_helper(&mut helpers, ty, schema, is_ts, child_fn);
         } else {
-            write_node_case(cases, tag, ty, schema, is_ts, child_fn);
+            write_node_case(cases, kind, ty, schema, is_ts, child_fn);
         }
     }
 
     if !is_ts {
-        output.push_str("const HOT_KIND_MAP = new Uint8Array([");
-        for (i, slot) in hot_kind_map.iter().enumerate() {
+        // Unlike TS, the JS decoder skips TS-only tags. The cold fallback must
+        // reject them to avoid cycling between dispatchers.
+        output.push_str("const IS_HOT_KIND = new Uint8Array([");
+        for (i, flag) in js_hot_kinds.iter().enumerate() {
             if i > 0 {
                 output.push(',');
             }
-            write!(output, "{slot}").unwrap();
+            write!(output, "{flag}").unwrap();
         }
         output.push_str("]);\n");
     }
@@ -334,11 +344,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         "\nconst nodeHot = ({PIFE_START} function nodeHot(index) {{"
     )
     .unwrap();
-    output.push_str(if is_ts {
-        RAW_NODE_PREAMBLE
-    } else {
-        MAPPED_NODE_PREAMBLE
-    });
+    output.push_str(RAW_NODE_PREAMBLE);
     output.push_str(&hot_cases);
     output.push_str(HOT_NODE_POSTAMBLE);
     writeln!(output, "}} {PIFE_END});").unwrap();
@@ -414,7 +420,13 @@ fn write_node_case(
     writeln!(output, "      break;\n    }}").unwrap();
 }
 
-fn write_ts_node_helper(output: &mut String, ast: &AstStruct, schema: &Schema, child_fn: &str) {
+fn write_node_helper(
+    output: &mut String,
+    ast: &AstStruct,
+    schema: &Schema,
+    is_ts: bool,
+    child_fn: &str,
+) {
     writeln!(
         output,
         "function decode{}(index, start, end, payloadI32) {{",
@@ -423,7 +435,7 @@ fn write_ts_node_helper(output: &mut String, ast: &AstStruct, schema: &Schema, c
     .unwrap();
     output.push_str("  let result, extraId, s, e;\n");
     let mut body = String::new();
-    write_case_body(&mut body, ast, schema, true, child_fn);
+    write_case_body(&mut body, ast, schema, is_ts, child_fn);
     for line in body.lines() {
         writeln!(output, "{}", line.strip_prefix("    ").unwrap_or(line)).unwrap();
     }
@@ -1823,19 +1835,6 @@ const formalParameters = (index, thisParamIndex) => {
 };
 "#;
 
-const MAPPED_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
-  const start = _i32[spanI32];
-  const end = _i32[spanI32 + 1];
-  const payloadI32 = payloadsI32 + (index << 1);
-  let prevParent;
-  if (semParentIds !== undefined) {
-    prevParent = semParent;
-    semParent = index;
-  }
-  let result, extraId, s, e;
-  switch (HOT_KIND_MAP[bytes[kinds + index]]) {
-"#;
-
 const HOT_NODE_POSTAMBLE: &str = r#"    default:
       if (semParentIds !== undefined) semParent = prevParent;
       return nodeCold(index);
@@ -1872,7 +1871,7 @@ const RAW_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
 
 const COLD_NODE_POSTAMBLE: &str = r#"    default: {
       const kind = bytes[kinds + index];
-      if (HOT_KIND_MAP[kind] !== 0) {
+      if (IS_HOT_KIND[kind]) {
         if (semParentIds !== undefined) semParent = prevParent;
         return nodeHot(index);
       }
