@@ -27,6 +27,11 @@ A [syntax target](../src/features/mod.rs) alone cannot decide these cases.
 - Preserved modules can retain `import()`, `import.meta`, import attributes
   and quoted export names. Check these against each output format. Treat
   hashbang support as a host requirement.
+- Compare the [CommonJS `import.meta.resolve` helper](../../../packages/helpers/esm/_module_meta.js)
+  with Node's ESM resolver for conditional `exports` and `#imports`.
+  `require.resolve` can select the `require` target or reject an `import`-only
+  entry. Resolving paths with `new URL` skips symlink resolution and accepts
+  encoded path separators.
 - Lowering `for await` or `await using` at module scope can leave top-level
   `await`. Verify asynchronous execution with native modules and SystemJS,
   and diagnostics for synchronous wrappers.

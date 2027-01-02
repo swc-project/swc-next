@@ -2438,6 +2438,30 @@ fn module_assumptions() {
 }
 
 #[test]
+fn module_syntax() {
+    let input = "import(import.meta.resolve('./dep.js'))";
+    for format in ["commonjs", "amd"] {
+        let options = json!({"module":{"type":format,"importMeta":"preserve"}});
+        let output = transform(input, options);
+        assert!(output.contains("import.meta.resolve("));
+        assert!(output.contains("_dynamic_import("));
+        assert!(!output.contains("_module_meta("));
+
+        let options = json!({"module":{"type":format,"dynamicImport":"preserve"}});
+        let output = transform(input, options);
+        assert!(output.contains("_module_meta("));
+        assert!(!output.contains("import.meta"));
+        assert!(!output.contains("_dynamic_import("));
+
+        let options =
+            json!({"module":{"type":format,"importMeta":"preserve","dynamicImport":"preserve"}});
+        let output = transform(input, options);
+        assert!(output.contains("import(import.meta.resolve("));
+        assert!(!output.contains("@swc-next/helpers"));
+    }
+}
+
+#[test]
 fn commonjs_runtime() {
     let input = "export const f = (require) => import(require)";
     let output = commonjs(input);

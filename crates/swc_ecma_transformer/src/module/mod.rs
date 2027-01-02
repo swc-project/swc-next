@@ -29,6 +29,8 @@ pub struct ModuleOptions {
     /// Keep native `import()` in CommonJS and AMD output. UMD keeps it
     /// by default and SystemJS delegates it to the module context.
     pub preserve_dynamic_import: bool,
+    /// Keep `import.meta` in CommonJS and AMD output for downstream processing.
+    pub preserve_import_meta: bool,
 }
 
 /// Module wrappers with synchronous execution report a diagnostic for

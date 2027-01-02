@@ -6,8 +6,8 @@ use serde::{
 };
 use swc_next::js::transformer::{
     JsAmdModuleConfig, JsCommonJsModuleConfig, JsDecoratorConfig, JsDynamicImport, JsFeature,
-    JsModule, JsModuleConfig, JsModuleInterop, JsModuleType, JsTypeScriptConfig, JsUmdModuleConfig,
-    JsxConfig,
+    JsImportMeta, JsModule, JsModuleConfig, JsModuleInterop, JsModuleType, JsTypeScriptConfig,
+    JsUmdModuleConfig, JsxConfig,
 };
 
 use super::PluginPresetEntries;
@@ -96,14 +96,18 @@ impl ModuleOptions {
         } else {
             JsDynamicImport::Preserve
         });
+        // Babel leaves `import.meta` intact in CommonJS and AMD output.
+        let import_meta = Some(JsImportMeta::Preserve);
         let module = match name {
             "transform-modules-commonjs" => JsModuleConfig::CommonJs(JsCommonJsModuleConfig {
                 interop,
                 dynamic_import,
+                import_meta,
             }),
             "transform-modules-amd" => JsModuleConfig::Amd(JsAmdModuleConfig {
                 interop,
                 dynamic_import,
+                import_meta,
             }),
             "transform-modules-umd" if !dynamic => {
                 JsModuleConfig::Umd(JsUmdModuleConfig { interop })

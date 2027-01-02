@@ -16,8 +16,8 @@ use crate::{
 };
 
 use super::{
-    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
-    JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
+    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsImportMeta,
+    JsModule, JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
     JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
     enabled_options, has_errors,
 };
@@ -437,15 +437,15 @@ impl From<JsModule> for ModuleOptions {
             JsModuleType::Umd => ModuleFormat::Umd,
             JsModuleType::SystemJs => ModuleFormat::SystemJs,
         };
-        let (interop, dynamic) = match module {
+        let (interop, dynamic_import, import_meta) = match module {
             JsModule::Config(JsModuleConfig::CommonJs(config)) => {
-                (config.interop, config.dynamic_import)
+                (config.interop, config.dynamic_import, config.import_meta)
             }
             JsModule::Config(JsModuleConfig::Amd(config)) => {
-                (config.interop, config.dynamic_import)
+                (config.interop, config.dynamic_import, config.import_meta)
             }
-            JsModule::Config(JsModuleConfig::Umd(config)) => (config.interop, None),
-            _ => (None, None),
+            JsModule::Config(JsModuleConfig::Umd(config)) => (config.interop, None, None),
+            _ => (None, None, None),
         };
         let interop = match interop.unwrap_or_default() {
             JsModuleInterop::Babel => ImportInterop::Babel,
@@ -455,7 +455,8 @@ impl From<JsModule> for ModuleOptions {
         Self {
             format,
             interop,
-            preserve_dynamic_import: matches!(dynamic, Some(JsDynamicImport::Preserve)),
+            preserve_dynamic_import: matches!(dynamic_import, Some(JsDynamicImport::Preserve)),
+            preserve_import_meta: matches!(import_meta, Some(JsImportMeta::Preserve)),
         }
     }
 }

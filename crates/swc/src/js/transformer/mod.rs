@@ -283,6 +283,13 @@ pub struct JsCommonJsModuleConfig {
     /// @default "transform"
     #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
     pub dynamic_import: Option<JsDynamicImport>,
+    /// `import.meta` handling. Preserve it only when a downstream tool
+    /// or runtime accepts module syntax in the output.
+    ///
+    /// @default "transform"
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub import_meta: Option<JsImportMeta>,
     // /// Emit `Object.defineProperty(exports, "__esModule", { value: true })`.
     // ///
     // /// @default true
@@ -295,11 +302,6 @@ pub struct JsCommonJsModuleConfig {
     // ///
     // /// @default false
     // pub allow_top_level_this: Option<bool>,
-    // /// `import.meta` handling.
-    // ///
-    // /// @default "transform"
-    // #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
-    // pub import_meta: Option<JsImportMeta>,
     // /// Lazily evaluate static `require()` calls on first binding access.
     // ///
     // /// @default false
@@ -329,6 +331,13 @@ pub struct JsAmdModuleConfig {
     /// @default "transform"
     #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
     pub dynamic_import: Option<JsDynamicImport>,
+    /// `import.meta` handling. Preserve it only when a downstream tool
+    /// or runtime accepts module syntax in the output.
+    ///
+    /// @default "transform"
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub import_meta: Option<JsImportMeta>,
     // /// Emit `Object.defineProperty(exports, "__esModule", { value: true })`.
     // ///
     // /// @default true
@@ -341,11 +350,6 @@ pub struct JsAmdModuleConfig {
     // ///
     // /// @default false
     // pub allow_top_level_this: Option<bool>,
-    // /// `import.meta` handling.
-    // ///
-    // /// @default "transform"
-    // #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
-    // pub import_meta: Option<JsImportMeta>,
     // /// Explicit AMD module ID.
     // pub module_id: Option<String>,
 }
@@ -442,16 +446,17 @@ pub enum JsDynamicImport {
     Preserve,
 }
 
-// /// `import.meta` handling for lowered modules.
-// #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
-// #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-// #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-// pub enum JsImportMeta {
-//     #[default]
-//     Transform,
-//     Preserve,
-// }
-//
+/// `import.meta` handling for lowered modules.
+#[cfg(feature = "js_transformer_v2")]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum JsImportMeta {
+    #[default]
+    Transform,
+    Preserve,
+}
+
 // /// Lazy `require()` selection for CommonJS modules.
 // #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 // #[cfg_attr(feature = "serde", serde(untagged))]

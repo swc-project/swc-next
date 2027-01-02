@@ -198,7 +198,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Module<'a> {
                 self.dynamic(import, &mut ctx)
             }
             ExprData::MetaProperty(meta)
-                if ctx.ast.get_utf8(meta.meta(ctx.ast).name(ctx.ast)) == "import" =>
+                if !self.options.preserve_import_meta
+                    && ctx.ast.get_utf8(meta.meta(ctx.ast).name(ctx.ast)) == "import" =>
             {
                 self.ensure_helpers(&mut ctx);
                 let name = *self

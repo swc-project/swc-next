@@ -302,10 +302,14 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
                 JsModuleType::CommonJs => JsModuleConfig::CommonJs(JsCommonJsModuleConfig {
                     interop,
                     dynamic_import,
+                    #[cfg(feature = "js_transformer_v2")]
+                    import_meta: None,
                 }),
                 JsModuleType::Amd => JsModuleConfig::Amd(JsAmdModuleConfig {
                     interop,
                     dynamic_import,
+                    #[cfg(feature = "js_transformer_v2")]
+                    import_meta: None,
                 }),
                 JsModuleType::Umd => {
                     if dynamic_import.is_some() {

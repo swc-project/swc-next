@@ -1,12 +1,22 @@
 // A module has one import.meta object, shared across all of its references.
 export function _module_meta(load, mod, filename, dirname) {
   if (filename !== void 0) {
+    const { pathToFileURL } = load("url");
+    const url = pathToFileURL(filename).href;
+    const resolve = specifier => {
+      const name = `${specifier}`;
+      // Resolve paths against the caller without probing for files or extensions.
+      if (/^(?:\/|\.{1,2}(?:\/|$))/.test(name)) return new URL(name, url).href;
+      if (URL.canParse(name)) return new URL(name).href;
+      if (load("module").isBuiltin(name)) return "node:" + name;
+      return pathToFileURL(load.resolve(name)).href;
+    };
     return Object.assign(Object.create(null), {
-      url: load("url").pathToFileURL(filename).href,
+      url,
       filename,
       dirname,
       main: load.main === mod,
-      resolve: name => load.resolve(name),
+      resolve,
     });
   }
   if (mod) {
