@@ -1,6 +1,7 @@
 //! Scope, symbol, reference, and early-error analysis for the flat ECMAScript AST.
 //!
-//! TypeScript analysis resolves declaration identities, spaces, and visibility.
+//! TypeScript analysis assumes code accepted by `tsc --isolatedModules`.
+//! The analyzer resolves declaration identities, spaces, and visibility.
 //! It does not infer expression types or evaluate conditional types. Merged
 //! class/interface type parameters share declaration identity while retaining
 //! occurrence-local visibility. This does not model TypeScript's shared
