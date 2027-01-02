@@ -3422,6 +3422,9 @@ impl Compressor {
                 if self.options.drop_console && self.candidates.dropped_calls.contains(id) {
                     return Some(undefined(ast, node.span(ast)));
                 }
+                if call.pure(ast) && self.walk_unused_pure_call(ast, node, ctx) {
+                    return None;
+                }
                 let mut callee = call.callee(ast);
                 let mut callee_data = ast.expr_data(callee);
                 let mut arguments = call.arguments(ast);
@@ -3676,7 +3679,9 @@ impl Compressor {
                     .dropped_writes
                     .contains(assignment.node_id());
                 if dropped {
-                    right_ctx = ctx & UNUSED;
+                    // Only writes whose result is unused can be dropped, even
+                    // when boolean and conditional compression are disabled.
+                    right_ctx = UNUSED;
                 }
                 if let Some(replacement) = self.traverse_expr_hot(ast, right, right_ctx) {
                     assignment.set_right(ast, replacement);
@@ -4360,6 +4365,34 @@ impl Compressor {
         self.function_flags = prev_function_flags;
     }
 
+    // Keep discarded invocations intact until collect_effects strips the
+    // callee. Folding them first can expose reads that dropped_parts has
+    // already removed. Nested pure arguments also have unused results.
+    fn walk_unused_pure_call(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        ctx: booleans::Flags,
+    ) -> bool {
+        if !self.options.side_effects
+            || (ctx & UNUSED == 0 && !self.candidates.discarded_calls.contains(node.node_id()))
+        {
+            return false;
+        }
+        let Some(arguments) = effects::pure_arguments(ast, node) else {
+            return false;
+        };
+        for slot in arguments.iter() {
+            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(slot)) else {
+                unreachable!();
+            };
+            if let Some(value) = self.traverse_expr(ast, arg, UNUSED) {
+                arguments.replace_slot(ast, slot, Argument::Expr(value));
+            }
+        }
+        true
+    }
+
     #[inline(never)]
     fn walk_new_expr(
         &mut self,
@@ -4368,6 +4401,9 @@ impl Compressor {
         new: NewExpression,
         ctx: booleans::Flags,
     ) -> Option<Expr> {
+        if new.pure(ast) && self.walk_unused_pure_call(ast, node, ctx) {
+            return None;
+        }
         let callee = new.callee(ast);
         if let Some(replacement) = self.traverse_expr(ast, callee, 0) {
             new.set_callee(ast, replacement);
@@ -5162,6 +5198,9 @@ impl Compressor {
         flags: booleans::Flags,
     ) -> Option<Expr> {
         let reference_position = flags & REFERENCE_POSITION != 0;
+        if self.candidates.discarded_calls.contains(node.node_id()) {
+            return None;
+        }
         match ast.expr_data(node) {
             ExprData::CallExpression(call) => {
                 let callee = call.callee(ast);

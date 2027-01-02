@@ -528,7 +528,7 @@ impl Reduction {
                         semantic,
                         found: Vec::new(),
                     };
-                    let mut reads = Vec::new();
+                    let mut drops = Vec::new();
                     let pure = |node| self.pure_local_read(ast, context, node);
                     for (position, id) in arguments.iter().enumerate() {
                         let ArgumentData::Expr(arg) =
@@ -547,14 +547,14 @@ impl Reduction {
                                         context.options,
                                         &mut finder,
                                         &pure,
-                                        &mut reads,
+                                        &mut drops,
                                     );
                                 }
                             }
                         }
                     }
-                    for read in reads {
-                        self.dropped_reads.insert(read);
+                    for node in drops {
+                        self.dropped_values.insert(node);
                     }
                     for id in finder.found {
                         self.remove_reference(context, id, &mut ready);

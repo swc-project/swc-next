@@ -551,14 +551,14 @@ impl Reduction {
             };
             if may_have_side_effects_with(ast, value, &replaced) {
                 // The traversal keeps only the side effects of the value.
-                let mut reads = Vec::new();
+                let mut drops = Vec::new();
                 let pure = |node| {
                     self.pure_local_read(ast, context, node)
                         && !context.globals_filter.contains(node)
                 };
-                dropped_parts(ast, value, context.options, &mut finder, &pure, &mut reads);
-                for read in reads {
-                    self.dropped_reads.insert(read);
+                dropped_parts(ast, value, context.options, &mut finder, &pure, &mut drops);
+                for node in drops {
+                    self.dropped_values.insert(node);
                 }
                 for id in finder.found {
                     self.remove_reference(context, id, worklist);
@@ -567,7 +567,7 @@ impl Reduction {
             }
             finder.visit(value.node_id());
             for id in finder.found {
-                self.dropped_reads.insert(semantic.reference(id).node);
+                self.dropped_values.insert(semantic.reference(id).node);
                 self.remove_reference(context, id, worklist);
             }
         }
@@ -600,7 +600,7 @@ impl Reduction {
                 for &id in &finder.found {
                     let node = context.semantic.reference(id).node;
                     if self.pure_local_read(ast, context, node) {
-                        self.dropped_reads.insert(node);
+                        self.dropped_values.insert(node);
                     }
                 }
             }
@@ -610,13 +610,13 @@ impl Reduction {
                     // The traversal keeps the side effects of the computed
                     // keys, without the reads of local bindings; see
                     // `Compressor::extract_class`.
-                    let mut reads = Vec::new();
+                    let mut drops = Vec::new();
                     let pure = |node| self.pure_local_read(ast, context, node);
                     for key in computed_keys(ast, class) {
-                        dropped_parts(ast, key, context.options, &mut finder, &pure, &mut reads);
+                        dropped_parts(ast, key, context.options, &mut finder, &pure, &mut drops);
                     }
-                    for read in reads {
-                        self.dropped_reads.insert(read);
+                    for node in drops {
+                        self.dropped_values.insert(node);
                     }
                 } else {
                     // The traversal drops the keys without side effects.
@@ -631,14 +631,14 @@ impl Reduction {
                 if let Some(init) = declarator.init(ast) {
                     // The traversal keeps the side effects of the
                     // initializer, without the reads of local bindings.
-                    let mut reads = Vec::new();
+                    let mut drops = Vec::new();
                     let pure = |node| self.pure_local_read(ast, context, node);
                     let init = unused_listed_object(ast, context, init)
                         .filter(|&object| is_object_literal(ast, object))
                         .unwrap_or(init);
-                    dropped_parts(ast, init, context.options, &mut finder, &pure, &mut reads);
-                    for read in reads {
-                        self.dropped_reads.insert(read);
+                    dropped_parts(ast, init, context.options, &mut finder, &pure, &mut drops);
+                    for node in drops {
+                        self.dropped_values.insert(node);
                     }
                 }
             }
@@ -1021,21 +1021,21 @@ fn unused_listed_object(ast: &Ast<'_>, context: &Context<'_, '_>, init: Expr) ->
 /// in arrays, objects, sequences, and the arguments of annotated calls. Reads and other code
 /// with side effects are kept.
 ///
-/// With `pure`, the reads that it accepts are dropped too, and are added to
-/// `reads`, so the traversal removes them; see `Reduction::pure_local_read`.
+/// Record the discarded local reads and pure invocations in `drops`
+/// so the traversal preserves only the effects of their arguments.
 pub(super) fn dropped_parts(
     ast: &Ast<'_>,
     expr: Expr,
     options: &CompressOptions,
     finder: &mut References<'_, '_>,
     pure: &dyn Fn(NodeId) -> bool,
-    reads: &mut Vec<NodeId>,
+    drops: &mut Vec<NodeId>,
 ) {
     match ast.expr_data(expr) {
         ExprData::IdentifierReference(_) if pure(expr.node_id()) => {
             if let Some(id) = finder.semantic.reference_of(expr.node_id()) {
                 finder.found.push(id);
-                reads.push(expr.node_id());
+                drops.push(expr.node_id());
             }
         }
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
@@ -1051,7 +1051,7 @@ pub(super) fn dropped_parts(
                 .into_iter()
                 .chain(computed_keys(ast, class))
             {
-                dropped_parts(ast, part, options, finder, pure, reads);
+                dropped_parts(ast, part, options, finder, pure, drops);
             }
         }
         ExprData::ParenthesizedExpression(parenthesized) => {
@@ -1061,7 +1061,7 @@ pub(super) fn dropped_parts(
                 options,
                 finder,
                 pure,
-                reads,
+                drops,
             );
         }
         ExprData::SequenceExpression(sequence) => {
@@ -1072,7 +1072,7 @@ pub(super) fn dropped_parts(
                     options,
                     finder,
                     pure,
-                    reads,
+                    drops,
                 );
             }
         }
@@ -1085,13 +1085,14 @@ pub(super) fn dropped_parts(
                 ExprData::NewExpression(new) => new.callee(ast),
                 _ => unreachable!(),
             };
+            drops.push(expr.node_id());
             finder.visit(callee.node_id());
             for id in arguments.iter() {
                 let ArgumentData::Expr(argument) = ast.argument_data(ast.get_node_in_sub_range(id))
                 else {
                     unreachable!();
                 };
-                dropped_parts(ast, argument, options, finder, pure, reads);
+                dropped_parts(ast, argument, options, finder, pure, drops);
             }
         }
         ExprData::ArrayExpression(array) => {
@@ -1106,7 +1107,7 @@ pub(super) fn dropped_parts(
             {
                 for element in elements {
                     if let ArgumentData::Expr(element) = ast.argument_data(element) {
-                        dropped_parts(ast, element, options, finder, pure, reads);
+                        dropped_parts(ast, element, options, finder, pure, drops);
                     }
                 }
             }
@@ -1139,7 +1140,7 @@ pub(super) fn dropped_parts(
                 parts.push(value);
             }
             for part in parts {
-                dropped_parts(ast, part, options, finder, pure, reads);
+                dropped_parts(ast, part, options, finder, pure, drops);
             }
         }
         _ => {}

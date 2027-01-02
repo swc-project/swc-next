@@ -189,9 +189,9 @@ pub(super) struct Reduction {
     pub(super) nested_collapse_reads: Vec<(NodeId, Option<NodeId>)>,
     /// Assignments that the traversal replaces with their right-hand sides.
     pub(super) dropped_writes: IdSet<NodeId>,
-    /// Reads in the unused values of removed writes, which the traversal
-    /// drops as reads without side effects.
-    pub(super) dropped_reads: IdSet<NodeId>,
+    /// Local reads and annotated invocations that the traversal discards
+    /// when extracting the side effects of unused values.
+    pub(super) dropped_values: IdSet<NodeId>,
     /// Eliminated alias reads to rename to their target's printed name.
     pub(super) alias_reads: Vec<alias::AliasedRead>,
     /// Target symbols that had at least one alias redirected to them.
@@ -592,11 +592,11 @@ impl Reduction {
                     semantic: context.semantic,
                     found: Vec::new(),
                 };
-                let mut reads = Vec::new();
+                let mut drops = Vec::new();
                 let pure = |node| reduction.pure_local_read(ast, context, node);
-                dropped_parts(ast, call, context.options, &mut finder, &pure, &mut reads);
-                for read in reads {
-                    reduction.dropped_reads.insert(read);
+                dropped_parts(ast, call, context.options, &mut finder, &pure, &mut drops);
+                for node in drops {
+                    reduction.dropped_values.insert(node);
                 }
                 for id in finder.found {
                     reduction.remove_reference(context, id, &mut ready);

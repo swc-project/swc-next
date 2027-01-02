@@ -842,6 +842,8 @@ pub(super) struct Candidates {
     /// Keys of `branches` whose tests have side effects to keep; see
     /// `Reduction::kept_tests`.
     pub(super) kept_tests: IdSet<NodeId>,
+    /// Annotated invocations whose callee and pure arguments have lost their references.
+    pub(super) discarded_calls: IdSet<NodeId>,
     /// Calls of `pure_funcs`, found before their callees are renamed.
     pub(super) pure_calls: IdSet<NodeId>,
     /// Functions whose calls become their values; see `iife`.
@@ -1963,11 +1965,14 @@ impl Candidates {
                 candidates.flags.set_removed_class(id);
             }
         }
-        // The analysis removed these reads with the unused values that hold
-        // them.
-        if !reduction.dropped_reads.is_known_empty() {
-            for id in reduction.dropped_reads.iter() {
-                candidates.flags.set_pure_read(id);
+        if !reduction.dropped_values.is_known_empty() {
+            for id in reduction.dropped_values.iter() {
+                match ast.node_kind(id) {
+                    NodeKind::CallExpression | NodeKind::NewExpression => {
+                        candidates.discarded_calls.insert(id);
+                    }
+                    _ => candidates.flags.set_pure_read(id),
+                }
             }
         }
         if !reduction.removed.is_known_empty() {
