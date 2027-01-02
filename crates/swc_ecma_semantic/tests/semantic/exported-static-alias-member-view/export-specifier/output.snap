@@ -51,7 +51,7 @@ const selected = Selected;
     {"id":5,"name":"A","span":"322..323","scope":10,"space":"Typeof","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":6,"name":"A","span":"348..349","scope":11,"space":"Namespace","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":7,"name":"N","span":"373..374","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[{"Resolved":4}],"import_equals":true},
-    {"id":8,"name":"A","span":"375..376","scope":1,"space":"Any","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
+    {"id":8,"name":"A","span":"375..376","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":9,"name":"Selected","span":"395..403","scope":1,"space":"Value","access":"Read","resolution":{"Resolved":10},"candidates":[10],"value_symbols":[{"Resolved":10}]}
   ],
   "scopes": [

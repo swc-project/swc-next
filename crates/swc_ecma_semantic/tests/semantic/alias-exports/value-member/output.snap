@@ -16,7 +16,7 @@ export { A };
   ],
   "references": [
     {"id":0,"name":"N","span":"49..50","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":1,"name":"x","span":"51..52","scope":1,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}]},
+    {"id":1,"name":"x","span":"51..52","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}]},
     {"id":2,"name":"A","span":"63..64","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]}
   ],
   "scopes": [

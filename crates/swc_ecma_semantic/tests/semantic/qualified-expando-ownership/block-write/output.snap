@@ -31,7 +31,7 @@ namespace Use {
   "references": [
     {"id":0,"name":"F","span":"92..93","scope":7,"space":"Value","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}]},
     {"id":1,"name":"F","span":"144..145","scope":8,"space":"Namespace","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}],"import_equals":true},
-    {"id":2,"name":"value","span":"146..151","scope":8,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
+    {"id":2,"name":"value","span":"146..151","scope":8,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":3,"name":"Alias","span":"171..176","scope":9,"space":"Type","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[{"Resolved":4}]},
     {"id":4,"name":"Alias","span":"202..207","scope":8,"space":"Value","access":"Read","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[{"Resolved":4}]}
   ],

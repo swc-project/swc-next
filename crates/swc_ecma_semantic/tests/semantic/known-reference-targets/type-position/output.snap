@@ -26,7 +26,7 @@ namespace Use {
   "references": [
     {"id":0,"name":"key","span":"41..44","scope":2,"space":"Value","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}]},
     {"id":1,"name":"C","span":"122..123","scope":5,"space":"Namespace","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}],"import_equals":true},
-    {"id":2,"name":"x","span":"124..125","scope":5,"space":"Any","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]},
+    {"id":2,"name":"x","span":"124..125","scope":5,"space":"Any","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]},
     {"id":3,"name":"A","span":"142..143","scope":5,"space":"Type","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[{"Resolved":4}]}
   ],
   "scopes": [

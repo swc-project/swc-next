@@ -34,7 +34,7 @@ const typed: Alias = { own: true };
   "references": [
     {"id":0,"name":"X","span":"106..107","scope":2,"space":"Any","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]},
     {"id":1,"name":"Y","span":"204..205","scope":5,"space":"Any","access":"None","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[]},
-    {"id":2,"name":"N","span":"235..236","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
+    {"id":2,"name":"N","span":"235..236","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
     {"id":3,"name":"Z","span":"243..244","scope":1,"space":"Any","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[]},
     {"id":4,"name":"Alias","span":"263..268","scope":1,"space":"Value","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":5,"name":"Alias","span":"283..288","scope":1,"space":"Type","access":"None","resolution":{"Resolved":6},"candidates":[6],"value_symbols":[]}

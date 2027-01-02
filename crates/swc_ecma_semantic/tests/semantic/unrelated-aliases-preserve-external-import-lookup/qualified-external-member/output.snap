@@ -14,7 +14,7 @@ type Result = A;
   ],
   "references": [
     {"id":0,"name":"External","span":"46..54","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":1,"name":"Item","span":"55..59","scope":1,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
+    {"id":1,"name":"Item","span":"55..59","scope":1,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":2,"name":"A","span":"75..76","scope":2,"space":"Type","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}]}
   ],
   "scopes": [

@@ -38,7 +38,7 @@ const nested: Alias.T = { t: true };
     {"id":0,"name":"Original","span":"180..188","scope":3,"space":"Any","access":"None","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[]},
     {"id":1,"name":"Y","span":"208..209","scope":3,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
     {"id":2,"name":"C","span":"235..236","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":3,"name":"x","span":"237..238","scope":1,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
+    {"id":3,"name":"x","span":"237..238","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
     {"id":4,"name":"Alias","span":"262..267","scope":1,"space":"Value","access":"Read","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[{"Resolved":4}]},
     {"id":5,"name":"Alias","span":"282..287","scope":1,"space":"Type","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":6,"name":"Alias","span":"319..324","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[{"Resolved":4}]}

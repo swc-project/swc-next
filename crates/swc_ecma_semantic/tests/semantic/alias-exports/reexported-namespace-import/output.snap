@@ -19,7 +19,7 @@ export { A };
   "references": [
     {"id":0,"name":"remote","span":"74..80","scope":2,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
     {"id":1,"name":"N","span":"95..96","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}],"import_equals":true},
-    {"id":2,"name":"Alias","span":"97..102","scope":1,"space":"Any","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]},
+    {"id":2,"name":"Alias","span":"97..102","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]},
     {"id":3,"name":"A","span":"113..114","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[{"Resolved":3}]}
   ],
   "scopes": [

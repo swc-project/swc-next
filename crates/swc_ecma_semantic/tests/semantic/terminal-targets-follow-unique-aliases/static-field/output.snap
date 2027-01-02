@@ -14,7 +14,7 @@ import A = C.x;
   ],
   "references": [
     {"id":0,"name":"C","span":"39..40","scope":1,"space":"Namespace","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[],"import_equals":true},
-    {"id":1,"name":"x","span":"41..42","scope":1,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]}
+    {"id":1,"name":"x","span":"41..42","scope":1,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]}
   ],
   "scopes": [
     {"id":0,"span":"0..44","kind":"Global","parent":null,"hoist_target":0,"bindings":[]},

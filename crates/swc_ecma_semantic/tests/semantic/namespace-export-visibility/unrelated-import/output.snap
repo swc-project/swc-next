@@ -26,7 +26,7 @@ import Unused = Unrelated;
   "references": [
     {"id":0,"name":"original","span":"93..101","scope":2,"space":"Any","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]},
     {"id":1,"name":"pick","span":"153..157","scope":3,"space":"Value","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]},
-    {"id":2,"name":"Unrelated","span":"200..209","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[],"import_equals":true}
+    {"id":2,"name":"Unrelated","span":"200..209","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[],"import_equals":true}
   ],
   "scopes": [
     {"id":0,"span":"0..211","kind":"Global","parent":null,"hoist_target":0,"bindings":[]},

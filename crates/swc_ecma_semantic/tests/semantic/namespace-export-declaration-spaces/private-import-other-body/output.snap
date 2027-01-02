@@ -21,7 +21,7 @@ namespace N {
     {"id":4,"name":"X","flags":"INTERFACE | EXPORTED","declarations":[{"span":"107..108","scope":5}],"bindings":[],"uses":[]}
   ],
   "references": [
-    {"id":0,"name":"A","span":"67..68","scope":4,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true},
+    {"id":0,"name":"A","span":"67..68","scope":4,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true},
     {"id":1,"name":"T","span":"69..70","scope":4,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]}
   ],
   "scopes": [

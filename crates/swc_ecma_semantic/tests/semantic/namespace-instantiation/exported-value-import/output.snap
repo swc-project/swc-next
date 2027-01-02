@@ -20,7 +20,7 @@ const value = N.y;
   ],
   "references": [
     {"id":0,"name":"A","span":"72..73","scope":3,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":1,"name":"x","span":"74..75","scope":3,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}]},
+    {"id":1,"name":"x","span":"74..75","scope":3,"space":"Any","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}]},
     {"id":2,"name":"N","span":"93..94","scope":1,"space":"Value","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]}
   ],
   "scopes": [

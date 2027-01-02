@@ -28,7 +28,7 @@ namespace N {
   ],
   "references": [
     {"id":0,"name":"remote","span":"133..139","scope":4,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":1,"name":"Inner","span":"140..145","scope":4,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
+    {"id":1,"name":"Inner","span":"140..145","scope":4,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":2,"name":"A","span":"167..168","scope":4,"space":"Namespace","access":"Read","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}],"import_equals":true},
     {"id":3,"name":"B","span":"210..211","scope":5,"space":"Value","access":"Read","resolution":{"Resolved":6},"candidates":[6],"value_symbols":[{"Resolved":6}]}
   ],

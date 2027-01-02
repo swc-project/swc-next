@@ -17,9 +17,9 @@ export { A };
     {"id":3,"name":"A","flags":"IMPORT | IMPORT_EQUALS","declarations":[{"span":"72..73","scope":1}],"bindings":[1],"uses":[4],"import":{"initializers":[2]}}
   ],
   "references": [
-    {"id":0,"name":"N","span":"58..59","scope":2,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
+    {"id":0,"name":"N","span":"58..59","scope":2,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
     {"id":1,"name":"T","span":"60..61","scope":2,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
-    {"id":2,"name":"N","span":"76..77","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
+    {"id":2,"name":"N","span":"76..77","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
     {"id":3,"name":"B","span":"78..79","scope":1,"space":"Any","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]},
     {"id":4,"name":"A","span":"90..91","scope":1,"space":"Any","access":"None","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[]}
   ],
