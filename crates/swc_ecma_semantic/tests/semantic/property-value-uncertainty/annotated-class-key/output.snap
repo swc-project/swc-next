@@ -42,7 +42,7 @@ namespace N {
     {"id":0,"name":"Key","span":"38..41","scope":1,"space":"Type","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[]},
     {"id":1,"name":"key","span":"69..72","scope":3,"space":"Value","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[{"Resolved":1}]},
     {"id":2,"name":"C","span":"205..206","scope":9,"space":"Namespace","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}],"import_equals":true},
-    {"id":3,"name":"x","span":"207..208","scope":9,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
+    {"id":3,"name":"x","span":"207..208","scope":9,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":4,"name":"A","span":"232..233","scope":9,"space":"Type","access":"None","resolution":{"Resolved":7},"candidates":[7],"value_symbols":[{"Resolved":7}]},
     {"id":5,"name":"A","span":"264..265","scope":9,"space":"Value","access":"Read","resolution":{"Resolved":7},"candidates":[7],"value_symbols":[{"Resolved":7}]},
     {"id":6,"name":"A","span":"298..299","scope":10,"space":"Typeof","access":"None","resolution":{"Resolved":7},"candidates":[7],"value_symbols":[{"Resolved":7}]},

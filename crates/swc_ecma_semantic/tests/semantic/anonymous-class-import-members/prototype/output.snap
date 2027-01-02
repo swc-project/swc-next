@@ -29,7 +29,7 @@ namespace Test {
   "references": [
     {"id":0,"name":"I","span":"117..118","scope":1,"space":"Any","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[]},
     {"id":1,"name":"Owner","span":"178..183","scope":7,"space":"Namespace","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[],"import_equals":true},
-    {"id":2,"name":"prototype","span":"184..193","scope":7,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
+    {"id":2,"name":"prototype","span":"184..193","scope":7,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":3,"name":"A","span":"214..215","scope":7,"space":"Type","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":4,"name":"A","span":"240..241","scope":7,"space":"Value","access":"Read","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]}
   ],

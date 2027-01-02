@@ -29,7 +29,7 @@ namespace Test {
     {"id":7,"name":"scalar","flags":"BLOCK_SCOPED_VAR | EXPORTED","declarations":[{"span":"217..223","scope":6}],"bindings":[],"uses":[]}
   ],
   "references": [
-    {"id":0,"name":"I","span":"151..152","scope":6,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true},
+    {"id":0,"name":"I","span":"151..152","scope":6,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true},
     {"id":1,"name":"A","span":"173..174","scope":6,"space":"Namespace","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[]},
     {"id":2,"name":"A","span":"201..202","scope":6,"space":"Type","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[]},
     {"id":3,"name":"A","span":"232..233","scope":6,"space":"Typeof","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]}

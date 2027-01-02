@@ -15,7 +15,7 @@ export { X };
     {"id":2,"name":"A","flags":"IMPORT | IMPORT_EQUALS","declarations":[{"span":"75..76","scope":1}],"bindings":[1],"uses":[],"import":{"initializers":[0]}}
   ],
   "references": [
-    {"id":0,"name":"N","span":"79..80","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[],"import_equals":true},
+    {"id":0,"name":"N","span":"79..80","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[],"import_equals":true},
     {"id":1,"name":"X","span":"91..92","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}]}
   ],
   "scopes": [

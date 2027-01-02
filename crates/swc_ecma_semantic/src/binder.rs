@@ -2591,8 +2591,8 @@ impl<'a> SymbolTracker<'a> {
             TsTypeNameData::IdentifierReference(_) => root_reference,
             TsTypeNameData::TsQualifiedName(qualified) => {
                 let right = qualified.right(tree);
-                let flags = ReferenceFlags::default()
-                    .no_access()
+                let flags = self.references[root_reference]
+                    .flags
                     .with_space(ReferenceSpace::Any);
                 self.references.push(
                     Reference::new(right.node_id(), None, current_scope, flags),
@@ -3254,6 +3254,7 @@ impl<'a> SymbolTracker<'a> {
         let mut terminals: Vec<Option<ImportEqualsTerminal>> = vec![None; count];
         let mut visited_flag = vec![0u8; count]; // 0 = pending, 1 = visiting, 2 = done
         let mut path = Vec::new();
+        let mut erased_references = Vec::new();
 
         for _pass in 0..=count {
             states.fill(ImportEqualsState::Pending);
@@ -3281,8 +3282,15 @@ impl<'a> SymbolTracker<'a> {
                 &mut visited_flag,
                 &mut path,
             );
-            let (next_alias_spaces, any_non_namespace) =
-                self.collect_import_alias_spaces(tree, lexical, &ts, &root_owners, &terminals);
+            erased_references.clear();
+            let (next_alias_spaces, any_non_namespace) = self.collect_import_alias_spaces(
+                tree,
+                lexical,
+                &ts,
+                &root_owners,
+                &terminals,
+                &mut erased_references,
+            );
             let needs_repass = any_non_namespace
                 && self.import_equals_needs_repass(tree, lexical, &root_owners, &next_alias_spaces);
             alias_spaces = next_alias_spaces;
@@ -3291,6 +3299,9 @@ impl<'a> SymbolTracker<'a> {
             }
         }
 
+        for id in erased_references {
+            self.references[id].flags = self.references[id].flags.no_access();
+        }
         for (entry, state) in self.ts_import_equals_targets.iter().copied().zip(states) {
             let ImportEqualsState::Resolved { symbol, .. } = state else {
                 unreachable!("all import-equals targets resolved");
@@ -3461,6 +3472,7 @@ impl<'a> SymbolTracker<'a> {
         ts: &TsNameLookup<'_, '_>,
         root_owners: &[Option<SymbolId>],
         terminals: &[Option<ImportEqualsTerminal>],
+        erased_references: &mut Vec<ReferenceId>,
     ) -> (ArenaHashMap<'a, SymbolId, TsSpaceMask>, bool) {
         let mut next_alias_spaces = ArenaHashMap::new_in(self.allocator);
         let mut any_non_namespace = false;
@@ -3542,6 +3554,14 @@ impl<'a> SymbolTracker<'a> {
             }
             if entry.declaration.import_kind(tree) == ImportOrExportKind::Type {
                 spaces.remove(TsSpaceMask::VALUE);
+            }
+            // A type-only target erases the whole initializer, even when
+            // another declaration contributes a value to the alias binding.
+            if !spaces.contains(TsSpaceMask::VALUE) {
+                erased_references.push(entry.root_reference);
+                if entry.target_reference != entry.root_reference {
+                    erased_references.push(entry.target_reference);
+                }
             }
             if let Some(redeclarations) = self.redeclarations.get(&entry.alias) {
                 let first = *self.symbols.declaration(entry.alias);

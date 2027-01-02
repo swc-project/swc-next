@@ -19,9 +19,9 @@ type Result = Root.T;
     {"id":5,"name":"Result","flags":"TYPE_ALIAS","declarations":[{"span":"116..122","scope":1}],"bindings":[1],"uses":[]}
   ],
   "references": [
-    {"id":0,"name":"N","span":"35..36","scope":2,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
+    {"id":0,"name":"N","span":"35..36","scope":2,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
     {"id":1,"name":"A1","span":"37..39","scope":2,"space":"Any","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]},
-    {"id":2,"name":"N","span":"105..106","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
+    {"id":2,"name":"N","span":"105..106","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
     {"id":3,"name":"A0","span":"107..109","scope":1,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
     {"id":4,"name":"Root","span":"125..129","scope":5,"space":"Namespace","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[]}
   ],

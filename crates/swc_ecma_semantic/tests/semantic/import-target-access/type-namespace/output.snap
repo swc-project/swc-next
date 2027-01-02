@@ -16,7 +16,7 @@ export type Result = A.T;
     {"id":3,"name":"Result","flags":"TYPE_ALIAS | EXPORTED","declarations":[{"span":"66..72","scope":1}],"bindings":[1],"uses":[]}
   ],
   "references": [
-    {"id":0,"name":"N","span":"51..52","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true},
+    {"id":0,"name":"N","span":"51..52","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true},
     {"id":1,"name":"A","span":"75..76","scope":4,"space":"Namespace","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]}
   ],
   "scopes": [

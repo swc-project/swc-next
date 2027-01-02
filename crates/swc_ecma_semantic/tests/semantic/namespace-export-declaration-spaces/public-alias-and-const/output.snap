@@ -19,7 +19,7 @@ declare const Alias: string;
   ],
   "references": [
     {"id":0,"name":"X","span":"76..77","scope":2,"space":"Any","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]},
-    {"id":1,"name":"N","span":"103..104","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
+    {"id":1,"name":"N","span":"103..104","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
     {"id":2,"name":"Y","span":"105..106","scope":1,"space":"Any","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]}
   ],
   "scopes": [

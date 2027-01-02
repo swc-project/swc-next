@@ -12,7 +12,7 @@ import A = N.x;
   ],
   "references": [
     {"id":0,"name":"N","span":"37..38","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":1,"name":"x","span":"39..40","scope":1,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]}
+    {"id":1,"name":"x","span":"39..40","scope":1,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]}
   ],
   "scopes": [
     {"id":0,"span":"0..42","kind":"Global","parent":null,"hoist_target":0,"bindings":[]},

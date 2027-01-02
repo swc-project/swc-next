@@ -27,7 +27,7 @@ const queried: typeof Alias = 1;
   ],
   "references": [
     {"id":0,"name":"C","span":"112..113","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":1,"name":"x","span":"114..115","scope":1,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
+    {"id":1,"name":"x","span":"114..115","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
     {"id":2,"name":"Alias","span":"133..138","scope":1,"space":"Value","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]},
     {"id":3,"name":"Alias","span":"153..158","scope":1,"space":"Type","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]},
     {"id":4,"name":"Alias","span":"198..203","scope":1,"space":"Typeof","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]}

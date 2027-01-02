@@ -24,7 +24,7 @@ namespace N {
   ],
   "references": [
     {"id":0,"name":"fn","span":"109..111","scope":2,"space":"Value","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]},
-    {"id":1,"name":"fn","span":"136..138","scope":2,"space":"Namespace","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}],"import_equals":true},
+    {"id":1,"name":"fn","span":"136..138","scope":2,"space":"Namespace","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}],"import_equals":true},
     {"id":2,"name":"x","span":"139..140","scope":2,"space":"Any","access":"None","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[]},
     {"id":3,"name":"Alias","span":"166..171","scope":2,"space":"Value","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}]}
   ],

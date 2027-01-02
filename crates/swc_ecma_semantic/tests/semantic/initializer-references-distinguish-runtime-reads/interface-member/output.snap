@@ -14,7 +14,7 @@ import A = N.T;
     {"id":2,"name":"A","flags":"IMPORT | IMPORT_EQUALS","declarations":[{"span":"47..48","scope":1}],"bindings":[1],"uses":[],"import":{"initializers":[0]}}
   ],
   "references": [
-    {"id":0,"name":"N","span":"51..52","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true},
+    {"id":0,"name":"N","span":"51..52","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true},
     {"id":1,"name":"T","span":"53..54","scope":1,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]}
   ],
   "scopes": [

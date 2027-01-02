@@ -17,7 +17,7 @@ namespace N {
     {"id":3,"name":"X","flags":"INTERFACE | IMPORT | IMPORT_EQUALS","declarations":[{"span":"55..56","scope":3,"flags":"IMPORT | IMPORT_EQUALS"},{"span":"74..75","scope":3,"flags":"INTERFACE"}],"bindings":[3],"uses":[],"import":{"initializers":[0]}}
   ],
   "references": [
-    {"id":0,"name":"A","span":"59..60","scope":3,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true}
+    {"id":0,"name":"A","span":"59..60","scope":3,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[],"import_equals":true}
   ],
   "scopes": [
     {"id":0,"span":"0..81","kind":"Global","parent":null,"hoist_target":0,"bindings":[]},

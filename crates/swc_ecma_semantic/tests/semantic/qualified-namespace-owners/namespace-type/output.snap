@@ -31,7 +31,7 @@ namespace Use {
   "references": [
     {"id":0,"name":"Source","span":"129..135","scope":2,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
     {"id":1,"name":"N","span":"192..193","scope":7,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":2,"name":"x","span":"196..197","scope":7,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
+    {"id":2,"name":"x","span":"196..197","scope":7,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":3,"name":"A","span":"214..215","scope":7,"space":"Type","access":"None","resolution":{"Resolved":6},"candidates":[6],"value_symbols":[{"Resolved":6}]}
   ],
   "scopes": [

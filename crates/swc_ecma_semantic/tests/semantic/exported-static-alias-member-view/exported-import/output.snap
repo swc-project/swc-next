@@ -43,13 +43,13 @@ const selected = Selected;
   ],
   "references": [
     {"id":0,"name":"C","span":"183..184","scope":8,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":1,"name":"x","span":"185..186","scope":8,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
+    {"id":1,"name":"x","span":"185..186","scope":8,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":2,"name":"A","span":"226..227","scope":9,"space":"Type","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":3,"name":"A","span":"258..259","scope":9,"space":"Value","access":"Read","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":4,"name":"A","span":"292..293","scope":10,"space":"Typeof","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":5,"name":"A","span":"318..319","scope":11,"space":"Namespace","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":6,"name":"N","span":"343..344","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[{"Resolved":4}],"import_equals":true},
-    {"id":7,"name":"A","span":"345..346","scope":1,"space":"Any","access":"None","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
+    {"id":7,"name":"A","span":"345..346","scope":1,"space":"Any","access":"Read","resolution":{"Resolved":5},"candidates":[5],"value_symbols":[{"Resolved":5}]},
     {"id":8,"name":"Selected","span":"365..373","scope":1,"space":"Value","access":"Read","resolution":{"Resolved":10},"candidates":[10],"value_symbols":[{"Resolved":10}]}
   ],
   "scopes": [

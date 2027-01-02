@@ -14,7 +14,7 @@ type Result = A0.T;
     {"id":3,"name":"Result","flags":"TYPE_ALIAS","declarations":[{"span":"60..66","scope":1}],"bindings":[1],"uses":[]}
   ],
   "references": [
-    {"id":0,"name":"A1","span":"12..14","scope":1,"space":"Namespace","access":"Read","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[],"import_equals":true},
+    {"id":0,"name":"A1","span":"12..14","scope":1,"space":"Namespace","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[],"import_equals":true},
     {"id":1,"name":"A0","span":"69..71","scope":4,"space":"Namespace","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[]}
   ],
   "scopes": [

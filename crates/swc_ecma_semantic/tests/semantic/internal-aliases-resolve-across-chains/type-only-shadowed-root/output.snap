@@ -22,7 +22,7 @@ namespace Outer {
     {"id":7,"name":"x","flags":"BLOCK_SCOPED_VAR | CONST_VAR | EXPORTED","declarations":[{"span":"143..144","scope":3}],"bindings":[],"uses":[]}
   ],
   "references": [
-    {"id":0,"name":"N","span":"107..108","scope":3,"space":"Namespace","access":"Read","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[],"import_equals":true},
+    {"id":0,"name":"N","span":"107..108","scope":3,"space":"Namespace","access":"None","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[],"import_equals":true},
     {"id":1,"name":"T","span":"109..110","scope":3,"space":"Any","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[]},
     {"id":2,"name":"B","span":"125..126","scope":3,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
     {"id":3,"name":"A","span":"147..148","scope":3,"space":"Value","access":"Read","resolution":{"Resolved":6},"candidates":[6],"value_symbols":[{"Resolved":6}]}

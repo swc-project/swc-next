@@ -33,9 +33,9 @@ namespace Use {
   "references": [
     {"id":0,"name":"Source","span":"129..135","scope":2,"space":"Any","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
     {"id":1,"name":"N","span":"196..197","scope":7,"space":"Namespace","access":"Read","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[{"Resolved":0}],"import_equals":true},
-    {"id":2,"name":"X","span":"198..199","scope":7,"space":"Any","access":"None","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[{"Resolved":3}]},
+    {"id":2,"name":"X","span":"198..199","scope":7,"space":"Any","access":"Read","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[{"Resolved":3}]},
     {"id":3,"name":"Owner","span":"214..219","scope":7,"space":"Namespace","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[],"import_equals":true},
-    {"id":4,"name":"x","span":"220..221","scope":7,"space":"Any","access":"None","resolution":"Unresolved","candidates":[],"value_symbols":[]},
+    {"id":4,"name":"x","span":"220..221","scope":7,"space":"Any","access":"Read","resolution":"Unresolved","candidates":[],"value_symbols":[]},
     {"id":5,"name":"A","span":"238..239","scope":7,"space":"Type","access":"None","resolution":{"Resolved":7},"candidates":[7],"value_symbols":[{"Resolved":7}]}
   ],
   "scopes": [
