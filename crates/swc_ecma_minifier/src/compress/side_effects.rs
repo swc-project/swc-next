@@ -415,6 +415,13 @@ impl Compressor {
                         }
                     }
                     UnaryOperator::Typeof => self.collect_effects(ast, argument, effects),
+                    // The unused-binding analysis also discards constant BigInt
+                    // negation and complement. Unary plus on a BigInt throws.
+                    UnaryOperator::Negate | UnaryOperator::BitwiseNot
+                        if matches!(
+                            ast.expr_data(value::skip_parentheses(ast, argument)),
+                            ExprData::BigIntLiteral(_)
+                        ) => {}
                     // Numeric conversion of a primitive other than a BigInt
                     // or a symbol cannot call user code or throw.
                     UnaryOperator::Negate | UnaryOperator::Positive | UnaryOperator::BitwiseNot
