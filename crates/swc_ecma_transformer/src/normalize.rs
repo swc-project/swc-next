@@ -1,307 +1,148 @@
-use swc_next_ecma_ast::{
-    Ast, AstCtx, Expr, ExprData, GetSpan, Program, SequenceExpression, Span, SubRange,
-    TsInterfaceDeclaration, TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData,
-    TsUnionType, VisitMut, VisitMutWith,
-};
+//! Prepare parsed trees before semantic analysis so bindings describe the
+//! same nodes that lowering will visit.
 
-use crate::context::CommentState;
+mod syntax;
 
-/// Normalizes parser AST shapes for downstream transforms.
-///
-/// Run this pass before semantic analysis so scopes and export targets are
-/// collected from the normalized tree.
-pub struct Normalizer {}
+use rustc_hash::FxHashSet;
+use swc_next_ecma_ast::{Ast, AstCtx, NodeId, NodeKind, NodeKindData, SequenceExpression};
 
-impl Normalizer {
-    pub fn normalize(ast: &mut AstCtx<'_>) {
-        let root = ast.root_program();
-        // SAFETY: The root and all visited handles belong to this AST.
-        let ast = unsafe { ast.ast_mut() };
-        Self::run::<true>(root, ast);
-    }
+use crate::{FeatureSet, TransformerOptions, context::CommentState};
+pub(crate) use syntax::Syntax;
 
-    /// Normalize runtime expressions while retaining TypeScript declaration shapes.
-    pub fn normalize_runtime(ast: &mut AstCtx<'_>) {
-        let root = ast.root_program();
-        // SAFETY: The root and all visited handles belong to this AST.
-        let ast = unsafe { ast.ast_mut() };
-        Self::run::<false>(root, ast);
-    }
-
-    fn run<'ast, const NORMALIZE_TYPES: bool>(program: Program, ast: &mut Ast<'ast>) {
-        let mut pass = NormalizePass::<NORMALIZE_TYPES> {
-            ast,
-            comments: CommentState::default(),
-        };
-        program.visit_mut_children_with(&mut pass);
-        pass.comments.flush(pass.ast);
-    }
-}
-
-struct NormalizePass<'visit, 'ast, const NORMALIZE_TYPES: bool> {
-    ast: &'visit mut Ast<'ast>,
-    comments: CommentState,
-}
-
-#[derive(Clone, Copy)]
-enum AssociativeType {
-    Union(TsUnionType),
-    Intersection(TsIntersectionType),
-}
-
-impl AssociativeType {
-    fn types(self, ast: &Ast<'_>) -> SubRange<TsType> {
-        match self {
-            Self::Union(node) => node.types(ast),
-            Self::Intersection(node) => node.types(ast),
-        }
-    }
-
-    fn span(self, ast: &Ast<'_>) -> Span {
-        match self {
-            Self::Union(node) => node.span(ast),
-            Self::Intersection(node) => node.span(ast),
-        }
-    }
-
-    fn nested_types(self, node: TsType, ast: &Ast<'_>) -> Option<SubRange<TsType>> {
-        match (self, ast.ts_type_data(node)) {
-            (Self::Union(_), TsTypeData::TsUnionType(node)) => Some(node.types(ast)),
-            (Self::Intersection(_), TsTypeData::TsIntersectionType(node)) => Some(node.types(ast)),
-            (_, TsTypeData::TsUnionType(node)) if node.types(ast).len() == 1 => {
-                Some(node.types(ast))
-            }
-            (_, TsTypeData::TsIntersectionType(node)) if node.types(ast).len() == 1 => {
-                Some(node.types(ast))
-            }
-            _ => None,
-        }
-    }
-
-    fn set_types(self, ast: &mut Ast<'_>, types: SubRange<TsType>) {
-        match self {
-            Self::Union(node) => node.set_types(ast, types),
-            Self::Intersection(node) => node.set_types(ast, types),
-        }
-    }
-}
-
-impl<const NORMALIZE_TYPES: bool> NormalizePass<'_, '_, NORMALIZE_TYPES> {
-    fn record_replacement(&mut self, removed: Span, replacement: Span) {
-        if !self.ast.comments().is_empty() {
-            self.comments.inherit(replacement, removed);
-        }
-    }
-
-    fn replacement_span(&self, flattened: &[Expr], start: usize) -> Option<Span> {
-        let first = *flattened.get(start)?;
-        let last = *flattened.last()?;
-        let first_span = first.span(self.ast);
-        let last_span = last.span(self.ast);
-        Some(Span::new(first_span.start, last_span.end))
-    }
-
-    fn append_sequence_elements(&mut self, expression: Expr, flattened: &mut Vec<Expr>) -> bool {
-        let start = flattened.len();
-        let removed = match self.ast.expr_data(expression) {
-            ExprData::ParenthesizedExpression(parenthesized) => {
-                let inner = parenthesized.expression(self.ast);
-                self.append_sequence_elements(inner, flattened);
-                true
-            }
-            ExprData::SequenceExpression(sequence) => {
-                for expression_id in sequence.expressions(self.ast).iter() {
-                    let expression = self.ast.get_node_in_sub_range(expression_id);
-                    self.append_sequence_elements(expression, flattened);
-                }
-                true
-            }
-            _ => {
-                flattened.push(expression);
-                false
-            }
-        };
-
-        let replacement = if removed {
-            self.replacement_span(flattened, start)
+/// Read the complete input before binding, including files that need
+/// TypeScript or JSX lowering regardless of their JavaScript features.
+pub(crate) fn prepare(
+    ast: &mut AstCtx<'_>,
+    options: &TransformerOptions,
+    lowering: FeatureSet,
+    convert_modules: bool,
+) -> Syntax {
+    let collect = lowering != FeatureSet::empty()
+        || options.decorators.is_some()
+        || options.typescript.is_some()
+        || options.jsx.is_some()
+        || convert_modules;
+    let mut state = State::default();
+    // SAFETY: All handles come from this unbound AST. Only the wrapper
+    // replacements below change node kinds, before any bindings exist.
+    let ast = unsafe { ast.ast_mut() };
+    // Read the contiguous kind column until a row needs its typed handle.
+    // End the slice borrow before editing that row.
+    let mut visit = State::VISIT;
+    visit[NodeKind::TsNonNullExpression as usize] = options.typescript.is_some();
+    let mut start = 0;
+    loop {
+        let kinds = &ast.node_kinds().raw[start..];
+        let next = if collect {
+            kinds.iter().position(|&kind| visit[kind as usize])
         } else {
-            None
+            next_expression(kinds)
         };
-        if let Some(replacement) = replacement {
-            self.record_replacement(expression.span(self.ast), replacement);
-        }
+        let Some(offset) = next else { break };
+        let index = start + offset;
+        let node = ast.kind_data(NodeId::from_usize(index));
+        state.record(ast, node, lowering, &mut visit[node.kind() as usize]);
+        start = index + 1;
+    }
+    state.finish(ast)
+}
 
-        removed
+#[derive(Default)]
+struct State {
+    syntax: Syntax,
+    comments: CommentState,
+    /// Outermost sequences that contain another sequence.
+    nested: FxHashSet<NodeId>,
+}
+
+impl State {
+    fn unwrap(&mut self, ast: &mut Ast<'_>, outer: NodeId, inner: NodeId) {
+        // The parser appends wrappers after their children. Even ((x!)!)
+        // needs just one copy per wrapper.
+        debug_assert!(inner < outer);
+        if !ast.comments().is_empty() {
+            self.comments.inherit(ast.span(inner), ast.span(outer));
+        }
+        if !self.nested.is_empty() && self.nested.remove(&inner) {
+            self.nested.insert(outer);
+        }
+        // SAFETY: Expr edges accept the child. A non-null assertion can
+        // also be a SimpleAssignmentTarget. The parser only accepts it there
+        // if its operand is a simple target after unwrapping parentheses.
+        // Keep only NodeIds across replacements, never old concrete handles.
+        unsafe { ast.set_data(outer, inner) };
     }
 
-    fn normalize_sequence(&mut self, sequence: SequenceExpression) -> Option<Expr> {
-        let expressions = sequence.expressions(self.ast);
-        let mut flattened = Vec::with_capacity(expressions.len());
-        let mut changed = false;
-
-        for expression_id in expressions.iter() {
-            let expression = self.ast.get_node_in_sub_range(expression_id);
-            changed |= self.append_sequence_elements(expression, &mut flattened);
+    fn sequence(&mut self, ast: &mut Ast<'_>, seq: SequenceExpression) {
+        let members = seq.expressions(ast);
+        if members.len() == 1 {
+            let member = members.get_node(ast, 0).unwrap();
+            self.unwrap(ast, seq.node_id(), member.node_id());
+            return;
         }
 
-        if flattened.len() == 1 {
-            let replacement = flattened.pop().unwrap();
-            self.record_replacement(sequence.span(self.ast), replacement.span(self.ast));
-            return Some(replacement);
+        // For a, (b, (c, d)) defer copying until we know the outermost
+        // sequence. Building [b, c, d] first would copy the suffix twice.
+        let mut nested = false;
+        for slot in members.iter() {
+            let member = ast.get_node_in_sub_range(slot);
+            if member.is_sequence_expression(ast) {
+                self.nested.remove(&member.node_id());
+                nested = true;
+            }
         }
-
-        if changed {
-            let expressions = self.ast.add_sub_range(flattened);
-            sequence.set_expressions(self.ast, expressions);
+        if nested {
+            self.nested.insert(seq.node_id());
         }
-
-        None
     }
 
-    fn append_type_members(
-        &mut self,
-        outer: AssociativeType,
-        node: TsType,
-        flattened: &mut Vec<TsType>,
-    ) -> Span {
-        let removed = node.span(self.ast);
-        if let TsTypeData::TsParenthesizedType(parenthesized) = self.ast.ts_type_data(node) {
-            let inner = parenthesized.type_annotation(self.ast);
-            let replacement = self.append_type_members(outer, inner, flattened);
-            self.record_replacement(removed, replacement);
-            return replacement;
+    fn finish(mut self, ast: &mut Ast<'_>) -> Syntax {
+        for id in self.nested {
+            let NodeKindData::SequenceExpression(seq) = ast.kind_data(id) else {
+                unreachable!("only nested sequences are queued")
+            };
+            flatten(seq, ast, &mut self.comments);
         }
-        let Some(members) = outer.nested_types(node, self.ast) else {
-            let member = node.visit_mut_with(self).unwrap_or(node);
-            flattened.push(member);
-            return member.span(self.ast);
-        };
-        if members.len() == 1
-            && let Some(member) = members.get_node(self.ast, 0)
-        {
-            let replacement = self.append_type_members(outer, member, flattened);
-            self.record_replacement(removed, replacement);
-            return replacement;
-        }
-        let start = flattened.len();
-        for id in members.iter() {
-            let member = self.ast.get_node_in_sub_range(id);
-            self.append_type_members(outer, member, flattened);
-        }
-        if let (Some(first), Some(last)) = (flattened.get(start), flattened.last()) {
-            let replacement = Span::new(first.span(self.ast).start, last.span(self.ast).end);
-            self.record_replacement(removed, replacement);
-            return replacement;
-        }
-        removed
-    }
-
-    fn normalize_type_list(&mut self, node: AssociativeType) -> Option<TsType> {
-        let types = node.types(self.ast);
-        if types.len() == 1 {
-            let member = types.get_node(self.ast, 0)?;
-            let replacement = member.visit_mut_with(self).unwrap_or(member);
-            self.record_replacement(node.span(self.ast), replacement.span(self.ast));
-            return Some(replacement);
-        }
-
-        // Keep flat lists in place. Collect nested members directly into the
-        // outer list instead of allocating and copying a list at every level.
-        let needs_flattening = types.iter().any(|id| {
-            let member = self.ast.get_node_in_sub_range(id);
-            matches!(
-                self.ast.ts_type_data(member),
-                TsTypeData::TsParenthesizedType(_)
-            ) || node.nested_types(member, self.ast).is_some()
-        });
-        if !needs_flattening {
-            types.visit_mut_with(self);
-            return None;
-        }
-
-        let mut flattened = Vec::with_capacity(types.len());
-        for id in types.iter() {
-            let member = self.ast.get_node_in_sub_range(id);
-            self.append_type_members(node, member, &mut flattened);
-        }
-        if flattened.len() == 1 {
-            let replacement = flattened[0];
-            self.record_replacement(node.span(self.ast), replacement.span(self.ast));
-            return Some(replacement);
-        }
-        let types = self.ast.add_sub_range(flattened);
-        node.set_types(self.ast, types);
-        None
+        self.comments.flush(ast);
+        self.syntax
     }
 }
 
-impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
-    for NormalizePass<'_, 'ast, NORMALIZE_TYPES>
-{
-    fn ast(&mut self) -> &mut Ast<'ast> {
-        self.ast
-    }
+fn next_expression(kinds: &[NodeKind]) -> Option<usize> {
+    const { assert!(size_of::<NodeKind>() == 1) };
+    // SAFETY: NodeKind is repr(u8). The slice borrow ends before we
+    // overwrite the matching row.
+    let bytes = unsafe { std::slice::from_raw_parts(kinds.as_ptr().cast(), kinds.len()) };
+    memchr::memchr2(
+        NodeKind::ParenthesizedExpression as u8,
+        NodeKind::SequenceExpression as u8,
+        bytes,
+    )
+}
 
-    fn visit_mut_expr(&mut self, node: Expr) -> Option<Expr> {
-        match self.ast.expr_data(node) {
-            ExprData::ParenthesizedExpression(parenthesized) => {
-                let expression = parenthesized.expression(self.ast);
-                let replacement = expression.visit_mut_with(self).unwrap_or(expression);
-                self.record_replacement(node.span(self.ast), replacement.span(self.ast));
-                Some(replacement)
+/// Descend only through nested sequences. Flat sequences keep their storage.
+fn flatten(seq: SequenceExpression, ast: &mut Ast<'_>, comments: &mut CommentState) {
+    let members = seq.expressions(ast);
+    let mut stack = vec![members];
+    let mut flat = Vec::with_capacity(members.len());
+    while let Some(list) = stack.last_mut() {
+        if list.is_empty() {
+            stack.pop();
+            continue;
+        }
+        let item = ast.get_node_in_sub_range(list.remove_first());
+        if let Some(inner) = item.as_sequence_expression(ast) {
+            let children = inner.expressions(ast);
+            if !ast.comments().is_empty()
+                && let Some(first) = children.get_node(ast, 0)
+            {
+                comments.inherit(ast.span(first.node_id()), ast.span(item.node_id()));
             }
-            ExprData::SequenceExpression(sequence) => {
-                if let Some(expression) = self.normalize_sequence(sequence) {
-                    Some(expression.visit_mut_with(self).unwrap_or(expression))
-                } else {
-                    sequence.visit_mut_children_with(self);
-                    None
-                }
-            }
-            _ => node.visit_mut_children_with(self),
+            stack.push(children);
+        } else {
+            flat.push(item);
         }
     }
-
-    fn visit_mut_ts_type_alias_declaration(
-        &mut self,
-        node: TsTypeAliasDeclaration,
-    ) -> Option<TsTypeAliasDeclaration> {
-        if NORMALIZE_TYPES {
-            node.visit_mut_children_with(self);
-        }
-        None
-    }
-
-    fn visit_mut_ts_interface_declaration(
-        &mut self,
-        node: TsInterfaceDeclaration,
-    ) -> Option<TsInterfaceDeclaration> {
-        if NORMALIZE_TYPES {
-            node.visit_mut_children_with(self);
-        }
-        None
-    }
-
-    fn visit_mut_ts_type(&mut self, node: TsType) -> Option<TsType> {
-        if !NORMALIZE_TYPES {
-            return None;
-        }
-        match self.ast.ts_type_data(node) {
-            TsTypeData::TsParenthesizedType(parenthesized) => {
-                let type_annotation = parenthesized.type_annotation(self.ast);
-                let replacement = type_annotation
-                    .visit_mut_with(self)
-                    .unwrap_or(type_annotation);
-                self.record_replacement(node.span(self.ast), replacement.span(self.ast));
-                Some(replacement)
-            }
-            TsTypeData::TsUnionType(union) => {
-                self.normalize_type_list(AssociativeType::Union(union))
-            }
-            TsTypeData::TsIntersectionType(intersection) => {
-                self.normalize_type_list(AssociativeType::Intersection(intersection))
-            }
-            _ => node.visit_mut_children_with(self),
-        }
-    }
+    let expressions = ast.add_sub_range(flat);
+    seq.set_expressions(ast, expressions);
 }

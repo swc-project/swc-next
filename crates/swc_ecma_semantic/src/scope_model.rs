@@ -7,14 +7,21 @@
 
 use swc_next_allocator::{
     IndexSlice,
+    hash_map::HashMap as ArenaHashMap,
     vec::{ArenaIndexVec, ArenaVec},
 };
 use swc_next_ecma_ast::{AstUtf8, AstWtf8, NodeId, ReferenceId, ScopeId, SymbolId};
 
 use crate::{
     BindingIterator, Declaration, DeclarationId, DeclarationIdIterator, DeclarationIterator,
-    NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ScopeMap, Semantic, SymbolFlags,
-    binder::{ReferenceTable, SymbolLinks, SymbolTable},
+    InternalNames, NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ReferenceSpace,
+    ScopeMap, Semantic, SymbolFlags,
+    binder::{
+        Range, ReferenceTable, SymbolLinks, SymbolTable, TsContainer, TsSpaceMask,
+        lookup::{
+            LexicalLookup, NameLookupQuery, TsNameLookup, lookup_name_in_scopes, symbol_visible_in,
+        },
+    },
     scope::{Scope, ScopeFlags, ScopeKind, ScopeTable},
 };
 
@@ -33,31 +40,163 @@ pub struct ScopeModel<'a> {
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     redeclarations: Redeclarations<'a>,
     redeclared: ArenaVec<'a, u64>,
-    /// Independently growable use lists, indexed by SymbolId.
-    uses: ArenaIndexVec<'a, SymbolId, ArenaVec<'a, ReferenceId>>,
+    uses: UseLists<'a>,
     scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
     node_semantic: ArenaIndexVec<'a, NodeId, NodeSemanticId>,
 }
 
-impl<'a> ScopeModel<'a> {
-    /// Consumes Semantic, moving its basic indexes and expanding its compact
-    /// use index into one arena vector per symbol.
-    pub fn new(semantic: Semantic<'a>) -> Self {
-        let allocator = semantic.use_ids.bump();
-        let uses = ArenaIndexVec::from_iter_in(
-            semantic.use_ranges.iter().map(|range| {
-                let start = range.start as usize;
-                ArenaVec::from_iter_in(
-                    semantic.use_ids[start..start + range.len as usize]
-                        .iter()
-                        .copied(),
-                    allocator,
-                )
-            }),
-            allocator,
-        );
+/// Keep bound uses compact until a transform changes a symbol. Source
+/// references and the order within each use list keep their original IDs.
+struct UseLists<'a> {
+    ids: &'a [ReferenceId],
+    unresolved: Option<&'a [ReferenceId]>,
+    ranges: ArenaIndexVec<'a, SymbolId, Range>,
+    changed: ArenaHashMap<'a, SymbolId, ArenaVec<'a, ReferenceId>>,
+    generated: ArenaVec<'a, ArenaVec<'a, ReferenceId>>,
+}
 
-        Self {
+impl<'a> UseLists<'a> {
+    fn push_symbol(&mut self) {
+        self.generated.push(ArenaVec::new_in(self.ranges.bump()));
+    }
+
+    fn get(&self, symbol: SymbolId) -> &[ReferenceId] {
+        let Some(&range) = self.ranges.get(symbol) else {
+            return &self.generated[symbol.index() - self.ranges.len()];
+        };
+        if let Some(ids) = self.changed.get(&symbol) {
+            return ids;
+        }
+        let start = range.start as usize;
+        &self.ids[start..start + range.len as usize]
+    }
+
+    fn get_mut(&mut self, symbol: SymbolId) -> &mut ArenaVec<'a, ReferenceId> {
+        let Some(&range) = self.ranges.get(symbol) else {
+            return &mut self.generated[symbol.index() - self.ranges.len()];
+        };
+        self.changed.entry(symbol).or_insert_with(|| {
+            let start = range.start as usize;
+            let len = range.len as usize;
+            let mut ids = ArenaVec::with_capacity_in(len + 1, self.ranges.bump());
+            ids.extend_from_slice(&self.ids[start..start + len]);
+            ids
+        })
+    }
+}
+
+impl std::fmt::Debug for UseLists<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sources = self.ranges.iter_enumerated().map(|(id, _)| self.get(id));
+        f.debug_list()
+            .entries(sources)
+            .entries(self.generated.iter())
+            .finish()
+    }
+}
+
+/// Read-only input tables for transforms that still need to resolve TypeScript
+/// names. Use these with the corresponding [`ScopeModel`] until type erasure
+/// is complete. New declarations belong to the scope model alone.
+#[derive(Debug)]
+pub struct TypeScriptBindings<'a> {
+    internal_names: InternalNames<'a>,
+    namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    scope_containers: ArenaHashMap<'a, ScopeId, Range>,
+    containers: ArenaVec<'a, TsContainer>,
+    import_alias_spaces: ArenaHashMap<'a, SymbolId, TsSpaceMask>,
+}
+
+impl<'a> TypeScriptBindings<'a> {
+    /// Resolve an implicit value reference, e.g. a JSX factory, using the
+    /// current lexical scopes and original merged TypeScript containers.
+    pub fn lookup_value(
+        &self,
+        model: &ScopeModel<'a>,
+        scope: ScopeId,
+        name: &[u8],
+    ) -> Option<SymbolId> {
+        let lexical = LexicalLookup {
+            scopes: model.scopes.data_slice(),
+            function_bodies: model.scopes.function_body_slice(),
+            symbols: &model.symbols,
+            internal_names: &self.internal_names,
+            scope_maps: &model.scope_maps,
+        };
+        let ts = TsNameLookup {
+            namespace_members: &self.namespace_members,
+            enum_members: &self.enum_members,
+            scope_containers: &self.scope_containers,
+            containers: &self.containers,
+            import_alias_spaces: &self.import_alias_spaces,
+        };
+        lookup_name_in_scopes(
+            lexical,
+            &ts,
+            NameLookupQuery {
+                scope,
+                name,
+                space: ReferenceSpace::Value,
+            },
+        )
+    }
+
+    /// The original value-space target of a reference, including import aliases.
+    pub fn reference_value_target(
+        &self,
+        model: &ScopeModel<'a>,
+        id: ReferenceId,
+    ) -> Option<SymbolId> {
+        let reference = model.reference(id);
+        let symbol = reference.symbol?;
+        let space = reference.flags.space.value_target_space();
+        symbol_visible_in(&model.symbols, &self.import_alias_spaces, symbol, space)
+            .then_some(symbol)
+    }
+
+    /// An exported member of a merged namespace.
+    pub fn namespace_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
+        self.namespace_members
+            .get(&owner)
+            .and_then(|members| members.get(name))
+    }
+
+    /// A member of a merged enum.
+    pub fn enum_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
+        self.enum_members
+            .get(&owner)
+            .and_then(|members| members.get(name))
+    }
+}
+
+impl<'a> ScopeModel<'a> {
+    /// Consume the semantic model, reusing its basic indexes and compact use lists.
+    pub fn new(semantic: Semantic<'a>) -> Self {
+        Self::with_typescript(semantic).0
+    }
+
+    /// Move the TypeScript lookup tables out alongside the mutable indexes.
+    /// Both views retain input scope, symbol and reference identities.
+    pub fn with_typescript(semantic: Semantic<'a>) -> (Self, TypeScriptBindings<'a>) {
+        let allocator = semantic.use_ranges.bump();
+        let uses = UseLists {
+            ids: semantic.use_ids,
+            unresolved: semantic.unresolved_ids,
+            ranges: semantic.use_ranges,
+            changed: ArenaHashMap::new_in(allocator),
+            generated: ArenaVec::new_in(allocator),
+        };
+
+        let typescript = TypeScriptBindings {
+            internal_names: semantic.internal_names,
+            namespace_members: semantic.ts_namespace_members,
+            enum_members: semantic.ts_enum_members,
+            scope_containers: semantic.ts_scope_containers,
+            containers: semantic.ts_containers,
+            import_alias_spaces: semantic.ts_import_alias_spaces,
+        };
+        let model = Self {
             scopes: semantic.scopes,
             removed_scopes: ArenaVec::new_in(allocator),
             symbols: semantic.symbols,
@@ -69,7 +208,8 @@ impl<'a> ScopeModel<'a> {
             uses,
             scope_maps: semantic.scope_maps,
             node_semantic: semantic.node_semantic,
-        }
+        };
+        (model, typescript)
     }
 
     /// Total number of scope slots allocated in this model (including retired scopes).
@@ -85,9 +225,17 @@ impl<'a> ScopeModel<'a> {
     }
 
     /// Nearest ancestor (or self) where `var` declarations hoist to.
+    ///
+    /// Moving a block under a generated function changes the target for all
+    /// nested blocks. Functions and static blocks keep their own targets.
     #[inline]
     pub fn scope_hoist_target(&self, id: ScopeId) -> ScopeId {
-        *self.scopes.hoist_target(id)
+        // The binder's cached targets describe the original tree. Follow the
+        // current parents on demand so edits never scan unrelated scopes.
+        self.scopes
+            .ancestors(Some(id))
+            .find(|&scope| self.scope(scope).kind.is_hoist_target())
+            .expect("the root is a hoist target")
     }
 
     /// Separate body environment when `id` is a function with parameter expressions.
@@ -174,6 +322,13 @@ impl<'a> ScopeModel<'a> {
     #[inline]
     pub fn reference_names(&self) -> &IndexSlice<ReferenceId, [AstUtf8]> {
         IndexSlice::new(self.references.as_slices().1)
+    }
+
+    /// Like [`Semantic::additional_name_references`], including every reference
+    /// appended by a transform since the original binding analysis.
+    pub fn additional_name_references(&self) -> impl Iterator<Item = ReferenceId> + '_ {
+        self.references
+            .additional_names(self.uses.unresolved, self.uses.ids.len())
     }
 
     /// The declaration with the given id.
@@ -263,7 +418,7 @@ impl<'a> ScopeModel<'a> {
     /// Every use retained from Semantic, in source order.
     #[inline]
     pub fn uses(&self, id: SymbolId) -> &[ReferenceId] {
-        &self.uses[id]
+        self.uses.get(id)
     }
 
     /// A binding owned by this lexical scope. Hoisting declarations are only
@@ -367,10 +522,9 @@ impl<'a> ScopeModel<'a> {
             symbol
         } else {
             let symbol = self.symbols.next_idx();
-            let allocator = self.declarations.bump();
             let symbol_name = previous.map_or(name.into(), |symbol| self.symbol_name(symbol));
             self.symbols.push(flags, declaration, symbol_name);
-            self.uses.push(ArenaVec::new_in(allocator));
+            self.uses.push_symbol();
             self.scope_maps[scope].insert(text.as_bytes(), symbol);
             symbol
         };
@@ -413,7 +567,7 @@ impl<'a> ScopeModel<'a> {
         debug_assert!(self.node_semantic[node].is_none());
         self.node_semantic[node] = NodeSemanticId::from_reference(id);
         if let Some(symbol) = target {
-            self.uses[symbol].push(id);
+            self.uses.get_mut(symbol).push(id);
         }
         id
     }
@@ -487,7 +641,7 @@ impl ScopeModel<'_> {
     /// // After: reuse that scope for the generated arrow instead of rebuilding bindings.
     /// class C { static #_ = (() => { let value = 1; use(value); })(); }
     /// // Replace the StaticBlock owner with the arrow owner and change kind to Function.
-    /// // Keep ScopeId, parent, bindings, references and child scopes; refresh hoist/body links.
+    /// // Keep ScopeId, parent, bindings, references and children. Update the body link.
     /// // The caller supplies arrow flags, including arguments_barrier = false.
     /// ```
     pub fn convert_scope(
@@ -530,12 +684,29 @@ impl ScopeModel<'_> {
         current.node = owner;
         current.kind = kind;
         current.flags = flags;
-        let target = if kind.is_hoist_target() {
-            scope
-        } else {
-            self.scope_hoist_target(parent)
-        };
-        self.update_hoist_target(scope, target);
+    }
+
+    /// Split a set of uses between two bindings of the same name, preserving
+    /// reference identities, flags and order. The destination must be fresh.
+    pub fn split_binding_uses(
+        &mut self,
+        from: SymbolId,
+        to: SymbolId,
+        mut select: impl FnMut(ReferenceId) -> bool,
+    ) {
+        debug_assert_ne!(from, to);
+        debug_assert!(self.uses.get(to).is_empty());
+        let mut moved = ArenaVec::new_in(self.declarations.bump());
+        self.uses.get_mut(from).retain(|&id| {
+            if !select(id) {
+                return true;
+            }
+            debug_assert_eq!(self.references[id].symbol, Some(from));
+            self.references[id].symbol = Some(to);
+            moved.push(id);
+            false
+        });
+        *self.uses.get_mut(to) = moved;
     }
 
     /// Move a reference between active scopes without changing its identity,
@@ -556,7 +727,7 @@ impl ScopeModel<'_> {
     /// // After: a generated arrow encloses the same inner block.
     /// function f() { (() => { { let value = 1; use(value); } })(); }
     /// // Reparent the block scope from f to the arrow without changing its contents.
-    /// // Reject cycles and refresh descendant hoist targets; functions keep their own targets.
+    /// // Inner blocks now hoist to the arrow. Nested functions keep their own targets.
     /// ```
     pub fn reparent_scope(&mut self, scope: ScopeId, parent: ScopeId) {
         let original = self.scope(scope);
@@ -576,12 +747,6 @@ impl ScopeModel<'_> {
             *self.scopes.function_body_mut(parent) = Some(scope);
         }
         self.scopes.data_mut(scope).parent = Some(parent);
-        let target = if original.kind.is_hoist_target() {
-            scope
-        } else {
-            self.scope_hoist_target(parent)
-        };
-        self.update_hoist_target(scope, target);
     }
 
     /// Apply caller-computed scope flags without changing the scope's structure or identities.
@@ -648,42 +813,5 @@ impl ScopeModel<'_> {
         }
         self.removed_scopes[word] |= 1u64 << (scope.index() & 63);
         self.node_semantic[original.node] = NodeSemanticId::NONE;
-    }
-
-    /// Refresh inherited hoist targets in a changed scope's branch without changing bindings.
-    ///
-    /// ```javascript
-    /// // Before: the inner block inherits f's var hoist target.
-    /// function f() { { use(); } }
-    /// // After: the caller moves that block below an arrow Function scope.
-    /// function f() { (() => { { use(); } })(); }
-    /// // Redirect inherited hoist targets in the moved branch to the arrow.
-    /// // Independent function/static-block targets and binding ownership stay unchanged.
-    /// ```
-    fn update_hoist_target(&mut self, scope: ScopeId, target: ScopeId) {
-        let previous = self.scope_hoist_target(scope);
-        if previous == target {
-            return;
-        }
-        *self.scopes.hoist_target_mut(scope) = target;
-        for index in 0..self.scopes.len() {
-            // SAFETY: `index < self.scopes.len()`, which fits in `ScopeId`.
-            let id = unsafe { ScopeId::from_usize_unchecked(index) };
-            let current = self.scope(id);
-            if !self.is_scope_active(id)
-                || current.kind.is_hoist_target()
-                || self.scope_hoist_target(id) != previous
-            {
-                continue;
-            }
-            let mut ancestor = current.parent;
-            while let Some(ancestor_id) = ancestor {
-                if ancestor_id == scope {
-                    *self.scopes.hoist_target_mut(id) = target;
-                    break;
-                }
-                ancestor = self.scope(ancestor_id).parent;
-            }
-        }
     }
 }

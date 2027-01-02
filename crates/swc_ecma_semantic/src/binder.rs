@@ -11,12 +11,12 @@ use swc_next_ecma_ast::{
     Ast, AstUtf8, AstWtf8, BindingIdentifier, Class, ClassElementData, ClassType,
     ExportNamedDeclaration, ExportSpecifier, Function, FunctionType, IdentifierReference,
     ImportDeclaration, ImportOrExportKind, ImportSpecifier, JsxClosingElement, JsxElementName,
-    JsxElementNameData, JsxIdentifier, JsxMemberExpressionObjectData, JsxOpeningElement, NodeId,
-    NodeKind, NodeKindData, ReferenceId, ScopeId, SymbolId, TsEnumDeclaration, TsEnumMember,
-    TsGlobalDeclaration, TsImportEqualsDeclaration, TsInterfaceDeclaration, TsModuleDeclaration,
-    TsModuleName, TsModuleNameData, TsModuleReferenceData, TsNamespaceExportDeclaration,
-    TsQualifiedName, TsQualifiedNameLeftData, TsTypeAliasDeclaration, TsTypeNameData,
-    TsTypePredicate, VariableDeclaration, VariableKind,
+    JsxElementNameData, JsxIdentifier, JsxMemberExpressionObjectData, JsxOpeningElement,
+    MemberExpression, NodeId, NodeKind, NodeKindData, ReferenceId, ScopeId, SymbolId,
+    TsEnumDeclaration, TsEnumMember, TsGlobalDeclaration, TsImportEqualsDeclaration,
+    TsInterfaceDeclaration, TsModuleDeclaration, TsModuleName, TsModuleNameData,
+    TsModuleReferenceData, TsNamespaceExportDeclaration, TsQualifiedName, TsQualifiedNameLeftData,
+    TsTypeAliasDeclaration, TsTypeNameData, TsTypePredicate, VariableDeclaration, VariableKind,
 };
 
 use crate::{
@@ -410,6 +410,21 @@ impl<'a> ReferenceTable<'a> {
     #[inline]
     pub(crate) fn indices(&self) -> impl Iterator<Item = ReferenceId> + use<> {
         (0..self.len()).map(ReferenceId::from_usize)
+    }
+
+    pub(crate) fn additional_names<'s>(
+        &self,
+        unresolved: Option<&'s [ReferenceId]>,
+        resolved_count: usize,
+    ) -> impl Iterator<Item = ReferenceId> + use<'s> {
+        // The original use lists and unresolved IDs partition the input.
+        // A transform can append references with arbitrary spellings.
+        let covered = unresolved.map_or(0, |ids| resolved_count + ids.len());
+        unresolved
+            .unwrap_or_default()
+            .iter()
+            .copied()
+            .chain((covered..self.len()).map(ReferenceId::from_usize))
     }
 }
 
@@ -868,6 +883,8 @@ pub(crate) struct SymbolTracker<'a> {
     ts_type_parameters: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     ts_namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     ts_enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    ts_const_enum_names: u64,
+    ts_static_reads: Vec<(ReferenceId, MemberExpression)>,
     ts_global_owner: Option<SymbolId>,
     ts_containers: ArenaVec<'a, TsContainer>,
     ts_scope_containers: ArenaHashMap<'a, ScopeId, Range>,
@@ -1028,6 +1045,19 @@ pub(crate) struct SavedContext {
     ambient: bool,
 }
 
+// Keep a cheap prefilter for enum receivers. A collision adds a candidate
+// to check after binding. A forward reference uses the ordinary walk.
+#[inline]
+fn enum_name_bit(ast: &Ast<'_>, name: AstUtf8) -> u64 {
+    let first = ast
+        .get_utf8(name)
+        .as_bytes()
+        .first()
+        .copied()
+        .unwrap_or_default();
+    1u64.wrapping_shl(name.len().wrapping_add(u32::from(first)))
+}
+
 impl<'a> SymbolTracker<'a> {
     pub fn init(tree: &Ast<'a>) -> Self {
         let allocator = tree.allocator();
@@ -1054,6 +1084,8 @@ impl<'a> SymbolTracker<'a> {
             ts_type_parameters: ArenaHashMap::new_in(allocator),
             ts_namespace_members: ArenaHashMap::new_in(allocator),
             ts_enum_members: ArenaHashMap::new_in(allocator),
+            ts_const_enum_names: 0,
+            ts_static_reads: Vec::new(),
             ts_global_owner: None,
             ts_containers: ArenaVec::new_in(allocator),
             ts_scope_containers: ArenaHashMap::new_in(allocator),
@@ -1504,21 +1536,18 @@ impl<'a> SymbolTracker<'a> {
         current_scope: ScopeId,
     ) -> SavedContext {
         let saved = self.save_context();
+        let (flags, excludes) = if declaration.is_const(tree) {
+            self.ts_const_enum_names |= enum_name_bit(tree, declaration.id(tree).name(tree));
+            (SymbolFlags::CONST_ENUM, Excludes::CONST_ENUM)
+        } else {
+            (SymbolFlags::REGULAR_ENUM, Excludes::REGULAR_ENUM)
+        };
         self.pending = PendingBinding {
-            flags: if declaration.is_const(tree) {
-                SymbolFlags::CONST_ENUM
-            } else {
-                SymbolFlags::REGULAR_ENUM
-            }
-            .with(
+            flags: flags.with(
                 SymbolFlags::AMBIENT,
                 declaration.declare(tree) || self.ambient,
             ),
-            excludes: if declaration.is_const(tree) {
-                Excludes::CONST_ENUM
-            } else {
-                Excludes::REGULAR_ENUM
-            },
+            excludes,
             scope: current_scope,
         };
         saved
@@ -2608,6 +2637,29 @@ impl<'a> SymbolTracker<'a> {
         });
     }
 
+    /// Remember the read of `E.A` while both the receiver and its parent
+    /// are available. Resolution still determines whether `E` is an enum.
+    #[inline]
+    pub fn add_static_member_read(
+        &mut self,
+        tree: &Ast<'a>,
+        identifier: IdentifierReference,
+        member: MemberExpression,
+        scope: ScopeId,
+        flags: ReferenceFlags,
+    ) {
+        let name = identifier.name(tree);
+        let id = self.add_reference(tree, name, scope, identifier.node_id(), flags);
+        // A chain can hide the reference consumed by `delete E?.A`.
+        // Leave optional accesses to the caller's context-aware walk.
+        if self.ts_const_enum_names != 0
+            && self.ts_const_enum_names & enum_name_bit(tree, name) != 0
+            && !member.optional(tree)
+        {
+            self.ts_static_reads.push((id, member));
+        }
+    }
+
     #[inline]
     pub fn add_identifier_reference(
         &mut self,
@@ -3117,6 +3169,10 @@ impl<'a> SymbolTracker<'a> {
             );
         }
 
+        if !self.ts_static_reads.is_empty() {
+            self.resolve_const_enum_reads();
+        }
+
         // Use index: prefix-sum and fill. Resolution counted uses above;
         // `len` now doubles as the write cursor during the fill.
         let mut use_offset = 0u32;
@@ -3125,39 +3181,57 @@ impl<'a> SymbolTracker<'a> {
             use_offset += range.len;
             range.len = 0;
         }
-        let mut use_ids: ArenaVec<'a, ReferenceId> =
-            ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
-        {
-            let dst = use_ids.as_mut_ptr();
-            for (idx, reference) in self.references.as_slice().iter().enumerate() {
-                let id = ReferenceId::from_usize(idx);
-                if let Some(symbol) = reference.symbol {
-                    let range = &mut use_ranges[symbol];
-                    let index = (range.start + range.len) as usize;
-                    debug_assert!(index < use_offset as usize);
-                    // SAFETY: `index < use_offset == use_ids.capacity()`, and every
-                    // slot in `0..use_offset` is written once.
-                    unsafe {
-                        dst.add(index).write(id);
-                    }
-                    range.len += 1;
-                }
-                let slot = &mut self.node_semantic[reference.node];
-                debug_assert!(slot.is_none() || slot.reference().is_some());
-                *slot = NodeSemanticId::from_reference(id);
-            }
+        // Namespace exports and import-equals can resolve a name through an
+        // alias. Merged default exports can also share a symbol across names.
+        let aliases = !self.ts_namespace_export_aliases.is_empty()
+            || !self.ts_import_equals_targets.is_empty()
+            || self.redeclarations.iter().any(|(&symbol, others)| {
+                self.symbols.flags(symbol).contains(SymbolFlags::IS_DEFAULT)
+                    || others.iter().any(|&id| {
+                        self.declarations[id]
+                            .flags
+                            .contains(SymbolFlags::IS_DEFAULT)
+                    })
+            });
+        // Partition one allocation into per-symbol uses and a suffix of
+        // unresolved IDs in source order. Only the first part is serialized.
+        let mut ids: ArenaVec<'a, ReferenceId> =
+            ArenaVec::with_capacity_in(self.references.len(), self.allocator);
+        let mut unresolved = use_offset as usize;
+        let dst = ids.as_mut_ptr();
+        for (idx, reference) in self.references.as_slice().iter().enumerate() {
+            let id = ReferenceId::from_usize(idx);
+            let index = if let Some(symbol) = reference.symbol {
+                debug_assert!(
+                    aliases
+                        || tree.get_utf8(*self.references.name(id)).as_bytes()
+                            == tree.get_wtf8(*self.symbols.name(symbol)).as_bytes()
+                );
+                let range = &mut use_ranges[symbol];
+                let index = (range.start + range.len) as usize;
+                range.len += 1;
+                debug_assert!(index < use_offset as usize);
+                index
+            } else {
+                let index = unresolved;
+                unresolved += 1;
+                index
+            };
+            debug_assert!(index < self.references.len());
+            // SAFETY: Each symbol advances within its own prefix-sum range.
+            // The unresolved cursor starts after all ranges. Each reference
+            // fills exactly one of these disjoint slots.
+            unsafe { dst.add(index).write(id) };
+            let slot = &mut self.node_semantic[reference.node];
+            debug_assert!(slot.is_none() || slot.reference().is_some());
+            *slot = NodeSemanticId::from_reference(id);
         }
-        debug_assert_eq!(
-            use_ranges.iter().map(|r| r.len).sum::<u32>(),
-            use_offset,
-            "every use slot must be initialized before set_len",
-        );
-        // SAFETY: Every slot in `0..use_offset` was written exactly once above
-        // because `use_offset` is the prefix sum of per-symbol use counts over
-        // the same `self.references` and `reference_candidates`.
-        unsafe {
-            use_ids.set_len(use_offset as usize);
-        }
+        debug_assert_eq!(use_ranges.iter().map(|r| r.len).sum::<u32>(), use_offset);
+        debug_assert_eq!(unresolved, self.references.len());
+        // SAFETY: All slots were initialized by the partition above.
+        unsafe { ids.set_len(self.references.len()) };
+        let (use_ids, unresolved) = ids.into_bump_slice().split_at(use_offset as usize);
+        let unresolved_ids = (!aliases).then_some(unresolved);
 
         let declarations = self.declarations;
         let redeclarations = self.redeclarations;
@@ -3181,6 +3255,7 @@ impl<'a> SymbolTracker<'a> {
             redeclarations,
             redeclared,
             use_ids,
+            unresolved_ids,
             use_ranges,
             scope_maps: self.scope_maps,
             internal_names: self.internal_names,
@@ -3188,10 +3263,24 @@ impl<'a> SymbolTracker<'a> {
             node_semantic,
             ts_namespace_members: self.ts_namespace_members,
             ts_enum_members: self.ts_enum_members,
+            ts_static_reads: self.ts_static_reads,
             ts_scope_containers: self.ts_scope_containers,
             ts_containers: self.ts_containers,
             ts_import_alias_spaces,
         }
+    }
+
+    // Receiver names alone cannot distinguish shadowing or type-only
+    // references. Keep the original ReferenceId order for binary search.
+    #[inline(never)]
+    fn resolve_const_enum_reads(&mut self) {
+        self.ts_static_reads.retain(|&(id, _)| {
+            let reference = self.references[id];
+            reference.flags.is_read()
+                && reference.symbol.is_some_and(|symbol| {
+                    self.symbols.flags(symbol).contains(SymbolFlags::CONST_ENUM)
+                })
+        });
     }
 
     #[cold]

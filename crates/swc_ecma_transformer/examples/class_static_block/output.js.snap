@@ -1,0 +1,8 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _staticBlock;
+class Settings {
+  static #_ = _staticBlock = () => this.theme = readTheme();
+}
+_staticBlock();

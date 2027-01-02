@@ -9,4 +9,3 @@ var E;
   E[E["B"] = bump()] = "B";
 })(E || (E = {}));
 console.log(1);
-export {};

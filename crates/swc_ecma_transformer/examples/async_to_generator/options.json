@@ -1,0 +1,12 @@
+{
+  "parser": {
+    "sourceType": "module"
+  },
+  "transformer": {
+    "typescript": false,
+    "jsx": false,
+    "features": {
+      "async-to-generator": true
+    }
+  }
+}

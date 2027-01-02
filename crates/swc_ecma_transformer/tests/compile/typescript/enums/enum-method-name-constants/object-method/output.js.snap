@@ -11,4 +11,3 @@ const obj = { [(() => {
 })()]() {
 } };
 const x = 42;
-export {};

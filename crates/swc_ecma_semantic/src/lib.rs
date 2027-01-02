@@ -19,7 +19,8 @@ use swc_next_allocator::{
     vec::{ArenaIndexVec, ArenaVec},
 };
 use swc_next_ecma_ast::{
-    Ast, AstCtx, AstUtf8, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId, TsImportEqualsDeclaration,
+    Ast, AstCtx, AstUtf8, AstWtf8, Diagnostic, MemberExpression, NodeId, ScopeId, SymbolId,
+    TsImportEqualsDeclaration,
 };
 
 use crate::{
@@ -43,7 +44,7 @@ mod scope_table;
 mod syntax_checks;
 
 pub use binder::{Declaration, Reference, ReferenceFlags, ReferenceSpace, SymbolFlags};
-pub use scope_model::ScopeModel;
+pub use scope_model::{ScopeModel, TypeScriptBindings};
 pub use swc_next_ecma_ast::ReferenceId;
 pub use syntax_checks::SyntaxChecks;
 
@@ -99,7 +100,10 @@ pub struct Semantic<'a> {
     /// Empty when `redeclarations` is empty so common lookups do no hashing.
     redeclared: ArenaVec<'a, u64>,
 
-    use_ids: ArenaVec<'a, ReferenceId>,
+    use_ids: &'a [ReferenceId],
+    /// When each use shares its symbol's spelling, only unresolved references
+    /// can introduce other names. Aliased inputs use the full name table.
+    unresolved_ids: Option<&'a [ReferenceId]>,
     use_ranges: ArenaIndexVec<'a, SymbolId, Range>,
     scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
     internal_names: InternalNames<'a>,
@@ -112,6 +116,8 @@ pub struct Semantic<'a> {
     ts_namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     /// Members of each merged TypeScript enum symbol.
     ts_enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    /// Selected static reads in strictly increasing reference order.
+    ts_static_reads: Vec<(ReferenceId, MemberExpression)>,
     /// Slices into [`Self::ts_containers`] for scopes that expose merged TS containers.
     ts_scope_containers: ArenaHashMap<'a, ScopeId, Range>,
     ts_containers: ArenaVec<'a, TsContainer>,
@@ -286,6 +292,15 @@ impl<'a> Semantic<'a> {
     #[inline]
     pub fn reference_names(&self) -> &IndexSlice<ReferenceId, [AstUtf8]> {
         IndexSlice::new(self.references.as_slices().1)
+    }
+
+    /// References to inspect in addition to [`Self::symbol_names`] when
+    /// reserving identifiers, in ID order. Every omitted reference has its
+    /// symbol's spelling.
+    /// TypeScript aliases can require inspecting the complete reference table.
+    pub fn additional_name_references(&self) -> impl Iterator<Item = ReferenceId> + '_ {
+        self.references
+            .additional_names(self.unresolved_ids, self.use_ids.len())
     }
 
     /// The declaration with the given id.
@@ -494,6 +509,27 @@ impl<'a> Semantic<'a> {
             return Some(symbol);
         }
         self.ts_enum_member(owner, name)
+    }
+
+    /// Returns a cached static property read of a const enum, as in `E.A`,
+    /// where `id` is the reference to `E`.
+    ///
+    /// The binder only retains a subset of reads. On a miss, including for
+    /// forward references, callers must inspect the syntax.
+    pub fn ts_const_enum_read(&self, id: ReferenceId) -> Option<MemberExpression> {
+        let index = self
+            .ts_static_reads
+            .binary_search_by_key(&id, |&(id, _)| id)
+            .ok()?;
+        Some(self.ts_static_reads[index].1)
+    }
+
+    /// Iterate the member symbols of all TypeScript enums in unspecified order.
+    /// Use [`Self::declarations`] to inspect their merged declarations.
+    pub fn ts_enum_member_symbols(&self) -> impl Iterator<Item = SymbolId> + '_ {
+        self.ts_enum_members
+            .values()
+            .flat_map(|members| members.values())
     }
 
     /// Members declared by any declaration merged into a TypeScript enum.

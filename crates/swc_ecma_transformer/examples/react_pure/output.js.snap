@@ -1,0 +1,8 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import { memo as cache } from "react";
+export const Card = /* #__PURE__ */ cache(View);
+export function render(cache) {
+  return cache(View);
+}

@@ -1,0 +1,16 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+Object.defineProperty(exports, "count", { enumerable: true, get: function() {
+  return count;
+} });
+Object.defineProperty(exports, "next", { enumerable: true, get: function() {
+  return next;
+} });
+const _counter = require("./counter.js");
+let count = 0;
+function next() {
+  count = (0, _counter.increment)(count);
+}

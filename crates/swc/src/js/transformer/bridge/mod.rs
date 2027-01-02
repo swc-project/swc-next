@@ -228,6 +228,8 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
                 _ => unreachable!(),
             };
             Some(BoolOr::Options(JsxConfig {
+                #[cfg(feature = "js_transformer_v2")]
+                preserve: None,
                 runtime,
                 development,
                 source_self,
@@ -300,10 +302,14 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
                 JsModuleType::CommonJs => JsModuleConfig::CommonJs(JsCommonJsModuleConfig {
                     interop,
                     dynamic_import,
+                    #[cfg(feature = "js_transformer_v2")]
+                    import_meta: None,
                 }),
                 JsModuleType::Amd => JsModuleConfig::Amd(JsAmdModuleConfig {
                     interop,
                     dynamic_import,
+                    #[cfg(feature = "js_transformer_v2")]
+                    import_meta: None,
                 }),
                 JsModuleType::Umd => {
                     if dynamic_import.is_some() {
@@ -355,6 +361,13 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
         None
     };
 
+    #[cfg_attr(
+        not(feature = "js_transformer_v2"),
+        expect(
+            clippy::needless_update,
+            reason = "The v1 wire format omits v2-only assumptions"
+        )
+    )]
     let assumptions = if (flags & 0x2000) != 0 {
         let a = u32::from(reader.read_u16()?);
         Some(JsAssumptions {
@@ -366,6 +379,7 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
             pure_getters: decode_opt_bool(a >> 10)?,
             set_public_class_fields: decode_opt_bool(a >> 12)?,
             set_spread_properties: decode_opt_bool(a >> 14)?,
+            ..Default::default()
         })
     } else {
         None

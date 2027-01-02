@@ -1,0 +1,10 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import * as _swc_helpers from "@swc-next/helpers";
+export function load(_arg) {
+  return _swc_helpers._async(function* (url) {
+    const response = yield fetch(url);
+    return response.json();
+  }, this, arguments, new.target);
+}

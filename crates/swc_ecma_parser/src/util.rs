@@ -173,6 +173,8 @@ pub fn decode_identifier_escapes<'a>(raw: &str, buf: &'a mut [u8]) -> Option<&'a
     Some(&buf[..out])
 }
 
+/// Append the decoded contents of a JavaScript string without its delimiters.
+/// The caller is responsible for checking which escapes are allowed.
 pub fn decode_string_escapes(raw_str: &str, out: &mut Wtf8Buf) {
     let raw = raw_str.as_bytes();
     let mut i = 0usize;

@@ -2,7 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use swc_next::js::{
     CommentsOption, JsOutput, JsTransformApiOptions,
-    transformer::{JsFeature, transform_js_v1_recovering, transform_js_v2_recovering},
+    transformer::{checks, transform_js_v1_recovering, transform_js_v2_recovering},
 };
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Diagnostic, Lang, Severity};
@@ -16,11 +16,13 @@ pub struct TransformerV2Runner;
 
 pub type TransformerRunner = TransformerV1Runner;
 
+type OutputCheck = fn(&JsOutput, JsTransformApiOptions) -> Result<(), String>;
+
 impl<C: TransformCase> Runner<C> for TransformerV1Runner {
     const NAME: &'static str = "transform_v1";
 
     fn run(case: &C) -> TestResult {
-        run_with(case, transform_js_v1_recovering)
+        run_with(case, transform_js_v1_recovering, None)
     }
 }
 
@@ -28,36 +30,21 @@ impl<C: TransformCase> Runner<C> for TransformerV2Runner {
     const NAME: &'static str = "transform_v2";
 
     fn run(case: &C) -> TestResult {
-        if case.supports_options()
-            && let Some(transformer) = case.options().transformer
-            && (transformer.define.is_some()
-                || transformer.features.is_some_and(|features| {
-                    features.keys().any(|feature| {
-                        !matches!(
-                            feature,
-                            JsFeature::ClassStaticBlock | JsFeature::OptionalCatchBinding
-                        )
-                    })
-                }))
-        {
-            let root = workspace_root().unwrap();
-            let path = case.path().strip_prefix(root).unwrap().to_path_buf();
-            return TestResult::Skipped { path };
-        }
-        run_with(case, transform_js_v2_recovering)
+        run_with(case, transform_js_v2_recovering, Some(checks::check_output))
     }
 }
 
 fn run_with<C: TransformCase>(
     case: &C,
     transform: fn(&str, JsTransformApiOptions) -> JsOutput,
+    check: Option<OutputCheck>,
 ) -> TestResult {
     let root = workspace_root().unwrap();
     let path = case.path().strip_prefix(root).unwrap().to_path_buf();
     if !case.supports_options() {
         return TestResult::Skipped { path };
     }
-    match catch_unwind(AssertUnwindSafe(|| run_case(case, transform))) {
+    match catch_unwind(AssertUnwindSafe(|| run_case(case, transform, check))) {
         Ok(Ok(true)) => TestResult::Passed {
             path,
             negative: false,
@@ -88,8 +75,9 @@ fn run_with<C: TransformCase>(
 fn run_case<C: TransformCase>(
     case: &C,
     transform: fn(&str, JsTransformApiOptions) -> JsOutput,
+    check: Option<OutputCheck>,
 ) -> Result<bool, String> {
-    let mut options = case.options();
+    let options = case.options();
     let parser = options.parser.unwrap_or_default();
     let lang: Lang = parser.lang.map(Into::into).unwrap_or_default();
     let output = transform(case.code(), options.clone());
@@ -124,14 +112,22 @@ fn run_case<C: TransformCase>(
         } else {
             Lang::Js
         };
-        options.parser.get_or_insert_with(Default::default).lang = Some(output_lang.into());
-        let retransformed = transform(&output.code, options);
+        let mut retry = options.clone();
+        retry.parser.get_or_insert_with(Default::default).lang = Some(output_lang.into());
+        let retransformed = transform(&output.code, retry);
         if check_diagnostics(&retransformed.diagnostics).is_err() {
             return Ok(false);
         }
         if output.code != retransformed.code {
             return Err("transformed output is not idempotent".into());
         }
+    }
+    // Recovery fixtures include invalid programs. Only enforce postconditions
+    // after the comparison or idempotence check has accepted the output.
+    if let Some(check) = check
+        && check_diagnostics(&output.diagnostics).is_ok()
+    {
+        check(&output, options)?;
     }
     Ok(true)
 }

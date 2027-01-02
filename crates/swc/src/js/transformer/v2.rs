@@ -4,11 +4,10 @@ use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, ge
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
-    Transformer, TransformerOptions,
-    assumptions::Assumptions,
-    jsx::{JsxOptions, JsxRuntime as TransformJsxRuntime, ReactRefreshOptions},
-    normalize::Normalizer,
-    typescript::{JsxImportOptions, TypeScriptOptions},
+    Assumptions, DecoratorOptions, DecoratorVersion, DefineOptions, Feature, FeatureOverrides,
+    FeatureSet, ImportInterop, JsxImportOptions, JsxOptions, JsxRuntime as TransformJsxRuntime,
+    ModuleFormat, ModuleOptions, PolyfillMode, PolyfillOptions, ReactRefreshOptions,
+    ResolvedTarget, Transformer, TransformerOptions, TypeScriptOptions, features::TargetError,
 };
 
 use crate::{
@@ -17,45 +16,145 @@ use crate::{
 };
 
 use super::{
-    JsAssumptions, JsFeature, JsReactRefreshConfig, JsTarget, JsTransformerConfig,
-    JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options, has_errors,
+    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsImportMeta,
+    JsModule, JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
+    JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
+    enabled_options, has_errors,
 };
+
+fn resolve_target(target: &JsTarget) -> Result<ResolvedTarget, TargetError> {
+    match target {
+        JsTarget::Query(query) => ResolvedTarget::from_query(query),
+        JsTarget::Queries(queries) => ResolvedTarget::from_browserslist(queries),
+        JsTarget::Engines(engines) => ResolvedTarget::from_engines(
+            engines
+                .iter()
+                .map(|(name, version)| (name.as_str(), version.as_str())),
+        ),
+    }
+}
+
+fn config_error(message: &'static str, detail: impl ToString) -> Vec<Diagnostic> {
+    let mut diagnostic = Diagnostic::error(message, swc_next_ecma_ast::DUMMY_SP);
+    diagnostic.help = Some(detail.to_string().into());
+    vec![diagnostic]
+}
+
+fn resolve_polyfill(
+    option: Option<BoolOr<JsPolyfillConfig>>,
+    inherited: Option<&ResolvedTarget>,
+) -> Result<Option<PolyfillOptions>, Vec<Diagnostic>> {
+    const ERROR: &str = "Invalid polyfill configuration";
+    let config = match option {
+        None | Some(BoolOr::Bool(false)) => return Ok(None),
+        Some(BoolOr::Bool(true)) => {
+            return Err(config_error(
+                ERROR,
+                "Specify mode and coreJs or disable polyfill with false",
+            ));
+        }
+        Some(BoolOr::Options(config)) => config,
+    };
+    let target = config
+        .target
+        .as_ref()
+        .map(resolve_target)
+        .transpose()
+        .map_err(|error| config_error(ERROR, error))?;
+    let mode = match config.mode {
+        JsPolyfillMode::UsageGlobal => PolyfillMode::Usage,
+        JsPolyfillMode::EntryGlobal => PolyfillMode::Entry,
+    };
+    PolyfillOptions::resolve(
+        mode,
+        &config.core_js,
+        target.as_ref().or(inherited),
+        config.proposals.unwrap_or(false),
+        &config.modules.unwrap_or_default(),
+    )
+    .map_err(|error| config_error(ERROR, error))
+}
 
 pub(super) fn to_options(
     config: JsTransformerConfig,
     filename: Option<String>,
-) -> Result<TransformerOptions, Diagnostic> {
-    let mut defaults = TransformerOptions::default();
-    if let Some(JsTarget::Query(query)) = config.target.as_ref() {
-        match query.as_str() {
-            "es2015" | "es2016" | "es2017" | "es2018" => {
-                defaults.es2019.optional_catch_binding = true;
-                defaults.es2022.static_blocks = true;
+) -> Result<TransformerOptions, Vec<Diagnostic>> {
+    let target = config
+        .target
+        .as_ref()
+        .map(resolve_target)
+        .transpose()
+        .map_err(|error| config_error("Invalid transformer target", error))?;
+    let supported = target
+        .as_ref()
+        .map_or_else(FeatureSet::all, ResolvedTarget::supported);
+    let polyfill = resolve_polyfill(config.polyfill, target.as_ref())?;
+    let mut features = FeatureOverrides::default();
+    for (feature, enabled) in config.features.into_iter().flatten() {
+        let feature = match feature {
+            JsFeature::ExponentiationOperator => Feature::Exponentiation,
+            JsFeature::AsyncToGenerator => Feature::AsyncFunctions,
+            JsFeature::AsyncGeneratorFunctions => Feature::AsyncGenerators,
+            JsFeature::ObjectRestSpread => Feature::ObjectRestSpread,
+            JsFeature::OptionalCatchBinding => Feature::OptionalCatchBinding,
+            JsFeature::ExportNamespaceFrom => Feature::ExportNamespaceFrom,
+            JsFeature::NullishCoalescingOperator => Feature::NullishCoalescing,
+            JsFeature::OptionalChaining => Feature::OptionalChaining,
+            JsFeature::LogicalAssignmentOperators => Feature::LogicalAssignment,
+            JsFeature::ClassStaticBlock => Feature::StaticBlocks,
+            JsFeature::ClassProperties => {
+                features.set(Feature::PrivateMethods, enabled);
+                Feature::ClassFields
             }
-            "es2019" | "es2020" | "es2021" => {
-                defaults.es2022.static_blocks = true;
+            JsFeature::PrivatePropertyInObject => Feature::PrivateInObject,
+            JsFeature::NumericSeparator => Feature::NumericSeparator,
+            JsFeature::JsonStrings => Feature::JsonStrings,
+            JsFeature::BigInt => Feature::BigInt,
+            JsFeature::NestedRestBinding => Feature::NestedRestBinding,
+            JsFeature::TemplateLiteralRevision => Feature::TemplateLiteralRevision,
+            JsFeature::ExplicitResourceManagement => Feature::ExplicitResourceManagement,
+            JsFeature::DotallRegex => Feature::DotAllRegex,
+            JsFeature::NamedCapturingGroupsRegex => Feature::NamedCapturingGroupsRegex,
+            JsFeature::UnicodeGroupNamesRegex => Feature::UnicodeGroupNamesRegex,
+            JsFeature::DuplicateNamedCapturingGroupsRegex => {
+                Feature::DuplicateNamedCapturingGroupsRegex
             }
-            _ => {}
-        }
+            JsFeature::UnicodePropertyRegex => Feature::UnicodePropertyRegex,
+            JsFeature::RegexpModifiers => Feature::RegexpModifiers,
+            JsFeature::StickyRegex => Feature::StickyRegex,
+            JsFeature::UnicodeRegex => Feature::UnicodeRegex,
+            JsFeature::UnicodeSetsRegex => Feature::UnicodeSetsRegex,
+        };
+        features.set(feature, enabled);
     }
-    if let Some(features) = config.features {
-        for (feature, enabled) in features {
-            match feature {
-                JsFeature::ClassStaticBlock => defaults.es2022.static_blocks = enabled,
-                JsFeature::OptionalCatchBinding => defaults.es2019.optional_catch_binding = enabled,
-                feature => unimplemented!("transformer v2 does not support feature `{feature:?}`"),
-            }
-        }
+    let decorators: Option<DecoratorOptions> = enabled_options(config.decorators);
+    if let Some(DecoratorOptions {
+        version: DecoratorVersion::V2023_11,
+        metadata: true,
+    }) = decorators
+    {
+        let mut diagnostic = Diagnostic::error(
+            "Invalid decorator configuration",
+            swc_next_ecma_ast::DUMMY_SP,
+        );
+        diagnostic.help = Some("Decorator metadata requires legacy decorators".into());
+        return Err(vec![diagnostic]);
     }
     Ok(TransformerOptions {
+        module: config.module.map(Into::into).unwrap_or_default(),
+        define: config
+            .define
+            .filter(|map| !map.is_empty())
+            .map(DefineOptions::new)
+            .transpose()?,
+        decorators,
+        polyfill,
+        supported,
+        features,
         filename: config.filename.or(filename),
-        assumptions: config
-            .assumptions
-            .map(Into::into)
-            .unwrap_or(defaults.assumptions),
+        assumptions: config.assumptions.map(Into::into).unwrap_or_default(),
         typescript: enabled_options(config.typescript),
         jsx: enabled_options(config.jsx),
-        ..defaults
     })
 }
 
@@ -97,8 +196,11 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
     let mut ast = {
         let jsx_enabled = !matches!(&transform.jsx, None | Some(BoolOr::Bool(false)));
         let typescript_enabled = !matches!(&transform.typescript, None | Some(BoolOr::Bool(false)));
+        let amd = transform
+            .module
+            .is_some_and(|module| module.module_type() == JsModuleType::Amd);
         let collect_pragmas = parser_options.comments.is_none()
-            && (jsx_enabled || (typescript_enabled && lang.is_jsx()));
+            && (jsx_enabled || (typescript_enabled && lang.is_jsx()) || amd);
         let parser_comments = if collect_pragmas {
             CommentsOption::All
         } else {
@@ -113,6 +215,8 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
             source_type,
             lang,
             comments: parser_comments.into(),
+            // V2 removes parentheses together with nested sequences before binding.
+            preserve_parens: true,
             ..parser_options.into()
         };
         let parser = Parser::init(&allocator, source, parser_options, NoTokenParserConfig);
@@ -125,31 +229,32 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
     };
 
     // ======================= Normalize =======================
-    match &transform.typescript {
-        None | Some(BoolOr::Bool(false)) => Normalizer::normalize(&mut ast),
-        _ => Normalizer::normalize_runtime(&mut ast),
-    }
+    let transform = match to_options(transform, options.filename.clone()) {
+        Ok(options) => options,
+        Err(diagnostics) => {
+            output.diagnostics.extend(diagnostics);
+            return output;
+        }
+    };
+    let transformer = Transformer::prepare(&mut ast, &transform);
 
     // ======================= Analyze and Transform =======================
     let semantic_errors = parser_options.semantic_errors.unwrap_or(false);
-    let check_syntax = if semantic_errors {
-        SyntaxChecks::all()
-    } else {
-        SyntaxChecks::empty()
-    };
-    let analyzed = analyze(&mut ast, AnalyzeOptions { check_syntax });
-    output.diagnostics.extend(analyzed.diagnostics);
-    if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
-        return output;
-    }
-    match to_options(transform, options.filename.clone()) {
-        Ok(transform_options) => {
-            let transformed = Transformer::transform(analyzed.semantic, transform_options);
-            output.diagnostics.extend(transformed.diagnostics);
-        }
-        Err(diagnostic) => {
-            output.diagnostics.push(diagnostic);
+    if transformer.is_some() || semantic_errors {
+        let check_syntax = if semantic_errors {
+            SyntaxChecks::all()
+        } else {
+            SyntaxChecks::empty()
+        };
+        let analyzed = analyze(&mut ast, AnalyzeOptions { check_syntax });
+        output.diagnostics.extend(analyzed.diagnostics);
+        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
             return output;
+        }
+        if let Some(transformer) = transformer {
+            output
+                .diagnostics
+                .extend(transformer.transform(analyzed.semantic).diagnostics);
         }
     }
 
@@ -207,6 +312,7 @@ impl From<JsxConfig> for JsxOptions {
     fn from(options: JsxConfig) -> Self {
         let defaults = Self::default();
         Self {
+            preserve: options.preserve.unwrap_or(defaults.preserve),
             runtime: options.runtime.map(Into::into).unwrap_or(defaults.runtime),
             development: options.development.unwrap_or(defaults.development),
             source_self: options.source_self.unwrap_or(defaults.source_self),
@@ -239,26 +345,118 @@ impl From<JsReactRefreshConfig> for ReactRefreshOptions {
 impl From<JsAssumptions> for Assumptions {
     fn from(options: JsAssumptions) -> Self {
         let mut assumptions = Self::default();
-        assumptions.constant_super = options.constant_super.unwrap_or(assumptions.constant_super);
-        assumptions.ignore_function_length = options
-            .ignore_function_length
-            .unwrap_or(assumptions.ignore_function_length);
-        assumptions.no_document_all = options
-            .no_document_all
-            .unwrap_or(assumptions.no_document_all);
-        assumptions.object_rest_no_symbols = options
-            .object_rest_no_symbols
-            .unwrap_or(assumptions.object_rest_no_symbols);
-        assumptions.private_fields_as_properties = options
-            .private_fields_as_properties
-            .unwrap_or(assumptions.private_fields_as_properties);
-        assumptions.pure_getters = options.pure_getters.unwrap_or(assumptions.pure_getters);
-        assumptions.set_public_class_fields = options
-            .set_public_class_fields
-            .unwrap_or(assumptions.set_public_class_fields);
-        assumptions.set_spread_properties = options
-            .set_spread_properties
-            .unwrap_or(assumptions.set_spread_properties);
+        let mut set = |flag, value: Option<bool>| {
+            if let Some(enabled) = value {
+                assumptions.set(flag, enabled);
+            }
+        };
+        set(Self::ARRAY_LIKE_IS_ITERABLE, options.array_like_is_iterable);
+        set(Self::CONSTANT_REEXPORTS, options.constant_reexports);
+        set(Self::CONSTANT_SUPER, options.constant_super);
+        set(Self::ENUMERABLE_MODULE_META, options.enumerable_module_meta);
+        set(Self::IGNORE_FUNCTION_LENGTH, options.ignore_function_length);
+        set(
+            Self::IGNORE_TO_PRIMITIVE_HINT,
+            options.ignore_to_primitive_hint,
+        );
+        set(Self::ITERABLE_IS_ARRAY, options.iterable_is_array);
+        set(
+            Self::MUTABLE_TEMPLATE_OBJECT,
+            options.mutable_template_object,
+        );
+        set(Self::NO_CLASS_CALLS, options.no_class_calls);
+        set(
+            Self::NO_CLASS_PROTOTYPE_ASSIGN,
+            options.no_class_prototype_assign,
+        );
+        set(
+            Self::NO_CONSTRUCTOR_PRIMITIVE_RETURN,
+            options.no_constructor_primitive_return,
+        );
+        set(Self::NO_DOCUMENT_ALL, options.no_document_all);
+        set(
+            Self::NO_INCOMPLETE_NS_IMPORT_DETECTION,
+            options.no_incomplete_ns_import_detection,
+        );
+        set(Self::NO_NEW_ARROWS, options.no_new_arrows);
+        set(
+            Self::NO_UNINITIALIZED_PRIVATE_FIELD_ACCESS,
+            options.no_uninitialized_private_field_access,
+        );
+        set(Self::NO_UNINITIALIZED_THIS, options.no_uninitialized_this);
+        set(Self::OBJECT_REST_NO_SYMBOLS, options.object_rest_no_symbols);
+        set(
+            Self::PRIVATE_FIELDS_AS_SYMBOLS,
+            options.private_fields_as_symbols,
+        );
+        set(
+            Self::PRIVATE_FIELDS_AS_PROPERTIES,
+            options.private_fields_as_properties,
+        );
+        set(Self::PURE_GETTERS, options.pure_getters);
+        set(Self::SET_CLASS_METHODS, options.set_class_methods);
+        set(
+            Self::SET_COMPUTED_PROPERTIES,
+            options.set_computed_properties,
+        );
+        set(
+            Self::SET_PUBLIC_CLASS_FIELDS,
+            options.set_public_class_fields,
+        );
+        set(Self::SET_SPREAD_PROPERTIES, options.set_spread_properties);
+        set(
+            Self::SKIP_FOR_OF_ITERATOR_CLOSING,
+            options.skip_for_of_iterator_closing,
+        );
+        set(
+            Self::SUPER_IS_CALLABLE_CONSTRUCTOR,
+            options.super_is_callable_constructor,
+        );
         assumptions
+    }
+}
+
+impl From<JsDecoratorConfig> for DecoratorOptions {
+    fn from(options: JsDecoratorConfig) -> Self {
+        Self {
+            version: match options.version.unwrap_or_default() {
+                JsDecoratorVersion::Legacy => DecoratorVersion::Legacy,
+                JsDecoratorVersion::V2023_11 => DecoratorVersion::V2023_11,
+            },
+            metadata: options.metadata.unwrap_or(false),
+        }
+    }
+}
+
+impl From<JsModule> for ModuleOptions {
+    fn from(module: JsModule) -> Self {
+        let format = match module.module_type() {
+            JsModuleType::Preserve => ModuleFormat::Preserve,
+            JsModuleType::CommonJs => ModuleFormat::CommonJs,
+            JsModuleType::Amd => ModuleFormat::Amd,
+            JsModuleType::Umd => ModuleFormat::Umd,
+            JsModuleType::SystemJs => ModuleFormat::SystemJs,
+        };
+        let (interop, dynamic_import, import_meta) = match module {
+            JsModule::Config(JsModuleConfig::CommonJs(config)) => {
+                (config.interop, config.dynamic_import, config.import_meta)
+            }
+            JsModule::Config(JsModuleConfig::Amd(config)) => {
+                (config.interop, config.dynamic_import, config.import_meta)
+            }
+            JsModule::Config(JsModuleConfig::Umd(config)) => (config.interop, None, None),
+            _ => (None, None, None),
+        };
+        let interop = match interop.unwrap_or_default() {
+            JsModuleInterop::Babel => ImportInterop::Babel,
+            JsModuleInterop::Node => ImportInterop::Node,
+            JsModuleInterop::None => ImportInterop::None,
+        };
+        Self {
+            format,
+            interop,
+            preserve_dynamic_import: matches!(dynamic_import, Some(JsDynamicImport::Preserve)),
+            preserve_import_meta: matches!(import_meta, Some(JsImportMeta::Preserve)),
+        }
     }
 }

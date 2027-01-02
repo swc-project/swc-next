@@ -26,28 +26,32 @@ Check for mismatches even when the command succeeds by reviewing the generated
 The Rust `conformance` command runs the pinned execution corpus with Node.js
 from `.node-version`. It updates [codegen](snapshots/codegen_ecma_exec.snap),
 [transform v1](snapshots/transform_v1_ecma_exec.snap),
+[transform v2](snapshots/transform_v2_ecma_exec.snap),
 [minifier](snapshots/minifier_ecma_exec.snap) and
 [formatter](snapshots/formatter_ecma_exec.snap) snapshots. Each fixture counts
 once per stage and passes when all configurations agree with the original.
 Failures list the affected configurations. CI checks the snapshot diff.
 
 Use `exec` for a read-only comparison. It exits with a nonzero status on
-differences. Pass a trusted local checkout to try new cases. Only `--update`
-writes the four snapshots, using the complete pinned corpus without filters.
+differences. Pass a trusted local checkout to try new cases. Use `--update`
+to refresh all snapshots from the complete pinned corpus without filters.
 
 ```sh
-cargo run --locked -p testsuite --bin exec -- --filter optional-chaining --stage transform --target es2019 --show-output
+cargo run --locked -p testsuite --bin exec -- --stage transform-v2 --target es2019 --filter optional-chaining --show-output
 cargo run --locked -p testsuite --bin exec -- ../ecma-exec-conformance
 cargo run --locked -p testsuite --bin exec --profile conformance -- --update
 ```
 
+Both transformers run by default from ESNext through ES2015. Select v1 with
+`--stage transform` (or `transform-v1`), v2 with `--stage transform-v2`, or both
+with `--stage transform,transform-v2`. V2 uses the workspace helpers. V1 loads
+helpers from the pinned SWC fixture. To try another SWC checkout for v1, set
+`SWC_HELPERS_DIR` to its `packages/helpers/esm` directory.
+
 Each fixture and each distinct output run in separate Node.js VM contexts.
-The runner checks normal and compact code generation, transformer v1 from
-ESNext through ES2015, and compression and mangling together and separately.
-Formatting uses Prettier defaults and two variations that omit optional
-semicolons or arrow parameter parentheses. The transform stage loads helpers
-from the pinned SWC fixture. To try another SWC checkout, set `SWC_HELPERS_DIR`
-to its `packages/helpers/esm` directory.
+The runner also checks normal and compact code generation, and compression
+and mangling together and separately. Formatting uses Prettier defaults and
+two variations that omit optional semicolons or arrow parameter parentheses.
 
 A `.mjs` default export or `.cjs` module export can be plain data or a native
 Promise that fulfills with it. Use strings, numbers, booleans, bigints, null,

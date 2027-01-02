@@ -1,7 +1,7 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArrowFunctionBody, BindingIdentifier, BindingPattern, DUMMY_SP, Decl, NodeId, NodeKindData,
-    Stmt, SubRange, VariableKind,
+    BindingIdentifier, BindingPattern, DUMMY_SP, Decl, NodeId, NodeKindData, Stmt, SubRange,
+    VariableKind,
 };
 
 use crate::context::TransformCtx;
@@ -13,8 +13,9 @@ struct Insertion {
 
 pub(crate) enum Anchor {
     First,
-    // Last,
-    // Before(Stmt),
+    /// After parameter and helper initialization, before any source statement.
+    Hoisted,
+    Before(Stmt),
     After(Stmt),
 }
 
@@ -49,9 +50,8 @@ impl TransformCtx<'_, '_> {
             .vars
             .entry(container_id)
             .or_default();
-        if !vars.contains(&var) {
-            vars.push(var);
-        }
+        // Every generated declaration has a fresh binding.
+        vars.push(var);
     }
 
     /// Flushes statements queued for `container_id`. Most containers have
@@ -65,6 +65,29 @@ impl TransformCtx<'_, '_> {
         self.flush_injected_statements(container_id);
     }
 
+    pub(crate) fn take_variables(&mut self, container_id: NodeId) -> Option<Stmt> {
+        let vars = self.state.statement_injector.vars.remove(&container_id)?;
+        let declarators: Vec<_> = vars
+            .into_iter()
+            .map(|binding| {
+                self.add_node(|ast| {
+                    ast.variable_declarator(
+                        DUMMY_SP,
+                        BindingPattern::BindingIdentifier(binding),
+                        None,
+                        None,
+                        false,
+                    )
+                })
+            })
+            .collect();
+        let declarators = self.ast.add_sub_range(declarators);
+        let declaration = self.add_node(|ast| {
+            ast.variable_declaration(DUMMY_SP, VariableKind::Var, declarators, false)
+        });
+        Some(Stmt::Declaration(Decl::VariableDeclaration(declaration)))
+    }
+
     #[inline(never)]
     fn flush_injected_statements(&mut self, container_id: NodeId) {
         let insertions = self
@@ -73,58 +96,30 @@ impl TransformCtx<'_, '_> {
             .stmts
             .remove(&container_id)
             .unwrap_or_default();
-        let vars = self
-            .state
-            .statement_injector
-            .vars
-            .remove(&container_id)
-            .unwrap_or_default();
-        if insertions.is_empty() && vars.is_empty() {
+        let variables = self.take_variables(container_id);
+        if insertions.is_empty() && variables.is_none() {
             return;
         }
 
         let mut container = self.ast.kind_data(container_id);
         if let NodeKindData::ArrowFunctionExpression(arrow) = container {
-            let arrow_body = arrow.body(self.ast);
-            let body = match arrow_body.as_function_body(self.ast) {
-                Some(body) => body,
-                None => {
-                    let expression = arrow_body
-                        .as_expr(self.ast)
-                        .expect("concise arrow expression");
-                    // scope.push in a concise arrow needs a statement body while
-                    // retaining the expression as the arrow's completion value.
-                    let ret = self.add_node(|ast| ast.return_statement(DUMMY_SP, Some(expression)));
-                    let statements = self.ast.add_sub_range([Stmt::ReturnStatement(ret)]);
-                    self.add_node(|ast| ast.function_body(DUMMY_SP, SubRange::empty(), statements))
-                }
-            };
-            arrow.set_body(self.ast, ArrowFunctionBody::FunctionBody(body));
-            arrow.set_expression(self.ast, false);
+            let body = self.arrow_body(arrow);
             container = NodeKindData::FunctionBody(body);
         }
 
-        let body = match container {
-            NodeKindData::Program(node) => node.body(self.ast),
-            NodeKindData::FunctionBody(node) => node.body(self.ast),
-            NodeKindData::BlockStatement(node) => node.body(self.ast),
-            NodeKindData::StaticBlock(node) => node.body(self.ast),
-            NodeKindData::SwitchCase(node) => node.consequent(self.ast),
-            NodeKindData::TsModuleBlock(node) => node.body(self.ast),
-            _ => panic!("statement injection requires a statement container"),
-        };
+        let body = self.statements(container);
         let mut first = Vec::new();
-        // let mut last = Vec::new();
+        let mut hoisted = Vec::new();
         let mut before: FxHashMap<NodeId, Vec<Stmt>> = FxHashMap::default();
         let mut after: FxHashMap<NodeId, Vec<Stmt>> = FxHashMap::default();
         for insertion in insertions {
             match insertion.anchor {
                 Anchor::First => first.push(insertion.statement),
-                // Anchor::Last => last.push(insertion.statement),
-                // Anchor::Before(anchor) => before
-                //     .entry(anchor.node_id())
-                //     .or_default()
-                //     .push(insertion.statement),
+                Anchor::Hoisted => hoisted.push(insertion.statement),
+                Anchor::Before(anchor) => before
+                    .entry(anchor.node_id())
+                    .or_default()
+                    .push(insertion.statement),
                 Anchor::After(anchor) => after
                     .entry(anchor.node_id())
                     .or_default()
@@ -132,27 +127,8 @@ impl TransformCtx<'_, '_> {
             }
         }
 
-        if !vars.is_empty() {
-            let declarators: Vec<_> = vars
-                .into_iter()
-                .map(|binding| {
-                    self.add_node(|ast| {
-                        ast.variable_declarator(
-                            DUMMY_SP,
-                            BindingPattern::BindingIdentifier(binding),
-                            None,
-                            None,
-                            false,
-                        )
-                    })
-                })
-                .collect();
-            let declarators = self.ast.add_sub_range(declarators);
-            let declaration = self.add_node(|ast| {
-                ast.variable_declaration(DUMMY_SP, VariableKind::Var, declarators, false)
-            });
-            first.push(Stmt::Declaration(Decl::VariableDeclaration(declaration)));
-        }
+        first.extend(variables);
+        first.extend(hoisted);
 
         // Program/FunctionBody directives have a separate range and stay ahead
         // of injected statements. Preserve queue order for each anchor.
@@ -167,8 +143,23 @@ impl TransformCtx<'_, '_> {
             before.is_empty() && after.is_empty(),
             "statement injection anchor must belong to its container"
         );
-        // statements.extend(last);
         let body = self.ast.add_sub_range(statements);
+        self.set_statements(container, body);
+    }
+
+    pub(crate) fn statements(&self, container: NodeKindData) -> SubRange<Stmt> {
+        match container {
+            NodeKindData::Program(node) => node.body(self.ast),
+            NodeKindData::FunctionBody(node) => node.body(self.ast),
+            NodeKindData::BlockStatement(node) => node.body(self.ast),
+            NodeKindData::StaticBlock(node) => node.body(self.ast),
+            NodeKindData::SwitchCase(node) => node.consequent(self.ast),
+            NodeKindData::TsModuleBlock(node) => node.body(self.ast),
+            _ => panic!("statement injection requires a statement container"),
+        }
+    }
+
+    pub(crate) fn set_statements(&mut self, container: NodeKindData, body: SubRange<Stmt>) {
         match container {
             NodeKindData::Program(node) => node.set_body(self.ast, body),
             NodeKindData::FunctionBody(node) => node.set_body(self.ast, body),

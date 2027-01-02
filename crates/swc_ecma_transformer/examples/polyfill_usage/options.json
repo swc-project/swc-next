@@ -1,0 +1,16 @@
+{
+  "parser": {
+    "sourceType": "module"
+  },
+  "transformer": {
+    "typescript": false,
+    "jsx": false,
+    "polyfill": {
+      "mode": "usage-global",
+      "coreJs": "3.38",
+      "target": {
+        "chrome": "65"
+      }
+    }
+  }
+}

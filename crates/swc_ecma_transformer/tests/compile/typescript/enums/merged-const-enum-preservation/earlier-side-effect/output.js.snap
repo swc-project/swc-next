@@ -9,4 +9,3 @@ var E;
   E[E["B"] = 2] = "B";
 })(E || (E = {}));
 console.log(2);
-export {};

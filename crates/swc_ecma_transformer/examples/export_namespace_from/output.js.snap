@@ -1,0 +1,5 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import * as _utilities from "./utilities.js";
+export { _utilities as utilities };

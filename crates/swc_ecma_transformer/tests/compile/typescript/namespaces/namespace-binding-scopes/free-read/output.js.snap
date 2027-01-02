@@ -1,0 +1,11 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var App;
+(function(App) {
+  let State;
+  (function(State3) {
+    State3.value = State2;
+  })(State = App.State || (App.State = {}));
+})(App || (App = {}));
+consume(State);

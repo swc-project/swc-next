@@ -28,7 +28,7 @@ use swc_next::{
         parser::JsParserConfig,
         transformer::{
             JsAmdModuleConfig, JsAssumptions, JsCommonJsModuleConfig, JsDecoratorConfig,
-            JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule, JsModuleConfig,
+            JsDecoratorVersion, JsDynamicImport, JsFeature, JsImportMeta, JsModule, JsModuleConfig,
             JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode, JsReactRefreshConfig,
             JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsUmdModuleConfig, JsxConfig,
             JsxRuntime,
@@ -360,9 +360,11 @@ fn map_module(config: &Config) -> Option<Option<JsModule>> {
         _ => return None,
     };
 
+    let supports_import_options = matches!(kind, JsModuleType::CommonJs | JsModuleType::Amd);
     let mut interop = None;
     let mut no_interop = None;
     let mut dynamic_import = None;
+    let mut import_meta = None;
     let mut export_interop_annotation = None;
     for (key, val) in map {
         match key.as_str() {
@@ -396,14 +398,18 @@ fn map_module(config: &Config) -> Option<Option<JsModule>> {
                 }
                 export_interop_annotation = Some(val.as_bool()?);
             }
-            "ignoreDynamic" => {
-                if !matches!(kind, JsModuleType::CommonJs | JsModuleType::Amd) {
-                    return None;
-                }
+            "ignoreDynamic" if supports_import_options => {
                 dynamic_import = Some(if val.as_bool()? {
                     JsDynamicImport::Preserve
                 } else {
                     JsDynamicImport::Transform
+                });
+            }
+            "preserveImportMeta" if supports_import_options => {
+                import_meta = Some(if val.as_bool()? {
+                    JsImportMeta::Preserve
+                } else {
+                    JsImportMeta::Transform
                 });
             }
             _ => return None,
@@ -423,17 +429,19 @@ fn map_module(config: &Config) -> Option<Option<JsModule>> {
         return None;
     }
 
-    if interop.is_none() && dynamic_import.is_none() {
+    if interop.is_none() && dynamic_import.is_none() && import_meta.is_none() {
         Some(Some(JsModule::Type(kind)))
     } else {
         let config = match kind {
             JsModuleType::CommonJs => JsModuleConfig::CommonJs(JsCommonJsModuleConfig {
                 interop,
                 dynamic_import,
+                import_meta,
             }),
             JsModuleType::Amd => JsModuleConfig::Amd(JsAmdModuleConfig {
                 interop,
                 dynamic_import,
+                import_meta,
             }),
             JsModuleType::Umd => JsModuleConfig::Umd(JsUmdModuleConfig { interop }),
             JsModuleType::Preserve | JsModuleType::SystemJs => return None,
@@ -750,5 +758,6 @@ fn assumptions(options: Assumptions) -> JsAssumptions {
         pure_getters: Some(options.pure_getters),
         set_public_class_fields: Some(options.set_public_class_fields),
         set_spread_properties: Some(options.set_spread_properties),
+        ..Default::default()
     }
 }

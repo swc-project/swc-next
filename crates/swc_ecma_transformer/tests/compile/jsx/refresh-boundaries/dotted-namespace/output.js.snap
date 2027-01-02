@@ -14,4 +14,3 @@ var Foo;
 })(Foo || (Foo = {}));
 var _c;
 $RefreshReg$(_c, "Foo$Bar$App");
-export {};

@@ -1,45 +1,146 @@
-use swc_next_ecma_ast::{Ast, GetSpan, NodeId, NodeKindData, ScopeId, Stmt, TraverseMutCtx};
+//! Shared state for one program. Plug-ins register generated bindings and
+//! references as they build nodes. The driver attaches queued statements
+//! and class members when it leaves their containers.
 
+use crate::{Feature, features::ActiveFeatures};
+use swc_next_ecma_ast::{
+    Ast, Diagnostic, GetSpan, NodeId, NodeKindData, ScopeId, Span, Stmt, TraverseMutCtx,
+};
+
+mod bindings;
 mod comments;
 mod container;
+mod expression;
+mod function;
+mod global_constant;
 mod helpers;
+mod lexical_env;
+pub(crate) use lexical_env::visit_class_outer_expressions;
 mod semantic;
 mod statement_injector;
+mod uid;
 
 pub(crate) use comments::CommentState;
 pub(crate) use container::{Container, ContainerOwner, ContainerOwnerChild};
+pub(crate) use expression::AssignmentOrder;
+pub(crate) use global_constant::GlobalConstant;
 pub(crate) use semantic::BoundIdentifier;
-pub(crate) use statement_injector::StatementInjector;
+pub(crate) use statement_injector::{Anchor, StatementInjector};
 
-use crate::{helpers::Helpers, intern::StringInterner, uid::UidGenerator};
-use swc_next_ecma_semantic::{ScopeModel, SymbolFlags};
+pub(crate) use helpers::HelperKind;
+use helpers::Helpers;
+use swc_next_ecma_semantic::{ScopeModel, Semantic, SymbolFlags, TypeScriptBindings};
+pub(crate) use uid::{UidGenerator, write_u64_decimal};
 
 /// Configuration, caches and pending work for a single transform.
-/// Passes access state through the context's mutation APIs.
+/// Plug-ins access state through the context's mutation APIs.
 pub(crate) struct TransformerState<'a> {
+    pub(crate) features: ActiveFeatures,
+    /// Module conversion can request the first UID after type erasure has
+    /// already changed the AST language to JavaScript.
+    source_is_ts: bool,
     pub(crate) path: Vec<NodeId>,
-    pub(crate) scope_stack: Vec<ScopeId>,
+    pub(crate) convert_modules: bool,
+    pub(crate) module_await: Option<Span>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    scope: ScopeFrame,
+    scope_stack: Vec<ScopeFrame>,
+    adopted_scopes: rustc_hash::FxHashMap<ScopeId, ScopeId>,
     pub(crate) semantic: ScopeModel<'a>,
+    typescript: TypeScriptBindings<'a>,
     pub(crate) helpers: Helpers,
     pub(crate) statement_injector: StatementInjector,
     pub(crate) container: Container,
     pub(crate) comments: CommentState,
-    pub(crate) interner: StringInterner<'a>,
-    pub(crate) used_names: Option<UidGenerator>,
+    pub(crate) used_names: Option<UidGenerator<'a>>,
+}
+
+#[derive(Clone, Copy)]
+struct ScopeFrame {
+    depth: usize,
+    id: ScopeId,
+    /// Direct children moved here still refer to their original scope.
+    adopt_from: Option<ScopeId>,
 }
 
 impl<'a> TransformerState<'a> {
-    pub(crate) fn new(semantic: ScopeModel<'a>, interner: StringInterner<'a>) -> Self {
+    /// References among the new owner's direct children still need to move.
+    #[inline]
+    pub(crate) fn is_adopting(&self) -> bool {
+        self.scope.adopt_from.is_some()
+    }
+
+    #[inline]
+    pub(crate) fn enter_scope(&mut self, node: NodeId, scope: Option<ScopeId>) {
+        if let Some(source) = self.scope.adopt_from {
+            self.adopt_scope_entry(node, scope, source);
+        }
+        if let Some(scope) = scope {
+            self.push_scope(scope);
+        }
+    }
+
+    // Claim pending moves only when traversal reaches the new owner. A
+    // nested scope suspends its parent's moves until we return to it.
+    #[inline(never)]
+    pub(crate) fn push_scope(&mut self, id: ScopeId) {
+        self.scope_stack.push(self.scope);
+        self.scope = ScopeFrame {
+            id,
+            depth: self.path.len(),
+            adopt_from: self.adopted_scopes.remove(&id),
+        };
+    }
+
+    #[cold]
+    fn adopt_scope_entry(&mut self, node: NodeId, scope: Option<ScopeId>, source: ScopeId) {
+        if let Some(child) = scope {
+            if self.semantic.scope(child).parent == Some(source) {
+                self.semantic.reparent_scope(child, self.scope.id);
+            }
+        } else if let Some(id) = self.semantic.reference_of(node)
+            && self.semantic.reference(id).scope == source
+        {
+            self.semantic
+                .move_reference_to_scope(id, source, self.scope.id);
+        }
+    }
+
+    #[inline]
+    pub(crate) fn exit_scope(&mut self) {
+        if self.scope.depth == self.path.len() {
+            self.scope = self.scope_stack.pop().expect("balanced scope traversal");
+        }
+    }
+
+    pub(crate) fn new(
+        semantic: Semantic<'a>,
+        used_names: Option<UidGenerator<'a>>,
+        features: ActiveFeatures,
+        source_is_ts: bool,
+    ) -> Self {
+        let (semantic, typescript) = ScopeModel::with_typescript(semantic);
         Self {
+            features,
+            source_is_ts,
+            typescript,
             path: Vec::with_capacity(64),
+            convert_modules: false,
+            module_await: None,
+            diagnostics: Vec::new(),
+            scope: ScopeFrame {
+                id: ScopeId::ROOT,
+                depth: 0,
+                adopt_from: None,
+            },
             scope_stack: Vec::with_capacity(64),
+            adopted_scopes: Default::default(),
             semantic,
             helpers: Helpers::default(),
             statement_injector: Default::default(),
             container: Default::default(),
             comments: Default::default(),
-            interner,
-            used_names: None,
+            used_names,
         }
     }
 }
@@ -51,6 +152,17 @@ pub struct TransformCtx<'c, 'a> {
 }
 
 impl<'c, 'a> TransformCtx<'c, 'a> {
+    #[inline]
+    pub(crate) fn active(&self, feature: Feature) -> bool {
+        self.state.features.contains(feature)
+    }
+
+    /// Make newly emitted syntax visible to later hooks in the same walk.
+    #[inline]
+    pub(crate) fn activate(&mut self, feature: Feature) {
+        self.state.features.activate(feature);
+    }
+
     pub(crate) fn new(ctx: &'c mut TraverseMutCtx<'_, 'a, TransformerState<'a>>) -> Self {
         Self {
             ast: ctx.ast,
@@ -58,20 +170,72 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
         }
     }
 
+    pub(crate) fn converts_modules(&self) -> bool {
+        self.state.convert_modules
+    }
+
+    /// Register the first suspension while its source span is still available.
+    /// Lowering for-await later creates awaits in the loop and its finalizer.
+    pub(crate) fn observe_await(&mut self, node: impl GetSpan) {
+        if self.converts_modules() && self.state.module_await.is_none() && self.in_module_scope() {
+            self.state.module_await = Some(node.span(self.ast));
+        }
+    }
+
+    pub(crate) fn in_module_scope(&self) -> bool {
+        !self.ancestors().skip(1).any(|node| {
+            matches!(
+                self.ast.kind_data(node),
+                NodeKindData::Function(_)
+                    | NodeKindData::ArrowFunctionExpression(_)
+                    | NodeKindData::StaticBlock(_)
+            )
+        })
+    }
+
+    pub(crate) fn report(&mut self, diagnostic: Diagnostic) {
+        self.state.diagnostics.push(diagnostic);
+    }
+
+    pub(crate) fn index_allocations(&mut self) {
+        self.state.semantic.grow_to(self.ast.node_count());
+    }
+
     pub fn ast(&self) -> &Ast<'a> {
         self.ast
     }
 
+    /// The new owner will be visited by the driver. Reparent its incoming
+    /// references and child scopes at that point, avoiding a separate walk
+    /// through each moved initializer (including any nested classes).
+    pub(crate) fn adopt_unvisited_children(&mut self, source: ScopeId, target: ScopeId) {
+        self.state.adopted_scopes.insert(target, source);
+    }
+
     pub(crate) fn current_scope(&self) -> ScopeId {
-        self.state
-            .scope_stack
-            .last()
-            .copied()
-            .unwrap_or(ScopeId::ROOT)
+        self.state.scope.id
+    }
+
+    /// Owner of the current lexical environment and the child we entered from it.
+    pub(crate) fn scope_path(&self) -> &[NodeId] {
+        let start = self.state.scope.depth.saturating_sub(1);
+        &self.state.path[start..]
     }
 
     pub fn semantic(&self) -> &ScopeModel<'a> {
         &self.state.semantic
+    }
+
+    pub(crate) fn typescript(&self) -> &TypeScriptBindings<'a> {
+        &self.state.typescript
+    }
+
+    pub(crate) fn typed_ast(&mut self) -> (&mut Ast<'a>, &ScopeModel<'a>, &TypeScriptBindings<'a>) {
+        (self.ast, &self.state.semantic, &self.state.typescript)
+    }
+
+    pub(crate) fn inherit_span(&mut self, child: impl GetSpan, span: swc_next_ecma_ast::Span) {
+        self.state.comments.inherit(child.span(self.ast), span);
     }
 
     pub(crate) fn parent(&self) -> Option<NodeId> {
@@ -92,6 +256,7 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
         self.state.comments.flush(self.ast);
         debug_assert!(self.state.path.is_empty());
         debug_assert!(self.state.scope_stack.is_empty());
+        debug_assert!(self.state.adopted_scopes.is_empty());
         debug_assert!(self.state.statement_injector.is_empty());
         debug_assert!(self.state.helpers.is_empty());
         debug_assert!(self.state.container.is_empty());
@@ -99,12 +264,8 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
 }
 
 impl TransformCtx<'_, '_> {
-    /// Babel: t.inheritsComments(child, parent). Retain the child's attachments,
-    /// inherit the parent's leading/trailing attachments, and return the child.
-    /// The parent is being replaced; the AST stores one attachment per comment
-    /// rather than Babel's shared comment objects on both nodes. Inner comments
-    /// retain their existing child/token anchors; there is no inner-comment list.
-    /// Nodes use their span boundaries as attachment anchors, as in Normalizer.
+    /// Redirect comments anchored at the replaced parent's start to the
+    /// child's start. Existing child and interior anchors stay in place.
     pub fn inherits_comments<C: GetSpan, P: GetSpan>(&mut self, child: C, parent: P) -> C {
         if !self.ast.comments().is_empty() {
             self.state
@@ -114,7 +275,7 @@ impl TransformCtx<'_, '_> {
         child
     }
 
-    /// Append a prepared member; container_flush attaches the final range.
+    /// Append a member to the pending class body. The driver attaches the final list.
     pub fn push_container(&mut self, owner: ContainerOwnerChild) {
         match owner {
             ContainerOwnerChild::ClassBody((class_body, class_element)) => self
@@ -158,28 +319,30 @@ impl TransformCtx<'_, '_> {
         id
     }
 
-    /// Queue a prepared statement after a path on the current traversal stack.
-    /// Forward through expression statements, labels and exports to
-    /// anchor the insertion after the containing statement. The caller prepares
-    /// the statement's semantic information in its destination scope before
-    /// queueing it; the statement injector only defers attachment to the list.
-    ///
-    /// This covers statement-list insertion used by static-block lowering.
-    /// Expression rewriting and wrapping single-statement bodies require
-    /// separate mutation support.
+    /// Queue a statement after the enclosing statement on the current path.
+    /// Register its bindings and references in the destination scope first.
+    /// Insertion requires a statement list. Wrap a lone branch body first.
     pub fn insert_after(&mut self, path: NodeId, statement: Stmt) {
+        self.insert_adjacent(path, statement, Anchor::After);
+    }
+
+    pub(crate) fn insert_before(&mut self, path: NodeId, statement: Stmt) {
+        self.insert_adjacent(path, statement, Anchor::Before);
+    }
+
+    fn insert_adjacent(&mut self, path: NodeId, statement: Stmt, position: fn(Stmt) -> Anchor) {
         let index = self
             .state
             .path
             .iter()
             .rposition(|&node| node == path)
-            .expect("insert_after target must be on the current traversal path");
+            .expect("insertion target must be on the current traversal path");
         let mut anchor = path;
         let mut parents = self.state.path[..index].iter().rev().copied();
         let (container, anchor) = loop {
             let parent = parents
                 .next()
-                .expect("insert_after needs a statement container");
+                .expect("insertion needs a statement container");
             let statements = match self.ast.kind_data(parent) {
                 NodeKindData::Program(node) => node.body(self.ast),
                 NodeKindData::BlockStatement(node) => node.body(self.ast),
@@ -191,22 +354,20 @@ impl TransformCtx<'_, '_> {
                 | NodeKindData::LabeledStatement(_)
                 | NodeKindData::ExportNamedDeclaration(_)
                 | NodeKindData::ExportDefaultDeclaration(_) => {
+                    // Only the outer statement occupies a slot in the list.
+                    // Keep a label or export attached to its original child.
                     anchor = parent;
                     continue;
                 }
-                _ => unreachable!("insert_after encountered an unsupported parent node kind"),
+                _ => unreachable!("insertion encountered an unsupported parent node kind"),
             };
             let anchor = statements
                 .iter()
                 .map(|slot| self.ast.get_node_in_sub_range(slot))
                 .find(|node| node.node_id() == anchor)
-                .expect("insert_after anchor must belong to its statement container");
+                .expect("insertion anchor must belong to its statement container");
             break (parent, anchor);
         };
-        self.inject_statement(
-            container,
-            statement,
-            statement_injector::Anchor::After(anchor),
-        );
+        self.inject_statement(container, statement, position(anchor));
     }
 }

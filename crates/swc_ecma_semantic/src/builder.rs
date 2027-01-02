@@ -782,7 +782,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             }
             NodeKindData::MemberExpression(member) => {
                 let object_flags = self.flags_with_space(flags.space);
-                self.visit_member_chain_fast(member, object_flags);
+                self.visit_member_chain_fast::<false>(member, object_flags);
             }
             _ => {
                 self.visit_with_reference_flags(node, flags);
@@ -792,7 +792,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
 
     /// Unwraps `a.b.c` member chains iteratively and skips non-computed keys (`!has_checks`).
     #[inline]
-    fn visit_member_chain_fast(
+    fn visit_member_chain_fast<const READ: bool>(
         &mut self,
         mut member: MemberExpression,
         object_flags: ReferenceFlags,
@@ -815,7 +815,17 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     member = inner;
                 }
                 NodeKindData::IdentifierReference(ident) => {
-                    self.record_identifier_reference(ident, object_flags);
+                    if READ {
+                        self.symbols.add_static_member_read(
+                            tree,
+                            ident,
+                            member,
+                            self.current_scope,
+                            object_flags,
+                        );
+                    } else {
+                        self.record_identifier_reference(ident, object_flags);
+                    }
                     return;
                 }
                 NodeKindData::ThisExpression(_) => return,
@@ -897,7 +907,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     } else {
                         let object_flags =
                             self.flags_with_space(self.default_reference_flags.space);
-                        self.visit_member_chain_fast(member, object_flags);
+                        self.visit_member_chain_fast::<true>(member, object_flags);
                         return;
                     }
                 }

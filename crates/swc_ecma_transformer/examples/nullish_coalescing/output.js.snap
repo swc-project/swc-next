@@ -1,0 +1,5 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _ref;
+const title = (_ref = readTitle()) !== null && _ref !== void 0 ? _ref : "Untitled";

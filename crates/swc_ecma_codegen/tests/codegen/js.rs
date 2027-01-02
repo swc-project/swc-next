@@ -1872,6 +1872,11 @@ fn identifier_names() {
 
 #[test]
 fn test_directive_string_value() {
+    expect_generated(
+        "/** @jsx h */\n'use client';",
+        "/** @jsx h */\n'use client';\n",
+    );
+
     let script = ParseOptions {
         source_type: SourceType::Script,
         preserve_parens: false,
@@ -1887,6 +1892,15 @@ fn test_directive_string_value() {
     };
 
     expect_generated_script(r#""\u0061""#, "\"\\u0061\";\n");
+
+    expect_generated_minify(
+        "function f(){\"a\u{2029}b\"}",
+        "function f(){\"a\\u2029b\"}",
+    );
+
+    expect_generated_script("\"\\\\\u{2029}\";", "\"\\\\\u{2029}\";\n");
+
+    expect_generated_script("\"use\\\u{2028} strict\";", "\"use\\\u{2028} strict\";\n");
 
     expect_generated_minify(r#"("a\"'");"#, r#"`a"'`;"#);
 

@@ -7,4 +7,3 @@ var N;
   N.Frag = fragment;
   N.node = N.h(N.Frag, null, N.h("div", null));
 })(N || (N = {}));
-export {};

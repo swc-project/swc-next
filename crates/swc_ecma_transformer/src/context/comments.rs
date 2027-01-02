@@ -21,6 +21,8 @@ impl CommentState {
             return;
         }
         let mut targets = FxHashMap::default();
+        // A replacement may itself be replaced. Resolve the last move first
+        // so an attachment can follow the whole chain in one table lookup.
         for (source, target) in self.leading.drain(..).rev() {
             let target = targets.get(&target).copied().unwrap_or(target);
             targets.insert(source, target);

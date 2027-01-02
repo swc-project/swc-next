@@ -25,6 +25,9 @@ pub use v2::transform_js as transform_js_v2;
 #[cfg(feature = "js_transformer_v2")]
 #[doc(hidden)]
 pub use v2::transform_js_recovering as transform_js_v2_recovering;
+#[cfg(feature = "js_transformer_v2_checks")]
+#[doc(hidden)]
+pub mod checks;
 
 /// JavaScript and TypeScript transform options.
 #[cfg_attr(feature = "bridge", bridge(object, js_name = "TransformerConfig"))]
@@ -280,6 +283,13 @@ pub struct JsCommonJsModuleConfig {
     /// @default "transform"
     #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
     pub dynamic_import: Option<JsDynamicImport>,
+    /// `import.meta` handling. Preserve it only when a downstream tool
+    /// or runtime accepts module syntax in the output.
+    ///
+    /// @default "transform"
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub import_meta: Option<JsImportMeta>,
     // /// Emit `Object.defineProperty(exports, "__esModule", { value: true })`.
     // ///
     // /// @default true
@@ -292,11 +302,6 @@ pub struct JsCommonJsModuleConfig {
     // ///
     // /// @default false
     // pub allow_top_level_this: Option<bool>,
-    // /// `import.meta` handling.
-    // ///
-    // /// @default "transform"
-    // #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
-    // pub import_meta: Option<JsImportMeta>,
     // /// Lazily evaluate static `require()` calls on first binding access.
     // ///
     // /// @default false
@@ -326,6 +331,13 @@ pub struct JsAmdModuleConfig {
     /// @default "transform"
     #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
     pub dynamic_import: Option<JsDynamicImport>,
+    /// `import.meta` handling. Preserve it only when a downstream tool
+    /// or runtime accepts module syntax in the output.
+    ///
+    /// @default "transform"
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub import_meta: Option<JsImportMeta>,
     // /// Emit `Object.defineProperty(exports, "__esModule", { value: true })`.
     // ///
     // /// @default true
@@ -338,11 +350,6 @@ pub struct JsAmdModuleConfig {
     // ///
     // /// @default false
     // pub allow_top_level_this: Option<bool>,
-    // /// `import.meta` handling.
-    // ///
-    // /// @default "transform"
-    // #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
-    // pub import_meta: Option<JsImportMeta>,
     // /// Explicit AMD module ID.
     // pub module_id: Option<String>,
 }
@@ -439,16 +446,17 @@ pub enum JsDynamicImport {
     Preserve,
 }
 
-// /// `import.meta` handling for lowered modules.
-// #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
-// #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-// #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-// pub enum JsImportMeta {
-//     #[default]
-//     Transform,
-//     Preserve,
-// }
-//
+/// `import.meta` handling for lowered modules.
+#[cfg(feature = "js_transformer_v2")]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum JsImportMeta {
+    #[default]
+    Transform,
+    Preserve,
+}
+
 // /// Lazy `require()` selection for CommonJS modules.
 // #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 // #[cfg_attr(feature = "serde", serde(untagged))]
@@ -487,13 +495,44 @@ pub enum JsFeature {
     ClassProperties,
     /// Lower private-brand checks (`private-property-in-object`).
     PrivatePropertyInObject,
+    /// Remove numeric separators while preserving the literal's radix.
+    #[cfg(feature = "js_transformer_v2")]
+    NumericSeparator,
+    /// Escape line and paragraph separators in directives for pre-ES2019 parsers.
+    #[cfg(feature = "js_transformer_v2")]
+    JsonStrings,
+    /// Rewrite BigInt literals for targets without literal syntax.
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "serde", serde(rename = "bigint"))]
+    BigInt,
+    /// Lower nested patterns in rest bindings.
+    #[cfg(feature = "js_transformer_v2")]
+    NestedRestBinding,
+    /// Lower tagged templates containing invalid escape sequences.
+    #[cfg(feature = "js_transformer_v2")]
+    TemplateLiteralRevision,
+    /// Lower `using` and `await using` declarations.
+    #[cfg(feature = "js_transformer_v2")]
+    ExplicitResourceManagement,
     /// Rewrite RegExp literals with the `s` flag (`dotall-regex`).
     DotallRegex,
-    // NamedCapturingGroupsRegex,
-    // DuplicateNamedCapturingGroupsRegex,
+    /// Lower named captures and their backreferences.
+    #[cfg(feature = "js_transformer_v2")]
+    NamedCapturingGroupsRegex,
+    /// Lower Unicode group names outside Unicode mode.
+    #[cfg(feature = "js_transformer_v2")]
+    UnicodeGroupNamesRegex,
+    /// Lower duplicate group names in disjoint alternatives.
+    #[cfg(feature = "js_transformer_v2")]
+    DuplicateNamedCapturingGroupsRegex,
+    /// Expand Unicode property escapes into character classes.
+    #[cfg(feature = "js_transformer_v2")]
+    UnicodePropertyRegex,
+    /// Lower scoped RegExp flags.
+    #[cfg(feature = "js_transformer_v2")]
+    RegexpModifiers,
     /// Rewrite RegExp literals with the `y` flag (`sticky-regex`).
     StickyRegex,
-    // UnicodePropertyRegex,
     /// Rewrite RegExp literals with the `u` flag (`unicode-regex`).
     UnicodeRegex,
     /// Rewrite RegExp literals with the `v` flag (`unicode-sets-regex`).
@@ -550,6 +589,10 @@ pub enum JsxRuntime {
 )]
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsxConfig {
+    /// Retain JSX syntax while applying explicit React transforms.
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub preserve: Option<bool>,
     /// @default "automatic"
     #[cfg_attr(feature = "bridge", bridge(ts_type = "\"classic\" | \"automatic\""))]
     pub runtime: Option<JsxRuntime>,
@@ -606,7 +649,7 @@ pub struct JsReactRefreshConfig {
     pub emit_full_signatures: Option<bool>,
 }
 
-/// Babel assumptions. All default to false.
+/// Assumptions about the input. Omitted options keep their default values.
 #[cfg_attr(feature = "bridge", bridge(object, js_name = "Assumptions"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
@@ -615,28 +658,70 @@ pub struct JsReactRefreshConfig {
 )]
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsAssumptions {
-    // pub array_like_is_iterable: Option<bool>,
-    // pub constant_reexports: Option<bool>,
     pub constant_super: Option<bool>,
-    // pub enumerable_module_meta: Option<bool>,
     pub ignore_function_length: Option<bool>,
-    // pub ignore_function_name: Option<bool>,
-    // pub ignore_to_primitive_hint: Option<bool>,
-    // pub iterable_is_array: Option<bool>,
-    // pub mutable_template_object: Option<bool>,
-    // pub no_class_calls: Option<bool>,
     pub no_document_all: Option<bool>,
-    // pub no_incomplete_ns_import_detection: Option<bool>,
-    // pub no_new_arrows: Option<bool>,
     pub object_rest_no_symbols: Option<bool>,
     pub private_fields_as_properties: Option<bool>,
     pub pure_getters: Option<bool>,
-    // pub set_class_methods: Option<bool>,
-    // pub set_computed_properties: Option<bool>,
     pub set_public_class_fields: Option<bool>,
     pub set_spread_properties: Option<bool>,
-    // pub skip_for_of_iterator_closing: Option<bool>,
-    // pub super_is_callable_constructor: Option<bool>,
+
+    // Additional v2 options stay out of the public v1 bridge.
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub array_like_is_iterable: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub constant_reexports: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub enumerable_module_meta: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub ignore_to_primitive_hint: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub iterable_is_array: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub mutable_template_object: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub no_class_calls: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub no_class_prototype_assign: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub no_constructor_primitive_return: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub no_incomplete_ns_import_detection: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub no_new_arrows: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub no_uninitialized_private_field_access: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub no_uninitialized_this: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub private_fields_as_symbols: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub set_class_methods: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub set_computed_properties: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub skip_for_of_iterator_closing: Option<bool>,
+    #[cfg(feature = "js_transformer_v2")]
+    #[cfg_attr(feature = "bridge", bridge(skip))]
+    pub super_is_callable_constructor: Option<bool>,
 }
 
 #[cfg(any(feature = "js_transformer_v1", feature = "js_transformer_v2"))]

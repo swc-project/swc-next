@@ -88,6 +88,25 @@ fn resolve_env(
                 JsFeature::StickyRegex => env.regexp.sticky_regex = enabled,
                 JsFeature::UnicodeRegex => env.regexp.unicode_regex = enabled,
                 JsFeature::UnicodeSetsRegex => env.regexp.unicode_sets_regex = enabled,
+                #[cfg(feature = "js_transformer_v2")]
+                JsFeature::NumericSeparator
+                | JsFeature::JsonStrings
+                | JsFeature::BigInt
+                | JsFeature::NestedRestBinding
+                | JsFeature::TemplateLiteralRevision
+                | JsFeature::ExplicitResourceManagement
+                | JsFeature::NamedCapturingGroupsRegex
+                | JsFeature::UnicodeGroupNamesRegex
+                | JsFeature::DuplicateNamedCapturingGroupsRegex
+                | JsFeature::UnicodePropertyRegex
+                | JsFeature::RegexpModifiers => {
+                    if enabled {
+                        return Err(Diagnostic::error(
+                            "This transform requires transformer v2",
+                            DUMMY_SP,
+                        ));
+                    }
+                }
             }
         }
     }

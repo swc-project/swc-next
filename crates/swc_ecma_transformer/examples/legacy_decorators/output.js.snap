@@ -1,0 +1,14 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import * as _swc_helpers from "@swc-next/helpers";
+function readonly(target, key, descriptor) {
+  descriptor.writable = false;
+}
+const _class = _swc_helpers._class_fields(0, _swc_helpers._legacy_decorators());
+export let Counter = _class.finish(class Counter {
+  [_class.decorators.member(0, "method", false, "increment")]() {
+    return this.count + 1;
+  }
+});
+_class.decorators.apply(0, [readonly]);

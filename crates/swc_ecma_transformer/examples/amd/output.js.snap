@@ -1,0 +1,14 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+/// <amd-module name="counter" />
+define("counter", ["require", "exports", "math"], function(require, _exports, _math) {
+  "use strict";
+  Object.defineProperty(_exports, "__esModule", { value: true });
+  Object.defineProperty(_exports, "next", { enumerable: true, get: function() {
+    return next;
+  } });
+  function next(value) {
+    return (0, _math.increment)(value);
+  }
+});

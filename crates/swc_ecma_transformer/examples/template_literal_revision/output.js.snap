@@ -1,0 +1,8 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _swc_helpers = require("@swc-next/helpers");
+var _template;
+function render(value) {
+  return tag(_template || (_template = _swc_helpers._tagged_template([void 0, "\n"], ["\\unicode", "\\n"])), value);
+}

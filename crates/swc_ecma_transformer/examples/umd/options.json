@@ -1,0 +1,11 @@
+{
+  "filename": "labels.js",
+  "parser": {
+    "sourceType": "module"
+  },
+  "transformer": {
+    "typescript": false,
+    "jsx": false,
+    "module": "umd"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "transformer": {
+    "typescript": false,
+    "jsx": false,
+    "define": {
+      "__DEV__": "false",
+      "process.env.NODE_ENV": "\"production\""
+    }
+  }
+}

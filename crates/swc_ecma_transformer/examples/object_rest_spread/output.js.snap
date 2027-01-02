@@ -1,0 +1,6 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _swc_helpers = require("@swc-next/helpers");
+const _obj = settings, { theme } = _obj, defaults = _swc_helpers._object_without_properties(_obj, ["theme"]);
+const options = _swc_helpers._object_spread(_swc_helpers._object_spread_props(_swc_helpers._object_spread({}, defaults), { theme: theme || readTheme() }), overrides);

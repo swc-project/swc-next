@@ -1,0 +1,21 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+(function(global, factory) {
+  if (typeof module === "object" && module && module.exports) {
+    factory(module.exports, require("numbers"));
+  } else if (typeof define === "function" && define.amd) {
+  define(["exports", "numbers"], factory);
+} else {
+  factory(global.labels = {}, global.numbers);
+}
+})(typeof globalThis === "object" ? globalThis : this, function(_exports, _numbers) {
+  "use strict";
+  Object.defineProperty(_exports, "__esModule", { value: true });
+  Object.defineProperty(_exports, "label", { enumerable: true, get: function() {
+    return label;
+  } });
+  function label(value) {
+    return (0, _numbers.format)(value);
+  }
+});

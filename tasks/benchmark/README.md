@@ -111,9 +111,13 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes
 The Profile Performance workflow also compares Gungraun instruction counts for
 every pull request and manual run.
 
-The `transform` group measures the TypeScript, JSX, React Refresh, and ES2022
-static block pipeline. Parsing, normalization, and initial semantic analysis run
-in setup. Run it on Linux with Valgrind, or smoke-test it without Valgrind:
+The `transform` group measures V1 and V2 from a parsed AST to a tree ready for
+code generation. Both include name resolution, TypeScript, JSX, Refresh,
+decorators, global substitutions, ES2015 lowering, core-js usage detection
+and module conversion. V2 also normalizes the input and builds its semantic
+model inside the measurement. Setup, parsing and printing are excluded.
+Both use SystemJS for the kitchen sink's top-level await and CommonJS for
+the other inputs. Run on Linux with Valgrind or smoke-test without it.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::transform::*'

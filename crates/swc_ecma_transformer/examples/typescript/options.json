@@ -1,0 +1,6 @@
+{
+  "transformer": {
+    "typescript": true,
+    "jsx": false
+  }
+}

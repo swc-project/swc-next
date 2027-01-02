@@ -22,6 +22,7 @@ js_parser      = ["js", "dep:swc_next_ecma_parser", "dep:swc_next_ecma_semantic"
 js_transformer    = ["js", "js_parser", "js_generator"]
 js_transformer_v1 = ["js_transformer", "dep:swc_next_ecma_transformer_v1"]
 js_transformer_v2 = ["js_transformer", "dep:swc_next_ecma_transformer"]
+js_transformer_v2_checks = ["js_transformer_v2", "swc_next_ecma_transformer/checks"]
 js_wasm_plugin = ["bridge", "js_transformer_v1", "dep:serde_json", "dep:swc_next_plugin_backend_js", "dep:swc_next_plugin_backend_napi", "dep:swc_next_plugin_runtime"]
 
 [dependencies]

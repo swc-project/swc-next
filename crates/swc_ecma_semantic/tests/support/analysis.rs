@@ -6,7 +6,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Ast, ScopeId};
 use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
 use swc_next_ecma_semantic::{
-    AnalyzeOptions, Declaration, Reference, Semantic, check_syntax, scope::Scope,
+    AnalyzeOptions, Declaration, Reference, Semantic, SymbolFlags, check_syntax, scope::Scope,
 };
 
 #[derive(Debug, Default, Eq, PartialEq, Serialize)]
@@ -200,12 +200,41 @@ fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
     }
 
     let reference_fields = |r: Reference| (r.node, r.scope, r.flags, r.symbol);
+    let mut extra = semantic.additional_name_references().peekable();
     for entry in semantic.iter_references() {
+        if let Some(member) = semantic.ts_const_enum_read(entry.id) {
+            assert_eq!(member.object(ast).node_id(), entry.reference.node);
+            assert!(!member.computed(ast));
+            assert!(!member.optional(ast));
+            assert!(entry.reference.flags.is_read());
+            let symbol = entry.reference.symbol.unwrap();
+            assert!(
+                semantic
+                    .symbol_flags(symbol)
+                    .contains(SymbolFlags::CONST_ENUM)
+            );
+        }
         assert_eq!(
             reference_fields(semantic.reference(entry.id)),
             reference_fields(entry.reference)
         );
+        if extra.next_if_eq(&entry.id).is_none() {
+            let symbol = entry.reference.symbol.unwrap();
+            assert_eq!(
+                ast.get_utf8(semantic.reference_names()[entry.id])
+                    .as_bytes(),
+                ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes()
+            );
+        }
     }
+    assert!(extra.next().is_none());
+
+    let mut members = semantic.ts_enum_member_symbols().collect::<Vec<_>>();
+    members.sort_unstable();
+    let expected = semantic
+        .symbol_ids()
+        .filter(|&id| semantic.symbol_flags(id).contains(SymbolFlags::ENUM_MEMBER));
+    assert!(members.into_iter().eq(expected));
 
     let declaration_fields = |d: Declaration| (d.node, d.symbol, d.scope, d.flags);
     let mut by_symbol = BTreeMap::new();

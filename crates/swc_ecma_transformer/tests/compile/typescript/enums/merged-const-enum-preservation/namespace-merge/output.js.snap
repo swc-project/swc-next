@@ -9,4 +9,3 @@ var E;
   E.B = 2;
 })(E || (E = {}));
 console.log(1, E.B);
-export {};

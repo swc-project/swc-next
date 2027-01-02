@@ -10,4 +10,3 @@ _s(App, "useState{(0)}");
 _c = App;
 var _c;
 $RefreshReg$(_c, "App");
-export {};

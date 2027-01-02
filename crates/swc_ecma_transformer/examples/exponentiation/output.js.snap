@@ -1,0 +1,6 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _swc_helpers = require("@swc-next/helpers");
+var _obj, _key;
+(_obj = values)[_key = key()] = _swc_helpers._pow(_obj[_key], power());

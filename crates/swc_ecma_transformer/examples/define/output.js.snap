@@ -1,0 +1,7 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+if (false) console.log("production");
+function isDebug(__DEV__) {
+  return __DEV__;
+}

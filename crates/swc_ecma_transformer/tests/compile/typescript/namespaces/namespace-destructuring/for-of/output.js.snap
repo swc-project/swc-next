@@ -7,4 +7,3 @@ var N;
   for ({ x: N.x } of [{ x: 2 }]) {
   }
 })(N || (N = {}));
-export {};

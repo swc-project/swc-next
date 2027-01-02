@@ -6,4 +6,3 @@ var E;
   E[E["X"] = 0] = "X";
 })(E || (E = {}));
 delete E.X;
-export {};

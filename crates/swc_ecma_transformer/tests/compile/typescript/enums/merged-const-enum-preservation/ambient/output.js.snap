@@ -6,4 +6,3 @@ var E;
   E[E["A"] = 1] = "A";
 })(E || (E = {}));
 console.log(1);
-export {};

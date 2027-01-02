@@ -10,4 +10,3 @@ source: crates/swc_ecma_transformer/tests/compile.rs
   return E.B;
 })();
 const x = 42;
-export {};

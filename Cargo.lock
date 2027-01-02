@@ -3680,8 +3680,15 @@ dependencies = [
 name = "swc_next_ecma_transformer"
 version = "0.13.0"
 dependencies = [
+ "bitflags",
+ "browserslist-rs",
  "clap",
+ "convert_case",
+ "icu_casemap",
+ "icu_collections",
+ "icu_properties",
  "insta",
+ "js_exec",
  "memchr",
  "phf 0.14.0",
  "rustc-hash",

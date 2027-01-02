@@ -1,0 +1,12 @@
+{
+  "parser": {
+    "sourceType": "module"
+  },
+  "transformer": {
+    "typescript": false,
+    "jsx": false,
+    "decorators": {
+      "version": "2023-11"
+    }
+  }
+}

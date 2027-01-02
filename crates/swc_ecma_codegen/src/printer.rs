@@ -612,6 +612,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         for id in program.directives(self.ast).iter() {
             let directive = self.ast.get_node_in_sub_range(id);
+            self.print_comments_before(directive.span(self.ast).start, true, true);
             self.print_indent();
             self.print_directive(directive);
             self.print(";");

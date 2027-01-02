@@ -17,7 +17,7 @@ struct Args {
     /// Select cases by path, topic, feature or source URL substring.
     #[arg(long, default_value = "")]
     filter: String,
-    /// Comma-separated stages (default: all). Transform uses the v1 transformer.
+    /// Comma-separated stages (default: all). Use transform for v1 or transform-v2 for v2.
     #[arg(long, value_enum, value_delimiter = ',')]
     stage: Vec<Stage>,
     /// Transform target (ES edition or browserslist query). Repeat to compare targets.
@@ -29,7 +29,7 @@ struct Args {
     /// Include emitted JavaScript with failures.
     #[arg(long)]
     show_output: bool,
-    /// Refresh all four snapshots using the complete pinned matrix.
+    /// Refresh all execution snapshots using the complete pinned matrix.
     #[arg(long, conflicts_with_all = ["corpus", "filter", "stage", "target", "timeout_ms", "show_output"])]
     update: bool,
 }
@@ -48,8 +48,8 @@ fn run(args: Args) -> Result<ExitCode, String> {
         options.stages.retain(|stage| args.stage.contains(stage));
     }
     if !args.target.is_empty() {
-        if !options.stages.contains(&Stage::Transform) {
-            return Err("--target requires the transform stage".into());
+        if !options.stages.iter().any(Stage::is_transform) {
+            return Err("--target requires transform or transform-v2".into());
         }
         options.targets = args.target;
     }

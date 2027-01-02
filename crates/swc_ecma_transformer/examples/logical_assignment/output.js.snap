@@ -1,0 +1,5 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _obj, _key;
+(_obj = getObj())[_key = key()] ?? (_obj[_key] = rhs());

@@ -5,4 +5,3 @@ var Original;
 (function(Original) {
   Original.x = 1;
 })(Original || (Original = {}));
-export {};

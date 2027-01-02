@@ -12,4 +12,3 @@ const obj = { get [(() => {
   return 0;
 } };
 const x = 42;
-export {};

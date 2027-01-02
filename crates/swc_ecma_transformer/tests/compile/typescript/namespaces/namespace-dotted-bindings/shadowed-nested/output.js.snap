@@ -15,4 +15,3 @@ var N;
     M3.value2 = M;
   })(M = N.M || (N.M = {}));
 })(N || (N = {}));
-export {};

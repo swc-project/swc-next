@@ -1,0 +1,12 @@
+{
+  "parser": {
+    "sourceType": "module"
+  },
+  "transformer": {
+    "typescript": false,
+    "jsx": false,
+    "features": {
+      "private-property-in-object": true
+    }
+  }
+}

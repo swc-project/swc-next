@@ -1,5 +1,14 @@
-use serde::Deserialize;
-use swc_next::js::transformer::{JsTypeScriptConfig, JsxConfig};
+use std::collections::BTreeMap;
+
+use serde::{
+    Deserialize,
+    de::value::{Error, StrDeserializer},
+};
+use swc_next::js::transformer::{
+    JsAmdModuleConfig, JsCommonJsModuleConfig, JsDecoratorConfig, JsDynamicImport, JsFeature,
+    JsImportMeta, JsModule, JsModuleConfig, JsModuleInterop, JsModuleType, JsTypeScriptConfig,
+    JsUmdModuleConfig, JsxConfig,
+};
 
 use super::PluginPresetEntries;
 
@@ -47,12 +56,69 @@ pub struct BabelPlugins {
     pub react_jsx: Option<JsxConfig>,
     pub react_jsx_dev: Option<JsxConfig>,
     pub react_display_name: bool,
+    pub react_pure_annotations: bool,
 
-    // ES2019
-    pub optional_catch_binding: bool,
+    pub features: BTreeMap<JsFeature, bool>,
+    pub decorators: Option<JsDecoratorConfig>,
+    pub module: Option<JsModule>,
+}
 
-    // ES2022
-    pub static_blocks: bool,
+// A feature setting is a boolean in the transform API. Reject any additional
+// plugin options that cannot be represented by that switch.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoOptions {}
+
+fn feature(name: &str) -> Option<JsFeature> {
+    let feature = name.strip_prefix("transform-")?;
+    if feature == "private-methods" {
+        return Some(JsFeature::ClassProperties);
+    }
+    JsFeature::deserialize(StrDeserializer::<Error>::new(feature)).ok()
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct ModuleOptions {
+    import_interop: Option<JsModuleInterop>,
+    no_interop: bool,
+}
+
+impl ModuleOptions {
+    fn config(&self, name: &str, dynamic: bool) -> Option<JsModule> {
+        let interop = if self.no_interop {
+            Some(JsModuleInterop::None)
+        } else {
+            self.import_interop
+        };
+        let dynamic_import = Some(if dynamic {
+            JsDynamicImport::Transform
+        } else {
+            JsDynamicImport::Preserve
+        });
+        // Babel leaves `import.meta` intact in CommonJS and AMD output.
+        let import_meta = Some(JsImportMeta::Preserve);
+        let module = match name {
+            "transform-modules-commonjs" => JsModuleConfig::CommonJs(JsCommonJsModuleConfig {
+                interop,
+                dynamic_import,
+                import_meta,
+            }),
+            "transform-modules-amd" => JsModuleConfig::Amd(JsAmdModuleConfig {
+                interop,
+                dynamic_import,
+                import_meta,
+            }),
+            "transform-modules-umd" if !dynamic => {
+                JsModuleConfig::Umd(JsUmdModuleConfig { interop })
+            }
+            "transform-modules-systemjs" if interop.is_none() => {
+                return Some(JsModuleType::SystemJs.into());
+            }
+            _ => return None,
+        };
+        Some(module.into())
+    }
 }
 
 impl TryFrom<PluginPresetEntries> for BabelPlugins {
@@ -60,6 +126,10 @@ impl TryFrom<PluginPresetEntries> for BabelPlugins {
 
     fn try_from(entries: PluginPresetEntries) -> Result<Self, Self::Error> {
         let mut plugins = Self::default();
+        let dynamic = entries
+            .0
+            .iter()
+            .any(|entry| entry.name() == "transform-dynamic-import");
         for entry in entries.0 {
             match entry.name() {
                 "typescript" | "syntax-typescript" => {
@@ -91,11 +161,43 @@ impl TryFrom<PluginPresetEntries> for BabelPlugins {
                         .map_err(|error| plugins.errors.push(error))
                         .ok();
                 }
-                "transform-optional-catch-binding" => plugins.optional_catch_binding = true,
-                "transform-class-static-block" => plugins.static_blocks = true,
                 "transform-react-display-name" => plugins.react_display_name = true,
-                _ => plugins.unsupported.push(entry.name().to_owned()),
+                "transform-react-pure-annotations" => plugins.react_pure_annotations = true,
+                "proposal-decorators" => match entry.value::<JsDecoratorConfig>() {
+                    Ok(config) => plugins.decorators = Some(config),
+                    Err(error) => plugins.errors.push(error),
+                },
+                name if name.starts_with("transform-modules-") => {
+                    let name = name.to_owned();
+                    match entry.value::<ModuleOptions>() {
+                        Ok(config) => match config.config(&name, dynamic) {
+                            Some(module) => plugins.module = Some(module),
+                            None => plugins.unsupported.push(name),
+                        },
+                        Err(error) => plugins.errors.push(error),
+                    }
+                }
+                "transform-dynamic-import" => {
+                    if let Err(error) = entry.value::<NoOptions>() {
+                        plugins.errors.push(error);
+                    }
+                }
+                name => {
+                    let Some(feature) = feature(name) else {
+                        plugins.unsupported.push(name.to_owned());
+                        continue;
+                    };
+                    match entry.value::<NoOptions>() {
+                        Ok(_) => {
+                            plugins.features.insert(feature, true);
+                        }
+                        Err(error) => plugins.errors.push(error),
+                    }
+                }
             }
+        }
+        if dynamic && plugins.module.is_none() {
+            plugins.unsupported.push("transform-dynamic-import".into());
         }
         Ok(plugins)
     }
@@ -103,10 +205,60 @@ impl TryFrom<PluginPresetEntries> for BabelPlugins {
 
 #[cfg(test)]
 mod tests {
-    use super::BabelPlugins;
+    use super::{
+        BabelPlugins, JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop,
+    };
 
     fn parse(source: &str) -> BabelPlugins {
         serde_json::from_str(source).unwrap()
+    }
+
+    #[test]
+    fn features() {
+        let plugins = parse(r#"["transform-optional-chaining", "transform-object-rest-spread"]"#);
+        assert_eq!(
+            plugins.features.get(&JsFeature::OptionalChaining),
+            Some(&true)
+        );
+        assert_eq!(
+            plugins.features.get(&JsFeature::ObjectRestSpread),
+            Some(&true)
+        );
+
+        let plugins = parse(r#"["transform-private-methods", "transform-class-properties"]"#);
+        assert_eq!(plugins.features.len(), 1);
+        assert_eq!(
+            plugins.features.get(&JsFeature::ClassProperties),
+            Some(&true)
+        );
+
+        let plugins = parse(r#"[["transform-optional-chaining", {"loose": true}]]"#);
+        assert!(plugins.features.is_empty());
+        assert!(!plugins.errors.is_empty());
+
+        let plugins = parse(r#"["transform-classes"]"#);
+        assert_eq!(plugins.unsupported, ["transform-classes"]);
+    }
+
+    #[test]
+    fn modules() {
+        let plugins = parse(r#"[["transform-modules-commonjs", {"importInterop":"node"}]]"#);
+        let Some(JsModule::Config(JsModuleConfig::CommonJs(options))) = plugins.module else {
+            panic!();
+        };
+        assert_eq!(options.interop, Some(JsModuleInterop::Node));
+        assert_eq!(options.dynamic_import, Some(JsDynamicImport::Preserve));
+
+        let first = parse(r#"["transform-dynamic-import", "transform-modules-amd"]"#);
+        let last = parse(r#"["transform-modules-amd", "transform-dynamic-import"]"#);
+        assert_eq!(first.module, last.module);
+        let Some(JsModule::Config(JsModuleConfig::Amd(options))) = first.module else {
+            panic!();
+        };
+        assert_eq!(options.dynamic_import, Some(JsDynamicImport::Transform));
+
+        let plugins = parse(r#"["transform-dynamic-import"]"#);
+        assert!(!plugins.unsupported.is_empty());
     }
 
     #[test]

@@ -143,7 +143,7 @@ pub fn run_case(case: &Case, options: &Options) -> Result<Report, ExportError> {
 }
 
 /// Only the complete pinned matrix can update snapshots. An invalid original
-/// has no comparison baseline, so fail before replacing any of the four files.
+/// has no comparison baseline, so fail before replacing any snapshots.
 pub fn update_snapshots() -> Result<bool, String> {
     let corpus = ecma_exec::discover(&ecma_exec::pinned_root(), "")?;
     let options = Options::default();
