@@ -934,8 +934,9 @@ impl Candidates {
             || track_globals;
         let node_count = ast.node_count();
         candidates.flags = NodeFlags::with_initial_len(node_count);
+        let track_global_writes = options.collapse_vars && dynamic.is_empty();
         let (mut declarations, order) = if positions {
-            Declarations::scan(ast, &semantic, options, track_globals)
+            Declarations::scan(ast, &semantic, options, track_globals, track_global_writes)
         } else {
             Default::default()
         };
@@ -1737,13 +1738,14 @@ impl Candidates {
                 candidates.math_reads.insert(node);
             }
         }
-        if let Some(mut collapse) = collapse {
-            collapse.record_global_writes(ast, &declarations.global_writes);
+        if let Some(collapse) = collapse {
             collapse.finish_globals(
+                ast,
                 &dynamic,
                 &order,
                 node_count,
                 declarations.patched_globals,
+                &declarations.global_writes,
                 &mut candidates.collapse,
                 &mut candidates.flags,
             );
