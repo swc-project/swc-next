@@ -7,6 +7,7 @@ use swc_next_ecma_minifier::MinifierOptions;
 use crate::util::crate_root;
 
 pub mod babel;
+pub mod ecma_exec;
 pub mod swc;
 pub mod terser;
 mod terser_options;

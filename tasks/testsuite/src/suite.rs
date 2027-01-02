@@ -1,7 +1,10 @@
 use std::{
     fmt::{Display, Formatter},
+    fs,
     path::PathBuf,
 };
+
+use crate::util::crate_root;
 
 pub enum TestResult {
     Skipped {
@@ -108,4 +111,17 @@ pub fn to_snapshot(runner: &str, cases: &str, results: &[TestResult]) -> String 
         snapshot.push('\n');
     }
     snapshot
+}
+
+/// Write the snapshot and report whether any case panicked.
+pub fn write_snapshot(runner: &str, cases: &str, results: &[TestResult]) -> bool {
+    let panicked = results
+        .iter()
+        .any(|result| matches!(result, TestResult::Panic { .. }));
+    let snapshot = to_snapshot(runner, cases, results);
+    let filename = format!("{runner}_{cases}.snap");
+    let snapshot_path = crate_root().join("snapshots").join(filename);
+    fs::write(&snapshot_path, snapshot).unwrap();
+    println!("Updated {}", snapshot_path.display());
+    panicked
 }

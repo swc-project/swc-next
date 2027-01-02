@@ -7,6 +7,7 @@ use crate::{cases::Case, suite::TestResult};
 pub(crate) mod ast_compare;
 pub mod codec;
 pub mod codegen;
+pub mod ecma_exec;
 pub mod minifier_exec;
 pub mod minifier_snapshot;
 pub mod parser;

@@ -4,31 +4,17 @@
 //! bounded pool of persistent Node.js workers with time and memory limits. The
 //! context defines a `console` whose methods record each call as one
 //! deterministic line, so callers can compare the output of two programs.
+//! [`ExportBaseline`] compares module exports directly in V8.
 
-use std::{
-    io::{BufRead, BufReader, Write},
-    path::Path,
-    process::{Child, ChildStdin, Command, Stdio},
-    sync::{
-        Condvar, Mutex, OnceLock,
-        mpsc::{self, Receiver, RecvTimeoutError},
-    },
-    thread,
-    time::Duration,
-};
+mod exports;
+mod worker;
+
+use std::{io, path::Path, sync::LazyLock, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-/// Maximum number of concurrent Node.js workers in the shared pool.
-const MAX_WORKERS: usize = 8;
-
-/// Recycle each worker process periodically to bound V8 heap/context memory
-/// across long conformance and fuzzing runs.
-const MAX_EVALS_PER_WORKER: usize = 2000;
-
-/// Extra grace period on the host side beyond V8's internal script timeout so
-/// V8 can report synchronous timeouts cleanly without killing the worker.
-const HOST_TIMEOUT_GRACE: Duration = Duration::from_millis(500);
+pub use exports::{ExportBaseline, ExportError};
+use worker::WorkerPool;
 
 /// Result of one [`eval_js`] call.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,19 +127,8 @@ delete globalThis.__swc_next_gc;
 const WORKER_JS: &str = r#"
 const fs = require("fs");
 const path = require("path");
-const readline = require("readline");
 const { pathToFileURL } = require("url");
 const vm = require("vm");
-
-// Work around a V8 bug in Node.js 24 where `super(...spread)` in a derived
-// constructor skips evaluating/iterating the spread argument when the base
-// class has an implicit default constructor and the isolate-wide
-// `ArrayIteratorLookupChain` protector is still intact. In persistent workers,
-// any earlier `vm.Context` touching `Array.prototype[Symbol.iterator]` flips
-// this protector for all subsequent contexts, making test262 results depend on
-// execution order. Invalidating it once in the host realm keeps all contexts
-// spec-compliant and deterministic without altering any `vm.Context` intrinsics.
-Array.prototype[Symbol.iterator] = Array.prototype[Symbol.iterator];
 
 process.on("unhandledRejection", () => {});
 
@@ -235,16 +210,6 @@ function resolveModule(base, specifier) {
 
 function formatStdout(lines) {
     return lines.length === 0 ? "" : lines.map((line) => line.toWellFormed()).join("\n") + "\n";
-}
-
-function writeResponse(res) {
-    return new Promise((resolve) => {
-        if (!process.stdout.write(JSON.stringify(res) + "\n")) {
-            process.stdout.once("drain", resolve);
-        } else {
-            resolve();
-        }
-    });
 }
 
 async function handleRequest(req) {
@@ -411,20 +376,6 @@ async function handleRequest(req) {
         };
     }
 }
-
-(async () => {
-    const rl = readline.createInterface({
-        input: process.stdin,
-        crlfDelay: Infinity,
-    });
-    for await (const line of rl) {
-        if (!line) continue;
-        const req = JSON.parse(line);
-        const res = await handleRequest(req);
-        await writeResponse(res);
-    }
-    process.exit(0);
-})();
 "#;
 
 #[derive(Serialize)]
@@ -455,163 +406,6 @@ enum WorkerResponse {
     },
 }
 
-struct NodeWorker {
-    child: Child,
-    stdin: ChildStdin,
-    responses: Receiver<std::io::Result<String>>,
-    evals: usize,
-}
-
-impl NodeWorker {
-    fn spawn() -> std::io::Result<Self> {
-        let mut child = Command::new("node")
-            .arg("--experimental-vm-modules")
-            .arg("--expose-gc")
-            .arg("--no-warnings")
-            .arg("--max-old-space-size=512")
-            .arg("-e")
-            .arg(WORKER_JS)
-            .env("SWC_NEXT_BOOTSTRAP", BOOTSTRAP_JS)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-
-        let stdin = child.stdin.take().expect("piped stdin");
-        let stdout = child.stdout.take().expect("piped stdout");
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            loop {
-                let mut line = String::new();
-                match reader.read_line(&mut line) {
-                    Ok(0) => break,
-                    Ok(_) => {
-                        if tx.send(Ok(line)).is_err() {
-                            break;
-                        }
-                    }
-                    Err(err) => {
-                        let _ = tx.send(Err(err));
-                        break;
-                    }
-                }
-            }
-        });
-
-        Ok(Self {
-            child,
-            stdin,
-            responses: rx,
-            evals: 0,
-        })
-    }
-
-    fn eval(&mut self, request: &WorkerRequest<'_>, timeout: Duration) -> Result<ExecOutcome, ()> {
-        let mut payload = serde_json::to_string(request).map_err(|_| ())?;
-        payload.push('\n');
-        self.stdin.write_all(payload.as_bytes()).map_err(|_| ())?;
-        self.stdin.flush().map_err(|_| ())?;
-        self.evals += 1;
-
-        match self.responses.recv_timeout(timeout + HOST_TIMEOUT_GRACE) {
-            Ok(Ok(line)) => {
-                let response: WorkerResponse = serde_json::from_str(&line).map_err(|_| ())?;
-                Ok(match response {
-                    WorkerResponse::Ok { stdout } => ExecOutcome::Ok(stdout),
-                    WorkerResponse::Exception {
-                        error_type,
-                        message,
-                        stdout,
-                    } => ExecOutcome::Exception {
-                        error_type,
-                        message,
-                        stdout,
-                    },
-                    WorkerResponse::Timeout => ExecOutcome::Timeout,
-                    WorkerResponse::PreludeError { message } => ExecOutcome::PreludeError(message),
-                })
-            }
-            Err(RecvTimeoutError::Timeout) => Ok(ExecOutcome::Timeout),
-            Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => Err(()),
-        }
-    }
-}
-
-impl Drop for NodeWorker {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-struct WorkerPoolState {
-    idle: Vec<NodeWorker>,
-    in_use: usize,
-}
-
-struct WorkerPool {
-    state: Mutex<WorkerPoolState>,
-    available: Condvar,
-    limit: usize,
-}
-
-impl WorkerPool {
-    fn new() -> Self {
-        let cores = thread::available_parallelism()
-            .map(usize::from)
-            .unwrap_or(2);
-        let limit = cores.clamp(1, MAX_WORKERS);
-        Self {
-            state: Mutex::new(WorkerPoolState {
-                idle: Vec::with_capacity(limit),
-                in_use: 0,
-            }),
-            available: Condvar::new(),
-            limit,
-        }
-    }
-
-    fn acquire(&self) -> Result<NodeWorker, std::io::Error> {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            if let Some(worker) = state.idle.pop() {
-                state.in_use += 1;
-                return Ok(worker);
-            }
-            if state.in_use < self.limit {
-                state.in_use += 1;
-                drop(state);
-                match NodeWorker::spawn() {
-                    Ok(worker) => return Ok(worker),
-                    Err(err) => {
-                        self.release(None);
-                        return Err(err);
-                    }
-                }
-            }
-            state = self
-                .available
-                .wait(state)
-                .unwrap_or_else(|e| e.into_inner());
-        }
-    }
-
-    fn release(&self, worker: Option<NodeWorker>) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.in_use -= 1;
-        if let Some(worker) = worker {
-            state.idle.push(worker);
-        }
-        self.available.notify_one();
-    }
-}
-
-fn worker_pool() -> &'static WorkerPool {
-    static POOL: OnceLock<WorkerPool> = OnceLock::new();
-    POOL.get_or_init(WorkerPool::new)
-}
-
 /// Runs `source` after the console bootstrap and the optional `prelude`.
 ///
 /// `entry_path` names the script or module, and module imports resolve
@@ -632,28 +426,253 @@ pub fn eval_js(
         timeout_ms: timeout.as_millis().clamp(1, u64::MAX as u128) as u64,
     };
 
-    let pool = worker_pool();
-    let mut worker = match pool.acquire() {
+    static POOL: LazyLock<WorkerPool> = LazyLock::new(|| WorkerPool::new(WORKER_JS));
+    let mut worker = match POOL.acquire() {
         Ok(worker) => worker,
         Err(err) => {
             return ExecOutcome::PreludeError(format!("failed to spawn Node.js worker: {err}"));
         }
     };
 
-    let result = worker.eval(&request, timeout);
-    let should_recycle = match &result {
-        Err(()) => true,
-        Ok(ExecOutcome::Timeout | ExecOutcome::PreludeError(_)) => true,
-        Ok(_) => worker.evals >= MAX_EVALS_PER_WORKER,
-    };
-    pool.release((!should_recycle).then_some(worker));
-
-    match result {
-        Ok(outcome) => outcome,
-        Err(()) => ExecOutcome::Exception {
+    match worker.request(&request, timeout) {
+        Ok(WorkerResponse::Ok { stdout }) => ExecOutcome::Ok(stdout),
+        Ok(WorkerResponse::Exception {
+            error_type,
+            message,
+            stdout,
+        }) => ExecOutcome::Exception {
+            error_type,
+            message,
+            stdout,
+        },
+        Ok(WorkerResponse::Timeout) => {
+            worker.discard();
+            ExecOutcome::Timeout
+        }
+        Ok(WorkerResponse::PreludeError { message }) => {
+            worker.discard();
+            ExecOutcome::PreludeError(message)
+        }
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => ExecOutcome::Timeout,
+        Err(_) => ExecOutcome::Exception {
             error_type: None,
             message: "out of memory: Node.js worker exited unexpectedly".into(),
             stdout: String::new(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TIMEOUT: Duration = Duration::from_secs(2);
+
+    #[test]
+    fn console() {
+        let entry = Path::new("case.js");
+        let run = |source| eval_js(entry, None, source, false, TIMEOUT);
+
+        let result = run("console.log(-0, 1n)");
+        assert_eq!(result, ExecOutcome::Ok("-0 1n\n".into()));
+
+        let result = run("throw new TypeError()");
+        assert!(
+            matches!(result, ExecOutcome::Exception { error_type: Some(name), .. } if name == "TypeError")
+        );
+
+        let result = eval_js(entry, Some("throw 0"), "", false, TIMEOUT);
+        assert!(matches!(result, ExecOutcome::PreludeError(_)));
+
+        let result = eval_js(entry, None, "console.log(await 1)", true, TIMEOUT);
+        assert_eq!(result, ExecOutcome::Ok("1\n".into()));
+    }
+
+    fn module(source: &str) -> ExportBaseline<'_> {
+        ExportBaseline::new(Path::new("case.mjs"), source, TIMEOUT).unwrap()
+    }
+
+    #[test]
+    fn observations() {
+        let mut original = module("export default [[NaN, -0, , undefined, 2n, Infinity]]");
+
+        let result = original.compare("export default [[0/0, -0, , void 0, 2n, 1/0]]");
+        assert!(result.is_ok());
+
+        let source = "Object.defineProperty(Array.prototype, 'then', { get() { throw 0 } })";
+        let result = original.compare(&format!(
+            "{source}\nexport default [[NaN, -0, , undefined, 2n, Infinity]]"
+        ));
+        assert!(result.is_ok());
+
+        let result = original.compare("export default [[NaN, 0, , undefined, 2n, Infinity]]");
+        assert!(result.is_err());
+
+        let result = original.compare("export default [[NaN, -0, undefined, , 2n, Infinity]]");
+        assert!(result.is_err());
+
+        let result = original.compare("export default [[NaN, -0, , undefined, 2, Infinity]]");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn values() {
+        let mut original = module("export default undefined");
+
+        let result = original.compare("export default void 0");
+        assert!(result.is_ok());
+
+        let result = original.compare("export default null");
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("expected undefined"));
+        assert!(message.contains("actual null"));
+
+        let result = original.compare("export default Promise.resolve(undefined)");
+        assert!(result.unwrap_err().to_string().contains("actual Promise"));
+
+        let result = original.compare("export const named = undefined");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn objects() {
+        let mut original = module("export default { values: [{ n: 2n }], extra: undefined }");
+
+        let result = original.compare("export default { extra: void 0, values: [{ n: 1n + 1n }] }");
+        assert!(result.is_ok());
+
+        let result = original.compare("export default { values: [{ n: 2n }] }");
+        assert!(result.is_err());
+
+        let result = original.compare("export default { values: [{ n: 2 }], extra: undefined }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn common_js_values() {
+        let path = Path::new("case.cjs");
+        let source = "module.exports = Promise.resolve({ n: 7 })";
+        let mut original = ExportBaseline::new(path, source, TIMEOUT).unwrap();
+
+        let result = original.compare("module.exports = (async () => ({ n: await 7 }))()");
+        assert!(result.is_ok());
+
+        let result = original.compare("module.exports = { n: 7 }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn promises() {
+        let mut original = module("export default Promise.resolve([7])");
+
+        let result = original.compare("export default (async () => [await 7])()");
+        assert!(result.is_ok());
+
+        let result =
+            original.compare("class Done extends Promise {}\nexport default Done.resolve([7])");
+        assert!(result.is_ok());
+
+        let result = original.compare("export default [7]");
+        assert!(result.is_err());
+
+        let result = original.compare("export default Promise.resolve([8])");
+        assert!(result.is_err());
+
+        let result = original.compare("export default Promise.reject(new Error())");
+        assert!(result.is_err());
+
+        let result = original.compare("Promise.reject(0);\nexport default Promise.resolve([7])");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn common_js() {
+        let path = Path::new("case.cjs");
+        let source = "module.exports = Promise.resolve([this === exports, arguments.length])";
+        let mut original = ExportBaseline::new(path, source, TIMEOUT).unwrap();
+
+        let result = original.compare("module.exports = Promise.resolve([true, 5])");
+        assert!(result.is_ok());
+
+        let result = original.compare("exports = Promise.resolve([true, 5])");
+        assert!(result.is_err());
+
+        let source = "const h = require('@swc-next/helpers');";
+        let result = original.compare(&format!(
+            "{source}\nmodule.exports = Promise.resolve([h._type_of instanceof Function, 5])"
+        ));
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn realms() {
+        let mut original = module("Array.prototype.x = 1;\nexport default [true]");
+
+        let result = original.compare("export default [!(\"x\" in [])]");
+        assert!(result.is_ok());
+
+        let source = "import { _type_of } from '@swc-next/helpers';";
+        let result = original.compare(&format!(
+            "{source}\n_type_of.x = 1;\nexport default [_type_of instanceof Function]"
+        ));
+        assert!(result.is_ok());
+
+        let result = original.compare(&format!("{source}\nexport default [!(\"x\" in _type_of)]"));
+        assert!(result.is_ok());
+
+        let result = original.compare("import 'node:fs';\nexport default [true]");
+        assert!(matches!(result, Err(ExportError::Program(_))));
+
+        let result =
+            original.compare("import '@swc/helpers/_/_missing_helper';\nexport default [true]");
+        assert!(matches!(result, Err(ExportError::Environment(_))));
+    }
+
+    #[test]
+    fn invalid_exports() {
+        let run = |source| ExportBaseline::new(Path::new("case.mjs"), source, TIMEOUT);
+
+        let result = run("export const x = 1");
+        assert!(result.is_err());
+
+        let result = run("export default { then(resolve) { resolve([7]) } }");
+        assert!(result.is_err());
+
+        let result = run("export default [{ callback() {} }]");
+        assert!(result.is_err());
+
+        let result = run("export default { value: Promise.resolve(1) }");
+        assert!(result.is_err());
+
+        let result = run("export default new Map()");
+        assert!(result.is_err());
+
+        let result = run("export default new Proxy({}, {})");
+        assert!(result.is_err());
+
+        let result = run("export default { get value() { return 1 } }");
+        assert!(result.is_err());
+
+        let result = run("const a = [];\na.push(a);\nexport default a");
+        assert!(result.is_err());
+
+        let result = run("export default Object.defineProperty([], 0, { get() { return 1 } })");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn timeouts() {
+        let path = Path::new("case.mjs");
+        let timeout = Duration::from_millis(100);
+        let mut original = ExportBaseline::new(path, "export default []", timeout).unwrap();
+
+        let result = original.compare("export default new Promise(() => {})");
+        assert!(result.is_err());
+
+        let result = original.compare("for (;;) {}");
+        assert!(result.is_err());
+
+        let result = original.compare("export default []");
+        assert!(result.is_ok());
     }
 }

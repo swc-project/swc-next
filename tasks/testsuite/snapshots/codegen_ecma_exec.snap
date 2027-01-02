@@ -1,0 +1,5 @@
+codegen * ecma_exec
+========================
+Positive Passed: 219/219 (100.00%)
+Negative Passed: 0/0 (0.00%)
+Panicked: 0/219 (0.00%)
