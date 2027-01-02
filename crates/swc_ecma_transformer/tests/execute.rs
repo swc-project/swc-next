@@ -2230,6 +2230,23 @@ fn run_module(format: &str, output: &str, setup: &str, check: &str) -> String {
 }
 
 #[test]
+fn module_default_exports() {
+    for format in ["commonjs", "amd", "umd", "systemjs"] {
+        let options = json!({"module":format, "target":"esnext"});
+
+        let input = "export default class { static label = this.name }";
+        let output = transform(input, options.clone());
+        let check = "console.log(result.default.name, result.default.label)";
+        assert_eq!(run_module(format, &output, "", check), "default default");
+
+        let input = "export default () => 1";
+        let output = transform(input, options);
+        let check = "console.log(result.default.name)";
+        assert_eq!(run_module(format, &output, "", check), "default");
+    }
+}
+
+#[test]
 fn module_jsx() {
     let input = "/** @jsx h @jsxFrag Frag */\nimport {h, Frag, Panel as P} from 'ui'; export const view = () => <><P><P.Title /></P></>";
     let setup = "modules.ui = { h(t, p, c) {return t.name + (c || '')}, Frag:{name:'F'}, Panel:{name:'A',Title:{name:'B'}} }";

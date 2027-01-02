@@ -6,13 +6,14 @@ use swc_next_ecma_ast::{
     Ast, AstUtf8, AstWtf8, BindingIdentifier, Decl, DeclData, ExportDefaultDeclaration,
     ExportDefaultDeclarationKindData, ExportNamedDeclaration, Expr, ImportAttribute,
     ImportDeclaration, ImportDeclarationSpecifierData, ImportOrExportKind, ModuleExportName,
-    ModuleExportNameData, Program, Stmt, StmtData, StringLiteral, SubRange, SymbolId,
+    ModuleExportNameData, Program, Stmt, StmtData, StringLiteral, SubRange, SymbolId, VariableKind,
 };
 
 use super::{ImportInterop, ModuleFormat, ModuleOptions};
 use crate::{
     Assumptions, TransformerOptions,
     context::{HelperKind, TransformCtx},
+    plugins::class::anonymous_function_or_class,
 };
 
 #[derive(Hash, PartialEq, Eq)]
@@ -464,16 +465,14 @@ impl<'a> Module<'a> {
                 (id, Stmt::Declaration(Decl::Function(f)))
             }
             ExportDefaultDeclarationKindData::Class(c) => {
-                let id = c.id(ctx.ast).unwrap_or_else(|| ctx.fresh("_default"));
-                c.set_id(ctx.ast, Some(id));
-                (id, Stmt::Declaration(Decl::Class(c)))
+                if let Some(id) = c.id(ctx.ast) {
+                    (id, Stmt::Declaration(Decl::Class(c)))
+                } else {
+                    ctx.convert_class_to_expression(c);
+                    default_value(Expr::Class(c), ctx)
+                }
             }
-            ExportDefaultDeclarationKindData::Expr(value) => {
-                let id = ctx.fresh("_default");
-                let stmt =
-                    ctx.binding_statement(swc_next_ecma_ast::VariableKind::Const, id, Some(value));
-                (id, stmt)
-            }
+            ExportDefaultDeclarationKindData::Expr(value) => default_value(value, ctx),
             _ => return Stmt::ExportDefaultDeclaration(export),
         };
         ctx.index_allocations();
@@ -514,6 +513,19 @@ impl<'a> Module<'a> {
             }
         }
     }
+}
+
+fn default_value(value: Expr, ctx: &mut TransformCtx<'_, '_>) -> (BindingIdentifier, Stmt) {
+    // Let the engine infer "default" before any static initializers run.
+    let value = if anonymous_function_or_class(value, ctx.ast) {
+        let object = ctx.object([("default", value)]);
+        ctx.member(object, "default")
+    } else {
+        value
+    };
+    let id = ctx.fresh("_default");
+    let stmt = ctx.binding_statement(VariableKind::Const, id, Some(value));
+    (id, stmt)
 }
 
 pub(super) fn export_name(name: ModuleExportName, ast: &Ast<'_>) -> AstWtf8 {
