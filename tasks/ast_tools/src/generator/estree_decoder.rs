@@ -65,10 +65,10 @@ const HOT_JS_NODE_KINDS: &[&str] = &[
     "JsxText",
 ];
 
-// TypeScript keeps common node bodies in a dense hot dispatcher with an O(1) V8
-// jump table. Identical Identifier kinds share one case, and TSX hot nodes are
-// included so `node` stays monomorphic (`nodeHot`) across TS and TSX.
-const HOT_TS_NODE_KINDS: &[&str] = &[
+// Keep the most frequent TS/TSX bodies in the recursive dispatcher. Less
+// frequent bodies get their own type feedback, so V8 can optimize them without
+// repeatedly compiling all the object literals in a large switch.
+const INLINE_HOT_TS_NODE_KINDS: &[&str] = &[
     "IdentifierReference",
     "IdentifierName",
     "BindingIdentifier",
@@ -85,10 +85,40 @@ const HOT_TS_NODE_KINDS: &[&str] = &[
     "BinaryExpression",
     "TsTypeReference",
     "NumericLiteral",
-    "ArrowFunctionExpression",
     "JsxIdentifier",
-    "ImportSpecifier",
     "ArrayExpression",
+    // Tuple, infer and rest nodes can occur in bursts in generic signatures.
+    // Keeping their literals in the shared hot function avoids V8 pretenuring
+    // entire subtrees when a burst coincides with a young-generation GC.
+    "TsTupleType",
+    "TsInferType",
+    "FormalParameterRest",
+    "TsArrayType", // Keep deeply nested array types in a single frame per node.
+];
+
+// These also dispatch directly from nodeHot. Together with the inline kinds
+// they make the switch dense enough to use raw tags without a remapping load.
+const OUTLINED_HOT_TS_NODE_KINDS: &[&str] = &[
+    "ArrowFunctionExpression",
+    "ImportSpecifier",
+    "TsNumberKeyword",
+    "TsBooleanKeyword",
+    "TsTypeParameter",
+    "TsTypeParameterDeclaration",
+    "TsTypeAliasDeclaration",
+    "TsLiteralType",
+    "TsTypeLiteral",
+    "TsIntersectionType",
+    "TsAsExpression",
+    "TsQualifiedName",
+    "TsAnyKeyword",
+    "TsFunctionType",
+    "TsIndexedAccessType",
+    "TsInterfaceDeclaration",
+    "TsInterfaceBody",
+    "TsThisType",
+    "TsUnknownKeyword",
+    "TsVoidKeyword",
     "LogicalExpression",
     "TsPropertySignature",
     "ReturnStatement",
@@ -186,11 +216,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     output.push_str(&PREAMBLE.replace("__ENUMS__", enums.trim_end()));
     output.push('\n');
 
-    let hot_list = if is_ts {
-        HOT_TS_NODE_KINDS
-    } else {
-        HOT_JS_NODE_KINDS
-    };
+    let mut helpers = String::new();
     let mut hot_cases = String::new();
     let mut cold_cases = String::new();
     let mut formal_param_fn = String::new();
@@ -199,15 +225,21 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     let mut next_hot_slot: u8 = 2; // 0 = cold, 1 = merged Identifier kinds
     let mut ident_emitted = false;
 
-    for (kind, ty) in schema
+    let kinds = schema
         .types
         .iter()
         .filter_map(|ty| match ty {
             AstType::Struct(ast) => Some(ast),
             _ => None,
         })
-        .enumerate()
-    {
+        .enumerate();
+    let is_identifier = |name: &str| {
+        matches!(
+            name,
+            "IdentifierReference" | "BindingIdentifier" | "IdentifierName" | "LabelIdentifier"
+        )
+    };
+    for (kind, ty) in kinds.clone() {
         if !is_ts && ty.name.starts_with("Ts") {
             continue;
         }
@@ -215,42 +247,78 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             formal_param_kind = Some(kind);
             write_formal_parameter_fn(&mut formal_param_fn, ty, schema, is_ts);
         }
-        if ty.name != "FormalParameter" && hot_list.contains(&ty.name.as_str()) {
-            if matches!(
-                ty.name.as_str(),
-                "IdentifierReference" | "BindingIdentifier" | "IdentifierName" | "LabelIdentifier"
-            ) {
-                hot_kind_map[kind] = 1;
-                if !ident_emitted {
-                    write_node_case(&mut hot_cases, 1, ty, schema, is_ts, "nodeHot");
-                    ident_emitted = true;
-                }
-            } else {
-                let slot = next_hot_slot;
-                next_hot_slot += 1;
-                hot_kind_map[kind] = slot;
-                write_node_case(&mut hot_cases, slot as usize, ty, schema, is_ts, "nodeHot");
-            }
+        let name = ty.name.as_str();
+        let inline = is_ts && INLINE_HOT_TS_NODE_KINDS.contains(&name);
+        let hot = if is_ts {
+            inline || OUTLINED_HOT_TS_NODE_KINDS.contains(&name)
         } else {
-            write_node_case(&mut cold_cases, kind, ty, schema, is_ts, "node");
+            name != "FormalParameter" && HOT_JS_NODE_KINDS.contains(&name)
+        };
+        let (cases, tag, child_fn) = if !hot {
+            (&mut cold_cases, kind, "node")
+        } else if is_identifier(name) {
+            hot_kind_map[kind] = 1;
+            if ident_emitted {
+                continue;
+            }
+            ident_emitted = true;
+            if is_ts {
+                for (other, ident) in kinds.clone() {
+                    if other != kind && is_identifier(&ident.name) {
+                        writeln!(hot_cases, "    case {other}:").unwrap();
+                    }
+                }
+            }
+            (&mut hot_cases, if is_ts { kind } else { 1 }, "nodeHot")
+        } else if is_ts {
+            (&mut hot_cases, kind, "nodeHot")
+        } else {
+            let slot = next_hot_slot;
+            next_hot_slot += 1;
+            hot_kind_map[kind] = slot;
+            (&mut hot_cases, slot as usize, "nodeHot")
+        };
+        // Formal parameters and index signatures return early. TS functions
+        // read typeOverride, and the program is always the root of a decode.
+        let special = matches!(
+            name,
+            "FormalParameter" | "TsIndexSignatureParameter" | "TsFunction" | "Program"
+        );
+        if is_ts && !inline && !special {
+            writeln!(
+                cases,
+                "    case {tag}: result = decode{name}(index, start, end, payloadI32); break;"
+            )
+            .unwrap();
+            write_ts_node_helper(&mut helpers, ty, schema, child_fn);
+        } else {
+            write_node_case(cases, tag, ty, schema, is_ts, child_fn);
         }
     }
 
-    output.push_str("const HOT_KIND_MAP = new Uint8Array([");
-    for (i, slot) in hot_kind_map.iter().enumerate() {
-        if i > 0 {
-            output.push(',');
+    if !is_ts {
+        output.push_str("const HOT_KIND_MAP = new Uint8Array([");
+        for (i, slot) in hot_kind_map.iter().enumerate() {
+            if i > 0 {
+                output.push(',');
+            }
+            write!(output, "{slot}").unwrap();
         }
-        write!(output, "{slot}").unwrap();
+        output.push_str("]);\n");
     }
-    output.push_str("]);\n");
 
-    output.push_str(MODULE_STATE_AND_ARRAY_HELPERS);
+    let singleton = if is_ts {
+        "  if (len === 1) return [node(_i32[extraI32 + start])];\n"
+    } else {
+        ""
+    };
+    output.push_str(&MODULE_STATE_AND_ARRAY_HELPERS.replace("__SINGLETON__", singleton));
     if is_ts {
         output.push_str(TS_ATTACH_TYPE_HELPER);
         output.push_str(TS_ENUM_MEMBER_NAME_HELPER);
     }
     output.push_str(&formal_param_fn);
+    output.push_str(&helpers);
     let fp_kind = formal_param_kind.expect("FormalParameter kind must exist");
     output.push_str(
         &(if is_ts {
@@ -266,7 +334,11 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         "\nconst nodeHot = ({PIFE_START} function nodeHot(index) {{"
     )
     .unwrap();
-    output.push_str(HOT_NODE_PREAMBLE);
+    output.push_str(if is_ts {
+        RAW_NODE_PREAMBLE
+    } else {
+        MAPPED_NODE_PREAMBLE
+    });
     output.push_str(&hot_cases);
     output.push_str(HOT_NODE_POSTAMBLE);
     writeln!(output, "}} {PIFE_END});").unwrap();
@@ -285,13 +357,16 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         )
         .unwrap();
     }
-    output.push_str(COLD_NODE_PREAMBLE);
+    output.push_str(RAW_NODE_PREAMBLE);
     output.push_str(&cold_cases);
-    output.push_str(if is_ts {
-        TS_COLD_NODE_POSTAMBLE
+    if is_ts {
+        // Every TS tag is covered by exactly one of the two switches.
+        output.push_str(
+            &TS_COLD_NODE_POSTAMBLE.replace("__KIND_COUNT__", &kinds.count().to_string()),
+        );
     } else {
-        COLD_NODE_POSTAMBLE
-    });
+        output.push_str(COLD_NODE_POSTAMBLE);
+    }
     writeln!(output, "}} {PIFE_END});").unwrap();
 
     output.push_str("\nlet node = nodeHot;\nlet unknownAstError = null;\n\n");
@@ -335,6 +410,33 @@ fn write_node_case(
         return;
     }
     writeln!(output, "    case {kind}: {{").unwrap();
+    write_case_body(output, ast, schema, is_ts, child_fn);
+    writeln!(output, "      break;\n    }}").unwrap();
+}
+
+fn write_ts_node_helper(output: &mut String, ast: &AstStruct, schema: &Schema, child_fn: &str) {
+    writeln!(
+        output,
+        "function decode{}(index, start, end, payloadI32) {{",
+        ast.name
+    )
+    .unwrap();
+    output.push_str("  let result, extraId, s, e;\n");
+    let mut body = String::new();
+    write_case_body(&mut body, ast, schema, true, child_fn);
+    for line in body.lines() {
+        writeln!(output, "{}", line.strip_prefix("    ").unwrap_or(line)).unwrap();
+    }
+    output.push_str("  return result;\n}\n");
+}
+
+fn write_case_body(
+    output: &mut String,
+    ast: &AstStruct,
+    schema: &Schema,
+    is_ts: bool,
+    child_fn: &str,
+) {
     write_node_body(output, ast, schema, is_ts, child_fn);
     if ast.name == "MetaProperty" {
         output.push_str(
@@ -345,7 +447,6 @@ fn write_node_case(
             "      if (modDynamicImports === undefined) modDynamicImports = [result];\n      else modDynamicImports.push(result);\n",
         );
     }
-    writeln!(output, "      break;\n    }}").unwrap();
 }
 
 fn write_node_body(
@@ -1578,7 +1679,7 @@ const optionalNode = index => index === NULL ? null : node(index);
 const nodeArray = (start, end) => {
   const len = end - start;
   if (len === 0) return [];
-  const result = new Array(len);
+__SINGLETON__  const result = new Array(len);
   const base = extraI32 + start;
   for (let i = 0; i < len; i++) {
     result[i] = node(_i32[base + i]);
@@ -1716,13 +1817,13 @@ const formalParameters = (index, thisParamIndex) => {
       ? formalParameter(itemIndex)
       : nodeCold(itemIndex);
   }
-  if (restIndex !== NULL) result[out] = nodeCold(restIndex);
+  if (restIndex !== NULL) result[out] = nodeHot(restIndex);
   if (parameterSpans !== undefined) recordParameterSpan(result, index);
   return result;
 };
 "#;
 
-const HOT_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
+const MAPPED_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
   const start = _i32[spanI32];
   const end = _i32[spanI32 + 1];
   const payloadI32 = payloadsI32 + (index << 1);
@@ -1756,7 +1857,7 @@ const HOT_NODE_POSTAMBLE: &str = r#"    default:
   return result;
 "#;
 
-const COLD_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
+const RAW_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
   const start = _i32[spanI32];
   const end = _i32[spanI32 + 1];
   const payloadI32 = payloadsI32 + (index << 1);
@@ -1797,7 +1898,7 @@ const COLD_NODE_POSTAMBLE: &str = r#"    default: {
 
 const TS_COLD_NODE_POSTAMBLE: &str = r#"    default: {
       const kind = bytes[kinds + index];
-      if (HOT_KIND_MAP[kind] !== 0) {
+      if (kind < __KIND_COUNT__) {
         if (semParentIds !== undefined) semParent = prevParent;
         return nodeHot(index);
       }
