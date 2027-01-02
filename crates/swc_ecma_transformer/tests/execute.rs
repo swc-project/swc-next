@@ -819,6 +819,29 @@ fn object_rest_bindings() {
 }
 
 #[test]
+fn object_rest_loop_bindings() {
+    let input = r#"const x = "outer"; try { for (const {x, ...rest} of [{x}]) console.log(x) } catch (e) { console.log(e.name) }"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input = "const rest = 0; let read; outer: for (let {x, ...rest} of (read = () => rest, [{x: 1}])) { console.log(x); continue outer } try { read() } catch (e) { console.log(e.name) }";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input = r#"const x = "outer"; try { for (const {0: x, ...rest} in {[x]: 1}) console.log(x) } catch (e) { console.log(e.name) }"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input = r#"const x = 1; try { for (const {x, ...rest} of [eval("x")]) console.log(x) } catch (e) { console.log(e.name) }"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input = "for (const {x, ...rest} of [1].map(x => ({x}))) console.log(x, rest)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains(" in "));
+}
+
+#[test]
 fn export_namespace_from() {
     let input = "const _lib = 1; export * as lib from './lib.js'";
     let output = transform(input, json!({"target": "es2019"}));

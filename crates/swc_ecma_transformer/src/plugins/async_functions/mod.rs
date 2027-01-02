@@ -10,7 +10,7 @@
 
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AstUtf8, Expr, FormalParameters, Function, GetSpan, MemberExpression,
-    NodeId, NodeKindData, Stmt,
+    NodeKindData, ReturnStatement, Stmt,
 };
 
 use crate::{Feature, TransformerOptions, context::TransformCtx};
@@ -44,7 +44,6 @@ struct Frame {
 #[derive(Default)]
 pub(crate) struct AsyncFunctions {
     stack: Vec<Frame>,
-    pending_label: Option<(NodeId, Stmt)>,
 }
 
 impl AsyncFunctions {
@@ -219,24 +218,19 @@ impl AsyncFunctions {
         self.mode().suspend(value, swc_next_ecma_ast::DUMMY_SP, ctx)
     }
 
-    pub(crate) fn exit_stmt(
-        &mut self,
-        node: Stmt,
-        options: &TransformerOptions,
+    pub(crate) fn exit_return_statement(
+        &self,
+        ret: ReturnStatement,
         ctx: &mut TransformCtx<'_, '_>,
-    ) -> Option<Stmt> {
-        if let Some(ret) = node.as_return_statement(ctx.ast) {
-            // Returning from an async generator awaits the value *before*
-            // unwinding the surrounding catch and finally clauses.
-            if self.mode() == Mode::Iterator
-                && let Some(value) = ret.argument(ctx.ast)
-            {
-                let result = Mode::Iterator.suspend(value, value.span(ctx.ast), ctx);
-                ret.set_argument(ctx.ast, Some(result));
-            }
-            return None;
+    ) {
+        // Returning from an async generator awaits the value *before*
+        // unwinding the surrounding catch and finally clauses.
+        if self.mode() == Mode::Iterator
+            && let Some(value) = ret.argument(ctx.ast)
+        {
+            let result = Mode::Iterator.suspend(value, value.span(ctx.ast), ctx);
+            ret.set_argument(ctx.ast, Some(result));
         }
-        self.lower_loop(node, options, ctx)
     }
 
     fn environment(&mut self) -> Option<&mut Wrapper> {

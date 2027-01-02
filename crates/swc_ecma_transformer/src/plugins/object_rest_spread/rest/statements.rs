@@ -1,5 +1,5 @@
 use swc_next_ecma_ast::{
-    AssignmentTarget, BindingPattern, CatchClause, DUMMY_SP, Decl, ForStatementLeft,
+    AssignmentTarget, BindingPattern, CatchClause, DUMMY_SP, Decl, Expr, ForStatementLeft,
     ForStatementLeftData, SimpleAssignmentTarget, Stmt, VariableKind,
 };
 use swc_next_ecma_semantic::{
@@ -8,7 +8,10 @@ use swc_next_ecma_semantic::{
 };
 
 use super::{Lowerer, Rest, target_pattern};
-use crate::context::{Anchor, BoundIdentifier, TransformCtx};
+use crate::{
+    context::{Anchor, BoundIdentifier, TransformCtx},
+    plugins::loop_head::LoopHead,
+};
 
 impl Rest {
     pub(crate) fn exit_catch_clause(&self, clause: CatchClause, ctx: &mut TransformCtx<'_, '_>) {
@@ -38,8 +41,10 @@ impl Rest {
         &self,
         left: ForStatementLeft,
         body: Stmt,
+        source: Option<Expr>,
         ctx: &mut TransformCtx<'_, '_>,
-    ) -> Option<(ForStatementLeft, Stmt)> {
+    ) -> Option<(ForStatementLeft, Stmt, Option<LoopHead>)> {
+        let mut head = None;
         let (left, statement) = match ctx.ast.for_statement_left_data(left) {
             ForStatementLeftData::VariableDeclaration(decl) => {
                 let item = decl.declarators(ctx.ast).get_node(ctx.ast, 0)?;
@@ -48,6 +53,13 @@ impl Rest {
                     return None;
                 }
                 let kind = decl.kind(ctx.ast);
+                // Capture the original bindings before introducing _item or
+                // other temporaries. Lowered for-await already owns the source.
+                if kind != VariableKind::Var
+                    && let Some(source) = source
+                {
+                    head = LoopHead::capture(source, None, ctx);
+                }
                 let flags = match kind {
                     VariableKind::Var => SymbolFlags::FUNCTION_SCOPED_VAR,
                     VariableKind::Let => SymbolFlags::BLOCK_SCOPED_VAR,
@@ -88,7 +100,7 @@ impl Rest {
         if let Some(child) = ctx.semantic().scope_of(body.node_id()) {
             ctx.reparent_scope(child, scope);
         }
-        Some((left, block))
+        Some((left, block, head))
     }
 
     fn bindings(

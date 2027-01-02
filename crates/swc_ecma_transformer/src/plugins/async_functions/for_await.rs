@@ -1,35 +1,27 @@
 use swc_next_ecma_ast::{
     Argument, AssignmentOperator, BlockStatement, CatchClause, DUMMY_SP, Decl, Expr,
-    ForOfStatement, ForStatementLeftData, GetSpan, NodeKindData, ScopeId, Stmt, SubRange,
+    ForOfStatement, ForStatementLeftData, GetSpan, NodeId, ScopeId, Stmt, VariableKind,
 };
-use swc_next_ecma_semantic::scope::{ScopeFlags, ScopeKind};
+use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
 use super::{AsyncFunctions, Mode};
 use crate::{
     Feature, TransformerOptions,
-    context::{BoundIdentifier, TransformCtx},
+    context::{BoundIdentifier, HelperKind, TransformCtx},
+    plugins::{
+        loop_head::{self, LoopHead, block},
+        object_rest_spread::Rest,
+    },
 };
 
-mod head;
-
 impl AsyncFunctions {
-    pub(super) fn lower_loop(
-        &mut self,
-        node: Stmt,
+    pub(crate) fn lower_loop(
+        &self,
+        loop_: ForOfStatement,
         options: &TransformerOptions,
+        rest: &Rest,
         ctx: &mut TransformCtx<'_, '_>,
-    ) -> Option<Stmt> {
-        if let Some((outer, replacement)) = self.pending_label {
-            if outer == node.node_id() {
-                self.pending_label = None;
-                return Some(replacement);
-            }
-            return None;
-        }
-        let loop_ = node.as_for_of_statement(ctx.ast)?;
-        if !loop_.r#await(ctx.ast) {
-            return None;
-        }
+    ) -> Option<(NodeId, Stmt)> {
         let mode = self.mode();
         // A wrapper that turned an async function into a generator must
         // lower its loops as well, even with a per-feature override.
@@ -44,26 +36,26 @@ impl AsyncFunctions {
         let parent = ctx.semantic().scope(iteration).parent.expect("loop parent");
         let (outer, scope) = block(parent, ctx);
         let (body, body_scope) = block(scope, ctx);
-        let (iterator, init) = LoopIterator::init(loop_, scope, mode, ctx);
-        ctx.reparent_scope(iteration, body_scope);
-        let mut statement = iterator.while_loop(loop_, body_scope, ctx);
-
-        // Keep the labels directly on the loop so a labelled continue
-        // advances the iterator without closing it. Replace the whole
-        // chain only once, on the way out of its outermost statement.
-        let labels = ctx
-            .ancestors()
-            .skip(1)
-            .map_while(|id| match ctx.ast.kind_data(id) {
-                NodeKindData::LabeledStatement(label) => Some(label),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        for label in &labels {
-            statement = ctx.add_node(|ast| {
-                ast.stmt_labeled_statement(label.span(ast), label.label(ast), statement)
-            });
+        let source = loop_.right(ctx.ast);
+        let head = LoopHead::capture(source, Some(scope), ctx);
+        if rest.has_patterns()
+            && let Some((left, body, _)) =
+                rest.exit_loop(loop_.left(ctx.ast), loop_.body(ctx.ast), None, ctx)
+        {
+            loop_.set_left(ctx.ast, left);
+            loop_.set_body(ctx.ast, body);
         }
+        let callee = ctx.helper_reference(HelperKind::ForAwait, scope);
+        let init = ctx.call(callee, [Argument::Expr(source)]);
+        let mut flags = SymbolFlags::BLOCK_SCOPED_VAR;
+        if head.is_none() {
+            flags |= SymbolFlags::CONST_VAR;
+        }
+        let binding = BoundIdentifier::named(ctx, scope, "_iterator", flags);
+        let iterator = LoopIterator { binding, mode };
+        ctx.reparent_scope(iteration, body_scope);
+        let statement = iterator.while_loop(loop_, body_scope, ctx);
+        let (target, statement) = loop_head::labeled(statement, ctx);
         let list = ctx.ast.add_sub_range([statement]);
         body.set_body(ctx.ast, list);
 
@@ -71,26 +63,16 @@ impl AsyncFunctions {
         let finalizer = iterator.finalizer(scope, ctx);
         let guarded = ctx
             .add_node(|ast| ast.stmt_try_statement(DUMMY_SP, body, Some(handler), Some(finalizer)));
-        let list = match init {
-            (init, Some(head)) => ctx.ast.add_sub_range([init, head, guarded]),
-            (init, None) => ctx.ast.add_sub_range([init, guarded]),
+        let list = if let Some(head) = head {
+            let (decl, guard) = head.guard(binding, init, scope, ctx);
+            ctx.ast.add_sub_range([decl, guard, guarded])
+        } else {
+            let decl = ctx.binding_statement(VariableKind::Const, binding.identifier, Some(init));
+            ctx.ast.add_sub_range([decl, guarded])
         };
         outer.set_body(ctx.ast, list);
-        let replacement = Stmt::BlockStatement(outer);
-        if let Some(label) = labels.last() {
-            self.pending_label = Some((label.node_id(), replacement));
-            None
-        } else {
-            Some(replacement)
-        }
+        Some((target, Stmt::BlockStatement(outer)))
     }
-}
-
-fn block(parent: ScopeId, ctx: &mut TransformCtx<'_, '_>) -> (BlockStatement, ScopeId) {
-    let block = ctx.ast.block_statement(DUMMY_SP, SubRange::empty());
-    let flags = ctx.semantic().scope(parent).flags & ScopeFlags::STRICT;
-    let scope = ctx.create_child_scope(parent, block.node_id(), ScopeKind::Block, flags);
-    (block, scope)
 }
 
 struct LoopIterator {

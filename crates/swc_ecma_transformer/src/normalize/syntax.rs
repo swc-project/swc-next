@@ -17,7 +17,6 @@ pub(crate) struct Syntax {
     pub(crate) jsx: bool,
     pub(crate) typescript: TsSyntax,
     pub(crate) object_rest: bool,
-    pub(crate) for_await: bool,
     pub(crate) lower_regexp: bool,
 }
 
@@ -188,10 +187,7 @@ impl super::State {
             #[once]
             ArrowFunctionExpression(arrow) if arrow.r#async(ast) => Feature::AsyncFunctions,
             #[once]
-            ForOfStatement(statement) if statement.r#await(ast) => {
-                self.syntax.for_await = true;
-                Feature::AsyncGenerators
-            },
+            ForOfStatement(statement) if statement.r#await(ast) => Feature::AsyncGenerators,
             VariableDeclaration(decl) => {
                 if decl.declare(ast) {
                     self.syntax.typescript.insert(TsSyntax::ERASABLE_DECLARATION);

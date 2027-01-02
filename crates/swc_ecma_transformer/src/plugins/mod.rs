@@ -10,6 +10,7 @@ pub(crate) mod exponentiation;
 pub(crate) mod export_namespace_from;
 pub(crate) mod json_strings;
 pub(crate) mod logical_assignment;
+pub(crate) mod loop_head;
 pub(crate) mod nested_rest_binding;
 pub(crate) mod nullish_coalescing;
 pub(crate) mod numeric_separator;

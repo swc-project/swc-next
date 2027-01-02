@@ -7,9 +7,10 @@ use swc_next_ecma_ast::{
     FormalParameter, FormalParameterRest, FormalParameters, Function, FunctionBody, IfStatement,
     JsxClosingElement, JsxOpeningElement, LabeledStatement, LogicalOperator, MemberExpression,
     MethodDefinition, NewExpression, NodeId, NodeKindData, ObjectPattern, ObjectProperty, Program,
-    PropertyDefinition, PropertyKey, SpreadElement, StaticBlock, Stmt, SwitchCase, SwitchStatement,
-    TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
-    TsModuleBlock, VariableDeclaration, VariableDeclarator, WhileStatement, WithStatement,
+    PropertyDefinition, PropertyKey, ReturnStatement, SpreadElement, StaticBlock, Stmt, SwitchCase,
+    SwitchStatement, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    TraverseMutWith, TsModuleBlock, VariableDeclaration, VariableDeclarator, WhileStatement,
+    WithStatement,
 };
 
 use crate::{
@@ -39,6 +40,7 @@ pub(crate) struct Driver<'o, 'a> {
     async_functions: AsyncFunctions,
     classes: Classes<'a>,
     default_class: Option<Decl>,
+    pending_loop: Option<(NodeId, Stmt)>,
     defines: Option<Box<Defines<'o>>>,
     /// Reasons to enter expressions independently of operator lowering.
     inspect_expressions: bool,
@@ -63,6 +65,7 @@ impl<'o, 'a> Driver<'o, 'a> {
             async_functions: AsyncFunctions::default(),
             classes: Classes::default(),
             default_class: None,
+            pending_loop: None,
             defines: None,
             inspect_expressions: options.defines().is_some()
                 || syntax.object_rest
@@ -410,15 +413,26 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(resources) = &mut self.resources {
             resources.exit_loop(node, &self.async_functions, &mut TransformCtx::new(ctx));
         }
-        if self.rest.has_patterns()
-            && let Some((left, body)) = self.rest.exit_loop(
+        let mut ctx = TransformCtx::new(ctx);
+        if is_await
+            && let Some(replacement) =
+                self.async_functions
+                    .lower_loop(node, self.options, &self.rest, &mut ctx)
+        {
+            self.pending_loop = Some(replacement);
+        } else if self.rest.has_patterns()
+            && let Some((left, body, head)) = self.rest.exit_loop(
                 node.left(ctx.ast),
                 node.body(ctx.ast),
-                &mut TransformCtx::new(ctx),
+                Some(node.right(ctx.ast)),
+                &mut ctx,
             )
         {
             node.set_left(ctx.ast, left);
             node.set_body(ctx.ast, body);
+            self.pending_loop = head.map(|head| {
+                head.preserve(Stmt::ForOfStatement(node), node.right(ctx.ast), &mut ctx)
+            });
         }
         TraverseAction::Continue
     }
@@ -428,15 +442,32 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: ForInStatement,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ForInStatement> {
+        let mut ctx = TransformCtx::new(ctx);
         if self.rest.has_patterns()
-            && let Some((left, body)) = self.rest.exit_loop(
+            && let Some((left, body, head)) = self.rest.exit_loop(
                 node.left(ctx.ast),
                 node.body(ctx.ast),
-                &mut TransformCtx::new(ctx),
+                Some(node.right(ctx.ast)),
+                &mut ctx,
             )
         {
             node.set_left(ctx.ast, left);
             node.set_body(ctx.ast, body);
+            self.pending_loop = head.map(|head| {
+                head.preserve(Stmt::ForInStatement(node), node.right(ctx.ast), &mut ctx)
+            });
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_return_statement(
+        &mut self,
+        node: ReturnStatement,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<ReturnStatement> {
+        if ctx.state.features.contains(Feature::AsyncGenerators) {
+            self.async_functions
+                .exit_return_statement(node, &mut TransformCtx::new(ctx));
         }
         TraverseAction::Continue
     }
@@ -646,11 +677,10 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             debug_assert!(node.as_export_default_declaration(ctx.ast).is_some());
             return TraverseAction::ReplaceSkip(Stmt::Declaration(decl));
         }
-        if (self.syntax.for_await || ctx.state.features.contains(Feature::AsyncGenerators))
-            && let Some(replacement) =
-                self.async_functions
-                    .exit_stmt(node, self.options, &mut TransformCtx::new(ctx))
+        if let Some((target, replacement)) = self.pending_loop
+            && node.node_id() == target
         {
+            self.pending_loop = None;
             return TraverseAction::ReplaceSkip(replacement);
         }
         if ctx.state.features.contains(Feature::ExportNamespaceFrom)
