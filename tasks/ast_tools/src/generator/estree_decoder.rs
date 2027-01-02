@@ -248,8 +248,9 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             AstType::Struct(ast) => Some(ast),
             _ => None,
         })
-        .enumerate();
-    let mut js_hot_kinds = vec![0u8; kinds.clone().count()];
+        // Assign wire tags before skipping TS-only kinds in the JS decoder.
+        .enumerate()
+        .filter(|(_, ty)| is_ts || !ty.name.starts_with("Ts"));
     let is_identifier = |name: &str| {
         matches!(
             name,
@@ -257,9 +258,6 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         )
     };
     for (kind, ty) in kinds.clone() {
-        if !is_ts && ty.name.starts_with("Ts") {
-            continue;
-        }
         if ty.name == "FormalParameter" {
             formal_param_kind = Some(kind);
             write_formal_parameter_fn(&mut formal_param_fn, ty, schema, is_ts);
@@ -268,9 +266,6 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         let inline = inline_kinds.contains(&name);
         let hot = inline || outlined_kinds.contains(&name) || (!is_ts && name.starts_with("Jsx"));
         let (cases, child_fn) = if hot {
-            if !is_ts {
-                js_hot_kinds[kind] = 1;
-            }
             if is_identifier(name) {
                 if ident_emitted {
                     continue;
@@ -302,19 +297,6 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         } else {
             write_node_case(cases, kind, ty, schema, is_ts, child_fn);
         }
-    }
-
-    if !is_ts {
-        // Unlike TS, the JS decoder skips TS-only tags. The cold fallback must
-        // reject them to avoid cycling between dispatchers.
-        output.push_str("const IS_HOT_KIND = new Uint8Array([");
-        for (i, flag) in js_hot_kinds.iter().enumerate() {
-            if i > 0 {
-                output.push(',');
-            }
-            write!(output, "{flag}").unwrap();
-        }
-        output.push_str("]);\n");
     }
 
     let singleton = if is_ts {
@@ -365,14 +347,19 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     }
     output.push_str(RAW_NODE_PREAMBLE);
     output.push_str(&cold_cases);
-    if is_ts {
-        // Every TS tag is covered by exactly one of the two switches.
-        output.push_str(
-            &TS_COLD_NODE_POSTAMBLE.replace("__KIND_COUNT__", &kinds.count().to_string()),
-        );
+    // A valid tag missing from nodeCold must be hot. Reject gaps in the
+    // wire tags here to prevent invalid input cycling between dispatchers.
+    let valid_kind = valid_kind_condition(kinds.map(|(kind, _)| kind));
+    let node_name = if is_ts {
+        "result.name ?? enumMemberName(result)"
     } else {
-        output.push_str(COLD_NODE_POSTAMBLE);
-    }
+        "result.name"
+    };
+    output.push_str(
+        &COLD_NODE_POSTAMBLE
+            .replace("__VALID_KIND__", &valid_kind)
+            .replace("__NODE_NAME__", node_name),
+    );
     writeln!(output, "}} {PIFE_END});").unwrap();
 
     output.push_str("\nlet node = nodeHot;\nlet unknownAstError = null;\n\n");
@@ -397,6 +384,23 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         );
     }
     output
+}
+
+fn valid_kind_condition(kinds: impl Iterator<Item = usize>) -> String {
+    let mut kinds = kinds.peekable();
+    let mut ranges = Vec::new();
+    while let Some(start) = kinds.next() {
+        let mut end = start + 1;
+        while kinds.next_if_eq(&end).is_some() {
+            end += 1;
+        }
+        ranges.push(if start == 0 {
+            format!("kind < {end}")
+        } else {
+            format!("(kind >= {start} && kind < {end})")
+        });
+    }
+    ranges.join(" || ")
 }
 
 fn write_node_case(
@@ -1871,7 +1875,7 @@ const RAW_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
 
 const COLD_NODE_POSTAMBLE: &str = r#"    default: {
       const kind = bytes[kinds + index];
-      if (IS_HOT_KIND[kind]) {
+      if (__VALID_KIND__) {
         if (semParentIds !== undefined) semParent = prevParent;
         return nodeHot(index);
       }
@@ -1882,40 +1886,14 @@ const COLD_NODE_POSTAMBLE: &str = r#"    default: {
     const sem = semNodeSemantic[index];
     if (semParentIds !== undefined) {
       semParent = prevParent;
-      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = __NODE_NAME__;
       semNodesById[index] = result;
       semParentIds[index] = prevParent;
       result[NODE_ID] = index;
     } else if (sem !== 0) {
       semNodesById[index] = result;
       result[NODE_ID] = index;
-      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
-    }
-  }
-  return result;
-"#;
-
-const TS_COLD_NODE_POSTAMBLE: &str = r#"    default: {
-      const kind = bytes[kinds + index];
-      if (kind < __KIND_COUNT__) {
-        if (semParentIds !== undefined) semParent = prevParent;
-        return nodeHot(index);
-      }
-      throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
-    }
-  }
-  if (semNodeSemantic !== undefined) {
-    const sem = semNodeSemantic[index];
-    if (semParentIds !== undefined) {
-      semParent = prevParent;
-      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name ?? enumMemberName(result);
-      semNodesById[index] = result;
-      semParentIds[index] = prevParent;
-      result[NODE_ID] = index;
-    } else if (sem !== 0) {
-      semNodesById[index] = result;
-      result[NODE_ID] = index;
-      if (sem >>> 30 !== 3) semNodeNames[index] = result.name ?? enumMemberName(result);
+      if (sem >>> 30 !== 3) semNodeNames[index] = __NODE_NAME__;
     }
   }
   return result;

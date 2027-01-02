@@ -29,7 +29,6 @@ const ENUM_10 = ["FunctionDeclaration", "FunctionExpression"]; // FunctionType
 const ENUM_11 = ["formal", "unique", "arrow", "signature"]; // FormalParameterKind
 const ENUM_12 = ["init", "get", "set"]; // PropertyKind
 const ENUM_13 = ["source", "defer"]; // ImportPhase
-const IS_HOT_KIND = new Uint8Array([0,0,1,1,1,0,1,1,0,1,1,1,0,1,1,1,0,0,0,0,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,1,1,0,1,1,1,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]);
 
 // Active cursor state populated synchronously during decodeProgram() and cleared
 // to empty TypedArrays on exit so V8 keeps invariant TypedArray/String slot maps.
@@ -1293,7 +1292,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
     case 86: result = decodeHashbang(index, start, end, payloadI32); break;
     default: {
       const kind = bytes[kinds + index];
-      if (IS_HOT_KIND[kind]) {
+      if (kind < 87 || (kind >= 161 && kind < 176)) {
         if (semParentIds !== undefined) semParent = prevParent;
         return nodeHot(index);
       }
