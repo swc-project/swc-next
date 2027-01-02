@@ -78,7 +78,6 @@ struct TrimCall {
 pub(super) struct PrelimIifeData {
     pub(super) kept: IdMap<NodeId, parameters::Kept>,
     pub(super) undefined: Vec<(NodeId, SymbolId)>,
-    pub(super) trimmed_args: IdMap<NodeId, parameters::TrimmedArgs>,
 }
 
 pub(super) enum PrelimIife {
@@ -467,10 +466,7 @@ impl Reduction {
         shorthand_values: &mut Option<IdSet<NodeId>>,
     ) -> IdMap<NodeId, parameters::Kept> {
         let (mut kept, iife_undefined) = match prelim {
-            Some(data) => {
-                *trimmed_args = data.trimmed_args;
-                (data.kept, data.undefined)
-            }
+            Some(data) => (data.kept, data.undefined),
             None => (IdMap::default(), Vec::new()),
         };
         let moved_undefined = if moved_calls.is_empty() {
